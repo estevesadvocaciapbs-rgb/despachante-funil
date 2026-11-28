@@ -224,6 +224,42 @@ def dia_da_semana_certo(texto, hoje=None):
     return RE_DIA_DATA.sub(certo, texto)
 
 
+# Freio da Za.Ia (28/11): o conector aceita 60 leituras, 30 escritas e 10 envios de mídia por minuto,
+# somando todos os robôs e a cópia ao Supabase (8/min). O plantão fazia as leituras em rajada e estourava.
+# Aqui cada processo guarda as chamadas do último minuto e espera antes de passar do teto.
+TETO_ZAIA = {"leitura": int(os.environ.get("ZAIA_TETO_LEITURAS", "40")), "escrita": 24, "midia": 8}
+CHAMADAS_ZAIA = {"leitura": [], "escrita": [], "midia": []}
+RE_LIMITE_ZAIA = re.compile(r"Limite de \d+ \w+ por minuto.*?aguarde (\d+) segundos", re.I)
+LEITURAS_ZAIA = ("buscar_", "ler_", "listar_", "estatisticas", "relatorio_", "exportar_", "grupos_do_contato",
+                 "comece_por_aqui")
+
+
+def tipo_chamada_zaia(ferramenta):
+    if ferramenta == "enviar_midia":
+        return "midia"
+    return "leitura" if ferramenta.startswith(LEITURAS_ZAIA) else "escrita"
+
+
+def freio_zaia(ferramenta, agora=None, dormir=None):
+    """Espera o necessário para não passar do teto por minuto da Za.Ia. Devolve os segundos esperados."""
+    import time
+    agora = agora if agora is not None else time.monotonic()
+    dormir = dormir or time.sleep
+    fila = CHAMADAS_ZAIA[tipo_chamada_zaia(ferramenta)]
+    teto = TETO_ZAIA[tipo_chamada_zaia(ferramenta)]
+    while fila and agora - fila[0] >= 60:
+        fila.pop(0)
+    espera = 0.0
+    if len(fila) >= teto:
+        espera = 60 - (agora - fila[0]) + 0.5
+        dormir(espera)
+        agora += espera
+        while fila and agora - fila[0] >= 60:
+            fila.pop(0)
+    fila.append(agora)
+    return espera
+
+
 class MCP:
     def __init__(self, url, token, nome):
         token = re.sub(r"^\s*(bearer\s+)?", "", token or "", flags=re.I).strip().strip('"\'')
@@ -294,6 +330,22 @@ class MCP:
         for k in ("mensagem", "texto"):
             if ferramenta.startswith(("agendar_mensagem", "enviar_mensagem")) and isinstance(args.get(k), str):
                 args[k] = sem_nome_vazio(dia_da_semana_certo(args[k]))
+        if self.nome != "Za.Ia":
+            return self._chamar_uma_vez(ferramenta, args)
+        for tentativa in range(3):
+            freio_zaia(ferramenta)
+            try:
+                return self._chamar_uma_vez(ferramenta, args)
+            except RuntimeError as e:
+                m = RE_LIMITE_ZAIA.search(str(e))
+                if not m or tentativa == 2:
+                    raise
+                espera = min(int(m.group(1)) + 2, 65)
+                log(f"Za.Ia: limite por minuto em {ferramenta}, espero {espera} s e tento de novo")
+                import time
+                time.sleep(espera)
+
+    def _chamar_uma_vez(self, ferramenta, args):
         resp = self._post({"jsonrpc": "2.0", "id": self._id(), "method": "tools/call",
                            "params": {"name": ferramenta, "arguments": args}})
         if not resp or "error" in resp:
