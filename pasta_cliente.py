@@ -16,6 +16,7 @@ reiniciar o plantão não repete nada. Quem move os arquivos é a ponte do Googl
 O log não leva nome nem telefone (repositório público).
 """
 
+import os
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -45,6 +46,10 @@ PALAVRAS_FORA = {"cliente", "dra", "dr", "fernanda", "lucas", "danielle", "dani"
                  "trabalhista", "familia", "civel", "previdenciario", "consumidor"}
 _estado = {"ultima": None}
 _feito = set()   # (telefone do advogado, código, id da resposta) já tratados neste plantão
+_nomes_ej = {}   # telefone do cliente -> nomes no EasyJur (um plantão)
+_tentado = {}    # (telefone do advogado, código) -> última procura de novo da pasta de um aviso sem resposta
+NOVA_PROCURA = timedelta(hours=2)
+RE_ESPERA = re.compile(r"salvo só como|não achei a pasta deste cliente")
 
 
 def nome_limpo(nome, d):
@@ -84,16 +89,56 @@ def proximo_codigo(msgs_adv):
     return max(usados, default=0) + 1
 
 
-def bloco_aviso(codigo, nome, contato, msgs_cliente, tarefas, adv, agora, d):
-    """Linhas finais do aviso de documento: o que vai acontecer com os arquivos. None se a ponte não existe."""
+def _easyjur(d):
+    ej = d._ej_cliente.get("ej")
+    if ej is None or ej.quebrado:
+        ej = d._ej_cliente["ej"] = d.MCP(d.EASYJUR_URL, os.environ.get("EASYJUR_TOKEN"), "EasyJur")
+    return ej
+
+
+def nomes_easyjur(tel, d):
+    """Nomes das pessoas do EasyJur com este telefone (lido uma vez por plantão; falha não fica guardada)."""
+    if not tel or not os.environ.get("EASYJUR_TOKEN"):
+        return []
+    if tel not in _nomes_ej:
+        try:
+            pessoas = (_easyjur(d).chamar("list_pessoas", telefone=tel, page_size=5) or {}).get("data") or []
+        except Exception as erro:
+            d.log(f"pasta do cliente: cadastro do EasyJur não lido ({type(erro).__name__})")
+            return []
+        _nomes_ej[tel] = [p["nome"] for p in pessoas if p.get("nome")]
+    return _nomes_ej[tel]
+
+
+def achar_pasta(nome, tel, d):
+    """(nome usado na busca, pastas) ou (nome, None) sem ponte. Caso Dra. Danielle (28/11): contato salvo só como
+    "Ana" ou "Andre" na Za.Ia nunca achava a pasta e os arquivos iam para a lixeira; agora, se o nome da Za.Ia é
+    curto ou não acha pasta, procura com o nome do cadastro do EasyJur pelo telefone (a pasta leva esse nome)."""
     import agenda_google
     limpo = nome_limpo(nome, d)
-    if len(limpo.split()) < 2:
-        return (f"📂 *D{codigo}* — o contato está salvo só como \"{limpo.title() or nome}\" na Za.Ia e assim não acho a "
-                f"pasta dele. Salve o nome completo e responda *PASTA D{codigo}* que eu guardo os arquivos.")
-    cand = agenda_google.procurar_pasta(limpo)
+    if len(limpo.split()) >= 2:
+        cand = agenda_google.procurar_pasta(limpo)
+        if cand is None or cand:
+            return limpo, cand
+    for outro in nomes_easyjur(tel, d):
+        outro = nome_limpo(outro, d)
+        if len(outro.split()) >= 2 and outro != limpo:
+            cand = agenda_google.procurar_pasta(outro)
+            if cand is None or cand:
+                return outro, cand
+    return limpo, ([] if agenda_google.configurado() else None)
+
+
+def bloco_aviso(codigo, nome, contato, msgs_cliente, tarefas, adv, agora, d):
+    """Linhas finais do aviso de documento: o que vai acontecer com os arquivos. None se a ponte não existe."""
+    limpo = nome_limpo(nome, d)
+    _, cand = achar_pasta(nome, (contato or {}).get("phone"), d)
     if cand is None:
         return None
+    if len(limpo.split()) < 2 and not cand:
+        return (f"📂 *D{codigo}* — o contato está salvo só como \"{limpo.title() or nome}\" na Za.Ia e o telefone não "
+                f"leva a nenhuma pasta pelo cadastro do EasyJur. Salve o nome completo e responda *PASTA D{codigo}* "
+                f"que eu guardo os arquivos. Enquanto não houver resposta, eu procuro a pasta de novo a cada 2 horas.")
     hora = (agora + AUTO_APOS).astimezone(d.BRT).strftime("%H:%M")
     if len(cand) == 1:
         return (f"📂 *D{codigo}* — vou guardar em {cand[0]['caminho']} › Docs de Prova às {hora}.\n"
@@ -110,7 +155,7 @@ def bloco_aviso(codigo, nome, contato, msgs_cliente, tarefas, adv, agora, d):
                 f"Para *não* guardar, *NÃO PASTA D{codigo}*.")
     return (f"📂 *D{codigo}* — não achei a pasta deste cliente em Processos. Os arquivos ficam em \"Mídias - Whatsapp\" "
             f"e vão para a lixeira em 7 dias. Se criar a pasta (Processos › Área › Nome completo), responda "
-            f"*PASTA D{codigo}* que eu guardo.")
+            f"*PASTA D{codigo}* que eu guardo. Enquanto não houver resposta, eu procuro a pasta de novo a cada 2 horas.")
 
 
 def _hora_brt(g, ano, d):
@@ -148,7 +193,7 @@ def avisos_pendentes(msgs_adv, agora, d):
         criar = RE_CRIAR.search(txt)
         saida.append({"codigo": n, "nome": cab.group(1), "tel": cab.group(2), "criado": criado,
                       "de": inicio - timedelta(minutes=10), "ate": fim + timedelta(minutes=30),
-                      "auto": "vou guardar em" in txt or bool(criar),
+                      "auto": "vou guardar em" in txt or bool(criar), "espera": bool(RE_ESPERA.search(txt)),
                       "area_criar": criar.group(1) if criar else None, "nome_criar": criar.group(2) if criar else None,
                       "ultima_marca": marcas[-1] if marcas else None, "respostas": respostas})
     return saida
@@ -166,7 +211,8 @@ def executar(av, resto, adv, d):
     area, escolha = _ler_resto(resto)
     criar = bool(av["area_criar"])
     area_final = (area or av["area_criar"]) if criar else area
-    r = agenda_google.guardar_arquivos(av["tel"], av["de"], av["ate"], nome_limpo(av["nome"], d), area=area_final,
+    nome = nome_limpo(av["nome"], d) if criar else achar_pasta(av["nome"], av["tel"], d)[0]
+    r = agenda_google.guardar_arquivos(av["tel"], av["de"], av["ate"], nome, area=area_final,
                                        escolha=escolha, criar=criar,
                                        nome_pasta=nome_da_pasta(av["nome"], area_final, adv, d) if criar else "")
     c = f"*D{av['codigo']}*"
@@ -199,6 +245,8 @@ def decidir(av, agora):
         return ("nao" if nao else "guardar"), resto, chave
     if not marca and av["auto"] and agora - av["criado"] >= AUTO_APOS:
         return "guardar", "", "auto"
+    if not marca and not av["respostas"] and av.get("espera") and agora - av["criado"] >= AUTO_APOS:
+        return "procurar", "", "procura"   # sem pasta e sem resposta: procura de novo (a equipe pode ter criado)
     return None, "", None
 
 
@@ -219,6 +267,17 @@ def rodada(zaia, agora, contagem, d):
             acao, resto, chave = decidir(av, agora)
             if not acao or (adv["tel"], av["codigo"], chave) in _feito:
                 continue
+            if acao == "procurar":
+                ultima = _tentado.get((adv["tel"], av["codigo"]))
+                if ultima and agora - ultima < NOVA_PROCURA:
+                    continue
+                _tentado[(adv["tel"], av["codigo"])] = agora
+                try:
+                    if len(achar_pasta(av["nome"], av["tel"], d)[1] or []) != 1:
+                        continue   # continua sem pasta (ou com várias): espera o advogado, sem mensagem
+                except Exception as erro:
+                    d.log(f"pasta do cliente: nova procura falhou ({type(erro).__name__})")
+                    continue
             _feito.add((adv["tel"], av["codigo"], chave))
             c = f"*D{av['codigo']}*"
             if acao == "nao":

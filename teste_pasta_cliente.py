@@ -203,3 +203,47 @@ ad.rodada(za, AG, {}, d, [])
 txt = [a["texto"] for f, a in za.env if f == "enviar_mensagem"][0]
 assert "📂 *D4* — vou guardar em Processos › FAMÍLIA › Ana Souza Lima" in txt and "NÃO PASTA D4" in txt, txt
 print("OK — aviso de documento de cliente leva o código D e o destino dos arquivos")
+
+# 7) caso Dra. Danielle (28/11): contato salvo só com o primeiro nome acha a pasta pelo cadastro do EasyJur
+import os
+os.environ["EASYJUR_TOKEN"] = "x"
+pc._nomes_ej.clear()
+pc._nomes_ej[CLI] = ["ANA SOUZA LIMA"]
+liga(Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima"}]))
+b = pc.bloco_aviso(9, "Ana", {"id": "c1", "phone": CLI}, cli_msgs, [], d.DANIELLE, AGORA, d)
+assert "vou guardar em Processos › TRABALHISTA › Ana Souza Lima › Docs de Prova" in b, b
+pc._nomes_ej[CLI] = []
+b = pc.bloco_aviso(10, "Ana", {"id": "c1", "phone": CLI}, cli_msgs, [], d.DANIELLE, AGORA, d)
+assert "salvo só como" in b and "a cada 2 horas" in b, b
+# aviso antigo "salvo só como" sem resposta: a pasta passa a existir pelo EasyJur e os arquivos vão sozinhos, uma vez
+pc._nomes_ej[CLI] = ["Ana Souza Lima"]
+ponte = Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima"}])
+liga(ponte)
+z = Z([aviso(11, AGORA - timedelta(hours=3), "📂 *D11* — o contato está salvo só como \"Ana\" na Za.Ia e assim não "
+                                             "acho a pasta dele. Salve o nome completo e responda *PASTA D11*.")])
+zera()
+z.privado[0]["content"] = z.privado[0]["content"].replace("Ana Souza (", "Ana (")
+pc._tentado.clear()
+pc.rodada(z, AGORA, {}, d)
+assert len(ponte.chamadas) == 1 and ponte.chamadas[0]["nome"] == "ana souza lima", ponte.chamadas
+assert z.enviados()[0].startswith("✅ *D11* guardado"), z.enviados()
+# sem pasta: procura de novo só depois de 2 horas e não manda nada
+ponte = Ponte([])
+liga(ponte)
+pc._nomes_ej[CLI] = []
+z = Z([aviso(12, AGORA - timedelta(hours=3), "📂 *D12* — não achei a pasta deste cliente em Processos.")])
+z.privado[0]["content"] = z.privado[0]["content"].replace("Ana Souza (", "Ana Pereira (")
+zera()
+pc._tentado.clear()
+pc.rodada(z, AGORA, {}, d)
+assert not ponte.chamadas and not z.enviados() and pc._tentado
+pc._nomes_ej[CLI] = ["Ana Souza Lima"]
+liga(Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima"}]))
+pc._estado["ultima"] = None
+pc.rodada(z, AGORA + timedelta(minutes=30), {}, d)
+assert not z.enviados(), "antes de 2 horas não procura de novo"
+pc._estado["ultima"] = None
+pc.rodada(z, AGORA + timedelta(hours=2, minutes=5), {}, d)
+assert z.enviados() and z.enviados()[0].startswith("✅ *D12*"), z.enviados()
+del os.environ["EASYJUR_TOKEN"]
+print("OK — nome curto ou sem pasta: acha pelo cadastro do EasyJur e procura de novo a cada 2 horas")
