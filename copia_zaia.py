@@ -6,8 +6,8 @@ tarefas, roteiros e conhecimento (FAQ e exemplos), conversas e mensagens. Tabela
 Como lê: pelo conector MCP da Za.Ia (o mesmo do despachante, token ZAIA_TOKEN). A API REST /api/v1 responde
 "API não habilitada para este tenant" (403) com o nosso token, então ela fica de fora até a Za.Ia liberar.
 - Só leitura: o Leitor recusa qualquer ferramenta fora de LEITURAS. Nada é escrito na Za.Ia.
-- Ritmo baixo: no máximo 20 leituras por minuto (a Za.Ia aceita 60 e o plantão usa parte). No 429 espera 1, 2
-  e 4 min; se continuar, para e a próxima rodada segue de onde parou.
+- Ritmo baixo: 8 leituras por minuto (a Za.Ia aceita 60 no total e o plantão precisa da folga; --por-minuto
+  muda, até 20). No 429 espera 1, 2 e 4 min; se continuar, para e a próxima rodada segue de onde parou.
 - Incremental: mensagens só das conversas cujo updatedAt mudou; histórico só dos cards alterados (alteradosDesde).
   Contatos, tarefas, etiquetas, cards e roteiros não têm data de alteração na Za.Ia; a lista inteira custa poucas
   leituras (100 por página) e é regravada (upsert pelo id da Za.Ia), o que também mostra o que sumiu de lá.
@@ -16,7 +16,7 @@ Como lê: pelo conector MCP da Za.Ia (o mesmo do despachante, token ZAIA_TOKEN).
   CPF nunca é gravado: no texto vira [CPF] e na pessoa vira HMAC-SHA256 com CPF_HMAC_CHAVE (segredo do VPS).
   Sem a chave, o CPF é só mascarado e a conversa fica com cpf_pendente; quando a chave chegar, ela é relida.
 
-Uso no VPS: python vps/com_segredos.py copia_zaia.py [--minutos 25] [--relatorio]
+Uso no VPS: python vps/com_segredos.py copia_zaia.py [--minutos 25] [--por-minuto 8] [--relatorio]
 """
 import hashlib
 import hmac
@@ -39,7 +39,8 @@ LEITURAS = frozenset({
     "ler_historico_card", "listar_colunas_kanban", "listar_tarefas", "listar_roteiros", "ler_roteiro",
     "listar_conhecimento", "listar_conversas", "ler_conversa",
 })
-INTERVALO_S = 3.0              # 20 leituras por minuto
+POR_MINUTO = 8                 # a Za.Ia aceita 60/min no total e o plantão precisa da folga (pedido de 28/11)
+INTERVALO_S = 60 / POR_MINUTO
 PAUSAS_LIMITE_S = (60, 120, 240)
 PAGINA = 100
 LOTE_BANCO = 500
@@ -72,13 +73,14 @@ def _e_limite(erro):
 
 # ---------------------------------------------------------------- leitura da Za.Ia (só leitura, ritmo baixo)
 class Leitor:
-    def __init__(self, conectar, dormir=time.sleep, relogio=time.monotonic, prazo=None):
+    def __init__(self, conectar, dormir=time.sleep, relogio=time.monotonic, prazo=None, intervalo=INTERVALO_S):
         self.conectar, self.dormir, self.relogio, self.prazo = conectar, dormir, relogio, prazo
+        self.intervalo = intervalo
         self.cli, self.leituras, self._ultimo = None, 0, None
 
     def _esperar_vez(self):
         if self._ultimo is not None:
-            falta = self._ultimo + INTERVALO_S - self.relogio()
+            falta = self._ultimo + self.intervalo - self.relogio()
             if falta > 0:
                 self.dormir(falta)
         self._ultimo = self.relogio()
@@ -501,11 +503,20 @@ class Copia:
         self.banco_n["tarefas"] = self.b.contar("zaia_tarefas", {"sumiu_em": ("is", "null")})
 
     def roteiros(self):
+        """O roteiro completo só é relido se for novo, se o resumo mudou ou aos domingos (poupa ~33 leituras/dia)."""
         resumo = (self.l.ler("listar_roteiros", incluirInativos=True) or {}).get("roteiros") or []
-        linhas = []
+        guardados = {r["slug"]: r["dados"] for r in self.b.ler("zaia_roteiros", "slug,dados")}
+        domingo = self.agora().weekday() == 6
+        linhas, relidos = [], 0
         for r in resumo:
-            detalhe = self.l.ler("ler_roteiro", slug=r["slug"]) or {}
-            dados = dict(r, **detalhe) if isinstance(detalhe, dict) else dict(r)
+            antigo = guardados.get(r["slug"])
+            if antigo and not domingo and all(antigo.get(k) == v for k, v in r.items()):
+                dados = antigo
+            else:
+                detalhe = self.l.ler("ler_roteiro", slug=r["slug"]) or {}
+                dados = dict(r, **detalhe) if isinstance(detalhe, dict) else dict(r)
+                dados.update(r)
+                relidos += 1
             linhas.append({"slug": r["slug"], "nome": r.get("nome"), "tipo": r.get("tipo"), "ativo": r.get("ativo"),
                            "built_in": r.get("builtIn"), "ordem": r.get("ordem"),
                            "total_passos": r.get("totalPassos"), "dados": dados,
@@ -514,6 +525,7 @@ class Copia:
         self._marcar_sumidos("zaia_roteiros", len(resumo), len(resumo))
         self.zaia["roteiros"] = len(resumo)
         self.zaia["roteiros_ativos"] = sum(1 for r in resumo if r.get("ativo"))
+        self.zaia["roteiros_relidos"] = relidos
         self.banco_n["roteiros"] = self.b.contar("zaia_roteiros", {"sumiu_em": ("is", "null")})
 
     def conhecimento(self):
@@ -676,9 +688,11 @@ def relatorio(registro):
 
 
 def main(argv):
-    minutos = MINUTOS_PADRAO
+    minutos, por_minuto = MINUTOS_PADRAO, POR_MINUTO
     if "--minutos" in argv:
         minutos = float(argv[argv.index("--minutos") + 1])
+    if "--por-minuto" in argv:
+        por_minuto = min(20.0, float(argv[argv.index("--por-minuto") + 1]))
     banco = Banco(os.environ["SUPABASE_URL"], os.environ["SUPABASE_CHAVE_SERVICO"])
     if "--relatorio" in argv:
         ult = banco._req("GET", "copia_execucoes?select=*&order=id.desc&limit=1")[0]
@@ -687,7 +701,7 @@ def main(argv):
     import despachante
     prazo = time.monotonic() + minutos * 60
     leitor = Leitor(lambda: despachante.MCP(despachante.ZAIA_URL, os.environ.get("ZAIA_TOKEN"), "Za.Ia"),
-                    prazo=prazo)
+                    prazo=prazo, intervalo=60 / por_minuto)
     copia = Copia(leitor, banco, os.environ.get("CPF_HMAC_CHAVE"))
     registro = copia.rodar()
     return 0 if registro["completa"] or set(copia.partes_ok) else 1

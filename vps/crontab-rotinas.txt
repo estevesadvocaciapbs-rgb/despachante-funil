@@ -18,5 +18,5 @@
 0 17 * * 1-5 /home/escritorio/despachante/rotina.sh story-do-dia story_do_dia.py
 0 12 * * 0,6 /home/escritorio/despachante/rotina.sh story-do-dia story_do_dia.py
 0 22 * * * /home/escritorio/despachante/rotina.sh story-do-dia story_do_dia.py
-# Cópia da Za.Ia para o Supabase (3h10 de Belém; só leitura, 20 leituras/min, até 25 min; continua no dia seguinte)
+# Cópia da Za.Ia para o Supabase (3h10 de Belém; só leitura, 8 leituras/min, até 25 min; continua no dia seguinte)
 10 6 * * * /home/escritorio/despachante/rotina.sh copia-zaia copia_zaia.py

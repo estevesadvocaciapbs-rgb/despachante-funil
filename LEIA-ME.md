@@ -449,7 +449,7 @@ o comando como resolvido pelo código (não acorda a IA). Ideia da skill "agente
   funis com etapas, cards e histórico, tarefas, roteiros e conhecimento (JSON inteiro), conversas e mensagens.
   Tabelas em `vps/supabase/copia_zaia.sql` (RLS ligado, sem políticas).
 - Lê pelo MCP da Za.Ia (token `ZAIA_TOKEN`). A API REST `/api/v1` responde 403 "API não habilitada para este tenant".
-- Só leitura: o `Leitor` recusa qualquer ferramenta fora de `LEITURAS`. 20 leituras/min; no 429 espera 1, 2 e 4 min.
+- Só leitura: o `Leitor` recusa qualquer ferramenta fora de `LEITURAS`. 8 leituras/min (folga para o plantão); no 429 espera 1, 2 e 4 min.
 - Incremental: mensagens só das conversas com `updatedAt` novo; histórico só dos cards alterados (`alteradosDesde`).
   Contatos, tarefas, cards, etiquetas e roteiros não têm data de alteração: a lista inteira é regravada (poucas leituras),
   e o que some da Za.Ia ganha `sumiu_em` (nada é apagado).

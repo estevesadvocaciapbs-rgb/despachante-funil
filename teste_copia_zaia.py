@@ -279,7 +279,7 @@ assert cards[("claude-contatocrm-2",)]["etapa"] == "Reunião"
 assert banco.t["zaia_etapas"][("claude-database-4", "Reunião")]["opcao_id"] == "op-reuniao"
 assert banco.t["zaia_card_historico"][("h2",)]["de_etapa"] == "Novo"
 assert banco.ler_estado("copia_zaia/crm/claude-database-4")["cursor"] == "2026-11-28T06:10:00+00:00"
-# ritmo: nunca menos de 3 s entre leituras (20 por minuto)
+# ritmo: nunca menos de 7,5 s entre leituras (8 por minuto)
 assert all(abs(d - cz.INTERVALO_S) < 1e-9 or d >= cz.INTERVALO_S for d in rel.dormidas)
 assert len(rel.dormidas) == reg["leituras"] - 1
 # privacidade: o log e o registro da rodada só têm números
@@ -308,6 +308,7 @@ zaia.alterados = [zaia.cards[1]]
 zaia.chamadas.clear()
 reg3, _, _ = rodada(zaia, banco, instante="2026-11-30T06:10:00")
 assert zaia.chamadas.count("ler_conversa") == 1 and zaia.chamadas.count("ler_historico_card") == 1
+assert zaia.chamadas.count("ler_roteiro") == 0 and reg3["zaia"]["roteiros_relidos"] == 0   # segunda-feira, nada mudou
 assert reg3["banco"]["mensagens"] == 5 and cards[("claude-contatocrm-2",)]["etapa"] == "Fechado"
 
 # ---------------------------------------------------------------- 3. sumiu da Za.Ia: marca, não apaga
@@ -348,7 +349,7 @@ assert len(zaia4.chamadas) == 4                                              # 1
 # ---------------------------------------------------------------- 6. tempo da rodada: para e continua na próxima
 zaia5, banco5 = ZaiaFalsa(), BancoFalso()
 rel = Relogio()
-reg, _, _ = rodada(zaia5, banco5, prazo=rel.t + 3 * 15, relogio=rel)         # dá para umas 15 das ~21 leituras
+reg, _, _ = rodada(zaia5, banco5, prazo=rel.t + cz.INTERVALO_S * 15, relogio=rel)   # dá para umas 15 das ~21 leituras
 assert not reg["completa"] and "TempoEsgotado" in reg["erro"]
 reg, _, _ = rodada(zaia5, banco5, instante="2026-11-28T07:00:00")
 assert reg["completa"] and reg["zaia"]["contatos"] == reg["banco"]["contatos"]
