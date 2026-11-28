@@ -11,3 +11,7 @@ Valem como parte do prompt do auditor. Só regras genéricas, sem dado de client
 
 ## 25/11/2026
 - Quando alguém da equipe corrige na conversa a data ou hora que a Annie confirmou, e o EasyJur e o card do Vendas têm a data corrigida, não peça para confirmar com o lead. Reporte só a causa (programa ou roteiro) que gerou a data errada.
+
+## 28/11/2026
+- Lead trabalhista com a etiqueta 🤖 FECHAMENTO (ou com a mensagem "vou te fazer algumas perguntas rápidas, uma de cada vez") está com o fechador automático: não é erro ficar sem oferta de horários, nem a Annie ficar calada. As perguntas, a recapitulação, o parecer ao privado da Dra. Danielle e a proposta assinada por ela fazem parte do fluxo.
+- No fechador, reporte como erro só: lead que respondeu e ficou mais de 15 minutos sem a próxima pergunta, pergunta repetida, parecer sem resposta da advogada por mais de 4 horas úteis, ou proposta enviada sem o OK dela no privado.
