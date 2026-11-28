@@ -5,7 +5,9 @@ Roda dentro do plantão do despachante, a cada 2 minutos. Não usa nenhuma IA.
 1. COMANDOS DO RESUMO MATINAL (Dra. Fernanda e Dra. Danielle), em resposta à
    mensagem "*Bom dia, Dra. ...*" que traz os itens numerados com 🔖:
      LIDA 1 3 A2 · LIDA TODAS · MANTER 2 · PRAZO 2 13/10 [texto] ·
-     TAREFA 4 05/10 texto · AGENDAR 10/10 14h assunto · MINHA AGENDA · AGENDA Lucas
+     TAREFA 4 05/10 texto · AGENDAR 10/10 14h assunto · MINHA AGENDA · AGENDA Lucas ·
+     OK 2 · OK 1 3 · OK 2 161669 (cadastra o prazo pelo workflow sugerido na linha ⚙️ do item;
+     o EasyJur calcula as datas a partir da data da publicação; modo oficial desde 28/11/2026)
 2. APROVAÇÕES DO RELATÓRIO "📋 PENDÊNCIAS DR. LUCAS" (17h30):
      OK 2 · OK 1 3 · OK TODAS · EDITAR 2: texto · NÃO 2
 3. AVISO AO CLIENTE (os três advogados), a partir dos rascunhos "📲 Para o cliente"
@@ -131,6 +133,18 @@ def ddmm(d):
     return f"{d:%d/%m}"
 
 
+def _data_iso(t):
+    try:
+        return date.fromisoformat(str(t)[:10])
+    except (TypeError, ValueError):
+        return None
+
+
+def _ddmm_iso(t):
+    d = t if isinstance(t, date) else _data_iso(t)
+    return ddmm(d) if d else "?"
+
+
 RE_DATA = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b")
 
 
@@ -166,6 +180,8 @@ def datas_do_prazo(txt, hoje):
 RE_ITEM = re.compile(r"^\s*\*?((?:[AM])?\d{1,3})\.\s*\*?\s*(.*)$")
 RE_REF = re.compile(r"🔖\s*([PAE])-([0-9A-Za-z.,\- ]+)")
 RE_PROC = re.compile(r"\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}")
+# "⚙️ Workflow sugerido: RECURSO ORDINARIO - 8 dias uteis (161638)" (rotina das 7h30, desde 28/11)
+RE_WF = re.compile(r"\u2699\ufe0f?\s*\*?Workflow sugerido:?\*?\s*(.*?)\s*\((\d{4,7})\)")
 
 
 def itens_do_resumo(texto):
@@ -176,8 +192,11 @@ def itens_do_resumo(texto):
         if m:
             atual = m.group(1).upper()
             proc = RE_PROC.search(m.group(2))
-            itens[atual] = {"ref": None, "processo": proc.group(0) if proc else ""}
+            itens[atual] = {"ref": None, "processo": proc.group(0) if proc else "", "workflow": None}
             continue
+        w = RE_WF.search(linha)
+        if w and atual and itens[atual]["workflow"] is None:
+            itens[atual]["workflow"] = (int(w.group(2)), w.group(1).strip(" *_"))
         r = RE_REF.search(linha)
         if r and atual and itens[atual]["ref"] is None:
             itens[atual]["ref"] = (r.group(1), r.group(2).strip().rstrip("."))
@@ -286,6 +305,10 @@ def classificar_linha(linha):
     m = re.match(r"^manter\s+(.+)$", n)
     if m and RE_LISTA_ITENS.search(m.group(1)):
         return ("MANTER", m.group(1))
+    # "OK 2", "OK 1 3 e 5", "OK 2 161669": só números de item (e um workflow no fim); "Ok" sozinho é conversa
+    m = re.fullmatch(r"ok\s+((?:[am]?\d{1,3})(?:[\s,]+(?:e\s+)?[am]?\d{1,3})*)(?:[\s,]+(\d{5,7}))?", n)
+    if m:
+        return ("OK", n[2:].strip())
     m = re.match(r"^(prazo|tarefa)\s+([am]?\d{1,3})[\s,]+(.*)$", n)
     if m and re.search(r"\b\d{1,2}/\d{1,2}", m.group(3)):
         return (m.group(1).upper(), linha.strip())
@@ -399,7 +422,7 @@ class Execucao:
                 "PRAZO": f"PRAZO {n} fatal {ddmm(self.hoje + timedelta(days=7))} interno "
                          f"{ddmm(self.hoje + timedelta(days=5))} contestar",
                 "TAREFA": f"TAREFA {n} {ddmm(self.hoje + timedelta(days=1))} o que fazer",
-                "CLIENTE": f"CLIENTE {n}"}.get(self.cmd, f"LIDA {n}")
+                "CLIENTE": f"CLIENTE {n}", "OK": f"OK {n}"}.get(self.cmd, f"LIDA {n}")
 
     def item(self, num):
         num = num_item(num)
@@ -489,6 +512,74 @@ class Execucao:
                 tipo, ref = it["ref"]
                 self.linhas.append(f"📌 Mantido: item {num} — {it['processo'] or ref} 🔖 {tipo}-{ref}")
 
+    def prazo_aberto_da_publicacao(self, ref):
+        r = self.ej.chamar("list_agenda", cod_publicacao=ref, tipo="PRAZO", page_size=20) or {}
+        return [a for a in r.get("data") or [] if a.get("status") not in ("C", "S")]
+
+    def ok(self, resto):
+        """OK n [workflow]: cadastra o prazo pelo workflow sugerido. As datas quem calcula é o EasyJur."""
+        extra = re.search(r"\b(\d{5,7})\s*$", resto)
+        nums = itens_citados(resto[:extra.start()] if extra else resto)
+        for num in nums:
+            it = self.item(num)
+            if not it:
+                continue
+            try:
+                self.cadastrar_sugerido(num, it, int(extra.group(1)) if extra else None)
+            except Exception as erro:
+                if type(erro).__name__ == "OrcamentoEasyJur":
+                    raise
+                self.linhas.append(f"⚠️ Não consegui cadastrar o prazo do item {num}: {motivo_erro(erro)}. "
+                                   f"Se precisar, lance com: PRAZO {num} fatal DD/MM interno DD/MM")
+
+    def cadastrar_sugerido(self, num, it, wf_id=None):
+        tipo, ref = it["ref"]
+        rotulo = f"item {num} — {it['processo'] or ref}"
+        sugerido = it.get("workflow") or (None, "")
+        wf_nome = sugerido[1] if (not wf_id or wf_id == sugerido[0]) else ""
+        wf_id = wf_id or sugerido[0]
+        manual = f"PRAZO {num} fatal DD/MM interno DD/MM"
+        if tipo != "P":
+            self.linhas.append(f"❓ O {rotulo} não é publicação do EasyJur, então não há data de publicação para "
+                               f"o cálculo. Lance com: {manual}")
+            return
+        if not wf_id:
+            self.linhas.append(f"❓ O {rotulo} veio sem workflow sugerido. Lance com: {manual} "
+                               f"(ou OK {num} e o número do workflow, ex.: OK {num} 161638)")
+            return
+        ja = self.prazo_aberto_da_publicacao(ref)
+        if ja:
+            a = ja[0]
+            self.linhas.append(f"ℹ️ O {rotulo} já tem prazo no EasyJur (fatal {_ddmm_iso(a.get('data_fim'))}, "
+                               f"interno {_ddmm_iso(a.get('data'))}, id {a.get('id')}). Não cadastrei de novo.")
+            return
+        proc_id, pub = self.processo_do_item(it)
+        data_pub = str((pub or {}).get("dataPublicacao") or "")[:10]
+        if not data_pub:
+            self.linhas.append(f"⚠️ Não achei a data de publicação do {rotulo} no EasyJur. Lance com: {manual}")
+            return
+        r = self.ej.chamar("create_agenda", tipo="PRAZO", id_advogado=self.adv["id"],
+                           id_advogado2=LUCAS_CONTROLADORIA, processo=proc_id, subtipo=wf_id,
+                           data_publicacao=data_pub, codigo_publicacao=ref,
+                           descricao=f"{wf_nome or 'Prazo do workflow ' + str(wf_id)} (publicação de "
+                                     f"{_ddmm_iso(data_pub)}, OK pelo WhatsApp)") or {}
+        novo = (r.get("data") or {}).get("id") if isinstance(r, dict) else None
+        # confere no EasyJur as datas que ele calculou (o programa nunca calcula prazo)
+        criado = next((a for a in self.prazo_aberto_da_publicacao(ref) if a.get("id") == novo), None) \
+            or (r.get("data") if isinstance(r, dict) else None) or {}
+        fatal, interno = _data_iso(criado.get("data_fim")), _data_iso(criado.get("data"))
+        self.marcar_lida(num, it)
+        if self.linhas and self.linhas[-1].startswith("✅"):
+            self.linhas.pop()  # a linha "Lida" fica implícita no prazo (o ⚠️ de leitura não marcada fica)
+        aviso = "" if proc_id else " ⚠️ sem vínculo com processo (não achei no EasyJur)"
+        if fatal and fatal < self.hoje:
+            aviso += " ⚠️ a data fatal calculada já passou: confira com urgência"
+        elif interno and interno < self.hoje:
+            aviso += " ⚠️ a data interna calculada já passou"
+        self.linhas.append(f"✅ Prazo cadastrado: {rotulo} — fatal {_ddmm_iso(fatal)}, interno {_ddmm_iso(interno)} "
+                           f"({wf_nome or 'workflow ' + str(wf_id)}){aviso} (id {novo})\n"
+                           f"_Data errada? Responda PRAZO {num} fatal DD/MM interno DD/MM e eu corrijo este mesmo prazo._")
+
     def prazo_ou_tarefa(self, cmd, linha):
         m = re.match(r"^\s*\w+\s+([AaMm]?\d{1,3})[\s,]+(.*)$", linha)
         num, resto = num_item(m.group(1)), m.group(2)
@@ -506,8 +597,19 @@ class Execucao:
         texto = re.sub(r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b", "", resto)
         texto = re.sub(r"(?i)\b(fatal|interno|interna|int\.?)\b\s*:?", "", texto)
         texto = re.sub(r"\s+", " ", texto).strip(" ,.-")
-        proc_id, pub = self.processo_do_item(it)
         tipo, ref = it["ref"]
+        if cmd == "PRAZO" and tipo == "P":
+            # correção de um prazo cadastrado pelo OK: altera o mesmo prazo, sem criar outro
+            do_ok = [a for a in self.prazo_aberto_da_publicacao(ref)
+                     if "OK pelo WhatsApp" in (a.get("descricao") or "")]
+            if do_ok:
+                interno = interno_escolhido or dias_uteis_antes(self.ej, fatal, 2, self.hoje)
+                self.ej.chamar("update_agenda", agenda_id=do_ok[0]["id"], data=interno.isoformat(),
+                               data_fim=fatal.isoformat())
+                self.linhas.append(f"✅ Prazo corrigido: item {num} — {it['processo'] or ref} — fatal {ddmm(fatal)}, "
+                                   f"interno {ddmm(interno)} (id {do_ok[0]['id']})")
+                return
+        proc_id, pub = self.processo_do_item(it)
         args = {"id_advogado": self.adv["id"], "data_fim": fatal.isoformat(), "processo": proc_id}
         if cmd == "PRAZO":
             # o advogado escolhe a data interna; sem ela, 2 dias úteis antes da fatal (pedido da usuária, 23/10)
@@ -672,7 +774,7 @@ def comandos_do_resumo(zaia, ej_fn, adv, msgs, agora, contagem, so_cliente=False
                     exe.cliente(resto)
                 elif cmd == "CLIENTE_TEXTO":
                     exe.cliente_texto(linha)
-                elif cmd in ("LIDA", "MANTER", "PRAZO", "TAREFA") and not itens:
+                elif cmd in ("LIDA", "MANTER", "PRAZO", "TAREFA", "OK") and not itens:
                     exe.linhas.append(f"❓ Não achei resumo recente para \"{linha.strip()[:40]}\". Esses comandos "
                                       f"valem para o resumo das 7h30 dos últimos 4 dias. Para outro pedido, "
                                       f"escreva normalmente (ex.: \"agende reunião com Maria dia 22/10 às 14h\").")
@@ -680,6 +782,8 @@ def comandos_do_resumo(zaia, ej_fn, adv, msgs, agora, contagem, so_cliente=False
                     exe.lida(resto)
                 elif cmd == "MANTER":
                     exe.manter(resto)
+                elif cmd == "OK":
+                    exe.ok(resto)
                 elif cmd in ("PRAZO", "TAREFA"):
                     exe.prazo_ou_tarefa(cmd, linha)
                 elif cmd == "AGENDAR":

@@ -457,3 +457,81 @@ _env = [a for f, a in _z.env if f == "enviar_mensagem"]
 assert len(_env) == 1 and _env[0]["numero"] == "5594900000001" and _env[0]["texto"].startswith("⚠️"), _env
 assert s._estado["a_conferir"] == []
 print("OK — timeout no envio ao cliente: confere sozinho e avisa ✅; sem reenvio")
+
+
+# ---- OK n: prazo pelo workflow sugerido (modo oficial, 28/11). As datas vêm do EasyJur, nunca do programa.
+RESUMO_WF = RESUMO.replace("   🔖 P-7925421099\n",
+                           "   🔖 P-7925421099\n   ⚙️ Workflow sugerido: CONTESTACAO CIVEL - 15 dias uteis (161625)\n")
+
+
+class EJWorkflow(FakeEJ):
+    def __init__(self, ja_tem=None):
+        super().__init__()
+        self.agendas = list(ja_tem or [])
+
+    def chamar(self, f, **a):
+        if f == "list_agenda" and "cod_publicacao" in a:
+            self.chamadas.append((f, a))
+            return {"data": [x for x in self.agendas if x["cod"] == a["cod_publicacao"]]}
+        if f == "create_agenda" and a.get("subtipo"):
+            self.chamadas.append((f, a))
+            # o EasyJur calcula as datas pelo workflow e devolve a agenda
+            self.agendas.append({"id": 9100, "cod": a["codigo_publicacao"], "status": "A", "data": "2026-11-05",
+                                 "data_fim": "2026-11-06", "descricao": a["descricao"]})
+            return {"data": {"id": 9100}}
+        if f == "update_agenda":
+            self.chamadas.append((f, a))
+            return {"data": {}}
+        return super().chamar(f, **a)
+
+
+it = s.itens_do_resumo(RESUMO_WF)
+assert it["2"]["workflow"] == (161625, "CONTESTACAO CIVEL - 15 dias uteis") and it["1"]["workflow"] is None
+assert s.classificar_linha("OK 2") == ("OK", "2") and s.classificar_linha("ok 1 3 e 2")[0] == "OK"
+assert s.classificar_linha("OK 2 161669") == ("OK", "2 161669")
+for conversa in ("Ok", "ok obrigada", "ok 2 minutos", "OK, 15h"):
+    assert s.classificar_linha(conversa) is None, conversa
+
+s._feitos.clear()
+z, ej = FakeZ(), EJWorkflow()
+s.comandos_do_resumo(z, lambda: ej, FERN, [msg(1, "AGENT", RESUMO_WF, "2026-10-19T10:36:00.000Z"),
+                                           msg(60, "CONTACT", "OK 2 1", "2026-10-19T13:00:00.000Z")], AGORA, {})
+ag = [c[1] for c in ej.chamadas if c[0] == "create_agenda"]
+assert len(ag) == 1, ag  # o item 1 não tem workflow: não cria
+ag = ag[0]
+assert ag["subtipo"] == 161625 and ag["data_publicacao"] == "2026-10-16" and ag["codigo_publicacao"] == "7925421099"
+assert ag["tipo"] == "PRAZO" and ag["id_advogado"] == 378457 and ag["id_advogado2"] == 344268 and ag["processo"] == 777
+assert "data" not in ag and "data_fim" not in ag  # quem calcula é o EasyJur
+texto = z.enviadas[0][1]
+assert "✅ Prazo cadastrado: item 2" in texto and "fatal 06/11, interno 05/11" in texto and "CONTESTACAO CIVEL" in texto
+assert "❓ O item 1" in texto and "sem workflow sugerido" in texto
+assert any(c[0] == "atualizar_leitura_publicacao" for c in ej.chamadas)  # OK também marca como lida
+print("OK — OK n cadastra pelo workflow sugerido")
+
+# OK de novo no mesmo item: não duplica
+s._feitos.clear()
+z2 = FakeZ()
+s.comandos_do_resumo(z2, lambda: ej, FERN, [msg(1, "AGENT", RESUMO_WF, "2026-10-19T10:36:00.000Z"),
+                                            msg(61, "CONTACT", "OK 2", "2026-10-19T13:05:00.000Z")], AGORA, {})
+assert len([c for c in ej.chamadas if c[0] == "create_agenda"]) == 1 and "Não cadastrei de novo" in z2.enviadas[0][1]
+
+# PRAZO depois do OK corrige o mesmo prazo, sem criar outro
+s._feitos.clear()
+z3 = FakeZ()
+s.comandos_do_resumo(z3, lambda: ej, FERN, [msg(1, "AGENT", RESUMO_WF, "2026-10-19T10:36:00.000Z"),
+                                            msg(62, "CONTACT", "PRAZO 2 fatal 09/11 interno 05/11",
+                                                "2026-10-19T13:10:00.000Z")], AGORA, {})
+up = [c[1] for c in ej.chamadas if c[0] == "update_agenda"]
+assert up == [{"agenda_id": 9100, "data": "2026-11-05", "data_fim": "2026-11-09"}], up
+assert len([c for c in ej.chamadas if c[0] == "create_agenda"]) == 1 and "✅ Prazo corrigido" in z3.enviadas[0][1]
+
+# OK com outro workflow escolhido pelo advogado; andamento não tem data de publicação
+s._feitos.clear()
+z4, ej4 = FakeZ(), EJWorkflow()
+s.comandos_do_resumo(z4, lambda: ej4, FERN, [msg(1, "AGENT", RESUMO_WF, "2026-10-19T10:36:00.000Z"),
+                                             msg(63, "CONTACT", "OK 2 161669\nOK A1", "2026-10-19T13:00:00.000Z")],
+                     AGORA, {})
+ag = [c[1] for c in ej4.chamadas if c[0] == "create_agenda"][0]
+assert ag["subtipo"] == 161669 and "workflow 161669" in z4.enviadas[0][1]
+assert "item A1" in z4.enviadas[0][1] and "não é publicação" in z4.enviadas[0][1]
+print("OK — OK não duplica, PRAZO corrige o mesmo prazo, workflow escolhido e andamento")
