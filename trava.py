@@ -54,6 +54,9 @@ def bater_ponto(agora=None):
     """Grava a hora do ponto no ramo 'plantao' (commit sem pai, o ramo não acumula histórico)."""
     agora = agora or _agora()
     conteudo = json.dumps({"vps": agora.isoformat().replace("+00:00", "Z")}) + "\n"
+    import git_ramo
+    if git_ramo.disponivel():  # no VPS: pela chave de implantação, sem token
+        return git_ramo.gravar(RAMO, ARQUIVO, conteudo, "ponto do plantão do VPS", historico=False)
     arvore = _api("POST", "git/trees", {"tree": [{"path": ARQUIVO, "mode": "100644", "type": "blob",
                                                   "content": conteudo}]})
     commit = _api("POST", "git/commits", {"message": "ponto do plantão do VPS", "tree": arvore["sha"],

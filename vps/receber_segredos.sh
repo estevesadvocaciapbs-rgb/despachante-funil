@@ -12,5 +12,5 @@ URL=git@github.com:estevesadvocaciapbs-rgb/despachante-funil.git
 git clone -q --depth 1 --branch segredos-vps "$URL" "$T/r"
 openssl pkeyutl -decrypt -inkey "$C/segredos_rsa.pem" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in "$T/r/chave.enc" -out "$T/k"
 openssl enc -d -aes-256-cbc -pbkdf2 -pass "file:$T/k" -in "$T/r/segredos.enc" | "$BASE/venv/bin/python" "$BASE/repo/vps/gravar_segredos.py"
-git push -q "$URL" --delete segredos-vps
+git -C "$T/r" push -q origin --delete segredos-vps
 echo "ramo segredos-vps apagado"
