@@ -32,6 +32,12 @@ MANHA = [
     ("Foto do treino ou da caminhada, se teve.", "Antes do trabalho", "Enquete: Treina de manhã / À noite"),
     ("Foto da lista de 3 coisas do dia escrita à mão (sem nome de cliente).", "As 3 de hoje",
      "Caixinha: Qual a sua prioridade de hoje?"),
+    ("Vídeo de 10 s no treino (o exercício, o tênis ou o relógio com o tempo).", "Treino antes do expediente",
+     "Enquete: Treinou hoje? Sim / Amanhã eu vou"),
+    ("Sequência de 3 stories: o treino, o banho de suor e você já pronto para o trabalho, em selfie contando por "
+     "que treina cedo.", "Por que eu treino de manhã", "Caixinha: O que te faz levantar cedo?"),
+    ("Foto do café da manhã com a família ou de quem acordou com você (só se ficar à vontade; criança de costas "
+     "ou sem rosto).", "Antes de sair de casa", "Emoji deslizante: Nível de saudade até a noite"),
 ]
 TARDE = [
     ("Foto do prato do almoço.", "Almoço de hoje", "Enquete: Marmita / Restaurante"),
@@ -68,6 +74,14 @@ NOITE = [
     ("Selfie com uma pergunta leve.", "Você é de dormir cedo ou tarde?", "Enquete: Cedo / Tarde"),
     ("Selfie de 10 s contando uma coisa boa que aconteceu hoje.", "A melhor parte de hoje",
      "Caixinha: E a sua?"),
+    ("Chegando em casa: vídeo de 5 s abrindo a porta ou do pet vindo receber.", "A melhor hora do dia",
+     "Emoji deslizante: Saudade de casa"),
+    ("Foto do jantar em família ou da mesa posta (sem rosto de criança).", "Jantar com quem importa",
+     "Caixinha: Qual o prato preferido aí na sua casa?"),
+    ("Sequência de 3 stories: o que deu certo hoje, o que deu errado e o que você leva para amanhã, em selfie.",
+     "O dia de verdade", "Caixinha: Como foi o seu?"),
+    ("Vídeo de 10 s do treino da noite e selfie de 10 s dizendo como encaixa o treino na rotina de trabalho.",
+     "Treino depois do expediente", "Enquete: Treina de manhã / À noite"),
 ]
 FIM_DE_SEMANA = [
     ("Foto do café da manhã de sábado ou domingo, sem pressa.", "Sem despertador hoje",
@@ -78,6 +92,12 @@ FIM_DE_SEMANA = [
     ("Foto do jogo, do esporte ou do que você está vendo.", "Hoje é dia de", "Enquete: Assiste / Pratica"),
     ("Foto da rede, do sofá ou do lugar preferido da casa.", "Modo descanso", "Enquete: Descansar / Sair"),
     ("Selfie com uma pergunta leve.", "O que você mais gosta de fazer no fim de semana?", "Caixinha"),
+    ("Vídeo de 10 s do treino de fim de semana (corrida, academia, bola, bicicleta).", "Sábado também tem treino",
+     "Enquete: Treina no fim de semana? Sim / Descanso"),
+    ("Foto ou vídeo curto de um momento com a família: almoço, passeio, brincadeira (criança de costas ou sem "
+     "rosto, se preferir).", "Fim de semana é deles", "Caixinha: O que vocês fazem juntos no domingo?"),
+    ("Sequência de 3 stories: o lugar em que você está, quem está com você (do jeito que ficar à vontade) e uma "
+     "selfie dizendo por que esse momento importa.", "O que me recarrega", "Caixinha: E o que te recarrega?"),
 ]
 DATAS = {  # (mês, dia) -> ideia da noite no lugar da rotação
     (12, 24): ("Foto da mesa da ceia ou da decoração.", "Feliz Natal", "Emoji deslizante: Fome"),
