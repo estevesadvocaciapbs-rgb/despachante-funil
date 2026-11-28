@@ -29,6 +29,8 @@ jobs:
         # 28/11: os horarios agendados rodam no VPS; o GitHub so roda o agendado se o VPS estiver sem ponto
         id: trava
         if: ${{ github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}  # sem token, o limite da API do GitHub pode fazer a trava falhar e dobrar o envio
         run: python3 trava.py --conferir | tee -a "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         if: ${{ steps.trava.outputs.vps != 'sim' }}
