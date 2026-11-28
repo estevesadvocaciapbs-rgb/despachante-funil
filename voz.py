@@ -29,7 +29,7 @@ import urllib.request
 
 MODELO = os.environ.get("VOZ_MODELO", "gemini-3.8-flash-tts")
 MODELO_ANTIGO = "gemini-2.5-flash-preview-tts"
-VOZ = os.environ.get("VOZ_ANNIE", "Sulafat")
+VOZ = os.environ.get("VOZ_ANNIE", "Achernar")  # voz 2, escolhida pelo Dr. Lucas em 28/11
 ESTILO = ("calorosa, calma e acolhedora, falando devagar e com clareza, como uma atendente de escritório "
           "conversando com um cliente no WhatsApp, em português do Brasil")
 BASE = "https://generativelanguage.googleapis.com/v1beta"
