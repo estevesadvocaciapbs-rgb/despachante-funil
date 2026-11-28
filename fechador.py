@@ -314,6 +314,32 @@ def texto_proposta(conversa, teses, cliente=None):
     return json.loads("".join(b.text for b in resp.content if getattr(b, "type", "") == "text"))
 
 
+# ---------------------------------------------------------------- revisor (aula MAI, 28/11)
+# O texto que a IA escreve para o cliente (proposta e recapitulação) passa por um filtro antes de sair. Pegou algo:
+# a IA reescreve uma vez; se ainda vier errado, a proposta não sai e vai ao Dr. Lucas (OAB e número protegidos).
+REVISOR = [
+    ("promessa de resultado", r"\bgarant|\bcom certeza\b|\bcerteza de\b|\bvai ganhar\b|\bganho certo\b|"
+                              r"\bcausa ganha\b|\b100 ?%|\bsem risco\b|\bnao tem como perder\b"),
+    ("chave Pix", r"\bpix\b"),
+    ("número de processo", r"\b\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}\b"),
+    ("valor em dinheiro", r"r\$\s?\d|\b\d[\d.,]*\s*(mil\b|reais\b)"),
+    ("CPF ou telefone", r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b|\b\d{2}\)?\s?9\d{4}-?\d{4}\b"),
+]
+MARCA_SEGURADA = "🛑 *Revisor segurou a proposta"
+
+
+def revisar(txt, d):
+    """Lista do que o filtro achou no texto (vazia = pode sair)."""
+    t = d.sem_acento(txt or "").lower()
+    return [nome for nome, rx in REVISOR if re.search(rx, t)]
+
+
+def sem_frases_barradas(txt, d):
+    """Tira da recapitulação as frases que o filtro barra (o resto sai)."""
+    frases = re.split(r"(?<=[.!?])\s+", (txt or "").strip())
+    return " ".join(f for f in frases if f and not revisar(f, d))
+
+
 # ---------------------------------------------------------------- regras em código
 def faltando(campos, msgs, situacao, tese, agora, d):
     """Próxima pergunta (chave, texto) da coleta, ou None quando acabou."""
@@ -568,6 +594,9 @@ def coleta(L):
         L.annie(prox[1])
         return
     resumo = (r.get("resumo_para_cliente") or "").strip()
+    if revisar(resumo, L.d):  # revisor: frase com promessa, valor, Pix, processo, CPF ou telefone não sai
+        L.evento(f"revisor tirou da recapitulação: {', '.join(revisar(resumo, L.d))}")
+        resumo = sem_frases_barradas(resumo, L.d) or "Você me contou como foi o seu trabalho e o que aconteceu."
     abre = f"{L.nome}, agora" if L.nome else "Agora"
     L.annie(f"{abre} {RECAP}. {resumo} Está certo assim? Se estiver, a Dra. Danielle analisa e te responde por aqui "
             "mesmo.")
@@ -649,7 +678,28 @@ def propor(L):
     if m_par:
         achado = re.search(r"\*Sustenta:\*\s*(.+)", texto(m_par))
         teses = achado.group(1) if achado else ""
-    t = texto_proposta(analista.transcricao(L.msgs, L.d), teses, L.cliente)
+    cod = codigo(L.tel)
+    if cod in _estado.setdefault("segurados", set()) or any(
+            MARCA_SEGURADA in texto(m) and cod in texto(m)
+            for msgs in (_estado.get("privados") or {}).values() for m in msgs):
+        return  # já foi ao Dr. Lucas: não chama a IA de novo a cada volta
+    conversa = analista.transcricao(L.msgs, L.d)
+    t = texto_proposta(conversa, teses, L.cliente)
+    achou = revisar(" ".join(t.values()), L.d)
+    if achou:
+        L.evento(f"revisor pegou {', '.join(achou)} na proposta: reescrevendo uma vez")
+        t = texto_proposta(conversa, f"{teses}\nATENÇÃO: a versão anterior trouxe {', '.join(achou)}. Não use "
+                                     "promessa de resultado, valores, Pix, número de processo, CPF nem telefone.",
+                           L.cliente)
+        achou = revisar(" ".join(t.values()), L.d)
+    if achou:
+        _estado["segurados"].add(cod)
+        L.privado(L.d.LUCAS, f"{MARCA_SEGURADA} {cod}: {L.lead.get('nome', '')} ({L.tel})*\n"
+                             f"O texto da IA trouxe {', '.join(achou)} duas vezes, então não mandei ao cliente.\n"
+                             f"Fundamento: {t['fundamento']}\nProva: {t['prova_chave']}\nObjetivo: {t['objetivo']}\n"
+                             "A Dra. Danielle já deu OK. Mande a proposta à mão ou peça para eu ajustar.")
+        L.evento("proposta segurada pelo revisor (foi ao Dr. Lucas)")
+        return
     txt = (f"Oi{', ' + L.nome if L.nome else ''}. Li com atenção tudo o que você contou para a Annie.\n"
            f"Pelo que você relatou, o seu caso tem fundamento, principalmente por {t['fundamento'].rstrip('.')}. "
            f"O que mais vai pesar é {t['prova_chave'].rstrip('.')}, então guarde tudo o que tiver sobre isso.\n"

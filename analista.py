@@ -78,6 +78,15 @@ def ativo():
     return bool(os.environ.get("ANTHROPIC_API_KEY") and os.environ.get("CRITERIOS_TRIAGEM"))
 
 
+RE_CPF = re.compile(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b")
+RE_TEL = re.compile(r"(?:\+?55\s?)?\(?\b\d{2}\)?\s?9?\d{4}[-\s]?\d{4}\b")
+
+
+def mascarar(txt):
+    """CPF e telefone não vão à IA (LGPD, 28/11). O e-mail fica: o fechador precisa dele para o contrato."""
+    return RE_TEL.sub("[telefone]", RE_CPF.sub("[CPF]", txt or ""))
+
+
 def transcricao(msgs, d):
     """Conversa em texto corrido: [dd/mm hh:mm] Cliente/Annie/Equipe: texto."""
     linhas = []
@@ -92,7 +101,7 @@ def transcricao(msgs, d):
         else:
             quem = "Equipe"
         quando = d.ler_iso(m["createdAt"]).astimezone(d.BRT)
-        linhas.append(f"[{quando:%d/%m %H:%M}] {quem}: {txt[:1500]}")
+        linhas.append(f"[{quando:%d/%m %H:%M}] {quem}: {mascarar(txt)[:1500]}")
     return "\n".join(linhas)
 
 
