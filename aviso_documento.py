@@ -4,15 +4,15 @@ Pedido da usuária (04/11, caso Wellington): em 29/10 o cliente mandou o prontu�
 "vou avisar a equipe" e nada chegou à Dra. Fernanda. Agora, a cada 3 minutos, as conversas com movimento recente
 de CLIENTE (etiqueta Cliente ou nome salvo com o nome da advogada) são conferidas: PDF, foto ou vídeo enviados
 pelo cliente viram um aviso "📎 DOCUMENTO DE CLIENTE" no privado da advogada. Uma rajada de arquivos vira um aviso
-só (espera 4 minutos sem arquivo novo). Advogada: nome salvo ("... Cliente Fernanda"), etiqueta PENDÊNCIA da
+só (espera 15 minutos sem arquivo novo; eram 4 até 28/11). Advogada: nome salvo ("... Cliente Fernanda"), etiqueta PENDÊNCIA da
 advogada, tarefa aberta no nome dela; sem nada disso, a Dra. Danielle. O log não leva nome nem telefone.
 """
 
 from datetime import timedelta
 
 INTERVALO = timedelta(minutes=3)
-JANELA = timedelta(minutes=40)
-CALMA = timedelta(minutes=4)     # espera a rajada de arquivos terminar
+JANELA = timedelta(minutes=60)   # precisa ser bem maior que a CALMA
+CALMA = timedelta(minutes=15)    # espera a rajada terminar: um aviso só por cliente (era 4 min; 28/11, menos avisos)
 MARCA = "📎 *DOCUMENTO DE CLIENTE"
 TIPOS = {"DOCUMENT": "PDF/arquivo", "IMAGE": "Foto", "VIDEO": "Vídeo"}
 MAX_ITENS = 8
