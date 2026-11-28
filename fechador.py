@@ -116,10 +116,10 @@ TESES = [  # (chave, regex no briefing, pergunta de provas tirada do relatório 
      "Você consegue ver no aplicativo do FGTS se tem mês sem depósito? E tem contracheque ou mensagem mostrando "
      "salário atrasado?"),
 ]
+# CPF, RG e a foto do documento o cliente preenche e tira no próprio link do ZapSign (política do WhatsApp e LGPD,
+# decisão do Dr. Lucas de 28/11): pelo chat vão só os dados abaixo
 DADOS_CONTRATO = [
-    ("documento", "Pode me mandar uma foto do seu RG ou da CNH, frente e verso?"),
     ("nome_completo", "Qual é o seu nome completo?"),
-    ("cpf", "E o seu CPF?"),
     ("estado_civil", "Qual é o seu estado civil?"),
     ("profissao", "Qual é a sua profissão?"),
     ("endereco", "Qual é o seu endereço completo, com o CEP?"),
@@ -758,23 +758,22 @@ def dados(L):
     r = L.ler("coleta dos dados para o contrato")
     if intencao_geral(L, r) in ("fim", "robo"):
         return
-    m_ini = ultima_com(L.msgs, DADOS)
-    depois = [m for m in L.msgs if m["createdAt"] > m_ini["createdAt"]]
-    tem_doc = any(not do_escritorio(m) and m.get("contentType") in ("IMAGE", "DOCUMENT") for m in depois)
     feitas = perguntadas(L.msgs, DADOS_CONTRATO)
     for chave, perg in DADOS_CONTRATO:
-        if chave in feitas or (chave == "documento" and tem_doc) or r.get(chave):
+        if chave in feitas or r.get(chave):
             continue
         L.annie(perg)
         return
-    L.annie(f"Pronto{', ' + L.nome if L.nome else ''}. {PREPARANDO} e te mando o link aqui em instantes.")
+    L.annie(f"Pronto{', ' + L.nome if L.nome else ''}. {PREPARANDO} e te mando o link aqui em instantes. No próprio "
+            "link você preenche o seu CPF e o RG e tira a foto do documento, é rapidinho e fica tudo protegido.")
     v = lambda k: r.get(k) or "-"
     aviso = (f"📝 *CONTRATO PARA GERAR — {L.lead.get('nome', '')} ({L.tel})*\nTrabalhista · {L.tese} · aceitou a "
-             f"proposta pelo chat.\nNome: {v('nome_completo')}\nCPF: {v('cpf')}\nEstado civil: {v('estado_civil')}\n"
+             f"proposta pelo chat.\nNome: {v('nome_completo')}\nEstado civil: {v('estado_civil')}\n"
              f"Profissão: {v('profissao')}\nEndereço: {v('endereco')}\nE-mail: {v('email')}\n"
-             f"Documento: {'enviado na conversa' if tem_doc else 'não enviado'}\n"
-             "👉 Gerar o kit Trabalhista v2 no ZapSign (honorários iniciais em branco, 30% no êxito) e mandar o link "
-             "ao cliente.")
+             "CPF, RG e foto do documento: o cliente preenche e tira no link do ZapSign.\n"
+             "👉 Gerar o kit Trabalhista v2 no ZapSign (honorários iniciais em branco, 30% no êxito), com CPF e RG em "
+             "branco para o cliente preencher e a foto do documento ligada na autenticação, e mandar o link ao "
+             "cliente.")
     L.privado(L.d.LUCAS, aviso)
     L.privado(L.d.DANIELLE, aviso)
     L.etiqueta(False)

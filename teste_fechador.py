@@ -202,16 +202,15 @@ ok("justiça gratuita" in ultima() and "Posso preparar" in ultima(), "resposta d
 cli.intencao = "aceitou"
 lead_diz("pode fazer")
 rodada(2)
-ok(f.DADOS in ultima() and "RG ou da CNH" in ultima(), "não pediu o documento")
+ok(f.DADOS in ultima() and "nome completo" in ultima() and "RG" not in ultima(),
+   "pediu documento pelo chat ou não pediu o nome: " + ultima())
 cli.intencao = "responde"
-w.msg(TEL, "CONTACT", "", tipo="IMAGE", seg=5)
-rodada(2)
-ok("nome completo" in ultima(), "não pulou o documento enviado: " + ultima())
-lead_diz("Maria Teste da Silva, 000.000.000-00, solteira, auxiliar, Rua A 1 CEP 68500-000, sem email",
-         nome_completo="Maria Teste da Silva", cpf="000.000.000-00", estado_civil="solteira", profissao="auxiliar",
+lead_diz("Maria Teste da Silva, solteira, auxiliar, Rua A 1 CEP 68500-000, sem email",
+         nome_completo="Maria Teste da Silva", estado_civil="solteira", profissao="auxiliar",
          endereco="Rua A 1, CEP 68500-000", email="não tem")
 rodada(2)
-ok(f.PREPARANDO in ultima(), "não fechou a coleta de dados: " + ultima())
+ok(f.PREPARANDO in ultima() and "CPF e o RG" in ultima(), "não fechou a coleta de dados: " + ultima())
+ok("CPF" not in ultima(d.LUCAS["tel"]).split("CPF, RG e foto")[0], "ficha ainda pede CPF pelo chat")
 ok("CONTRATO PARA GERAR" in ultima(d.LUCAS["tel"]) and "CONTRATO PARA GERAR" in ultima(d.DANIELLE["tel"]),
    "ficha do contrato não chegou")
 ok(f.ETIQUETA not in w.etiquetas, "etiqueta não saiu no fim")

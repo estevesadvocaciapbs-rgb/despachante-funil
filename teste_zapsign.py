@@ -24,10 +24,14 @@ def abrir_falso(resposta):
 
 
 r = z.criar_kit(CLIENTE, "5594900000001", "lead-1", hoje=date(2026, 11, 24),
-                abrir=abrir_falso({"token": "d1", "signers": [{"sign_url": "https://x/verificar/s1"}]}))
+                abrir=abrir_falso({"token": "d1", "signers": [{"sign_url": "https://x/verificar/s1", "token": "s1"}]}))
 assert r == {"doc": "d1", "link": "https://x/verificar/s1"}
-req = pedidos[-1]
+foto = pedidos[-1]  # depois de criar: liga a foto do documento no signatário
+assert foto.full_url.endswith("/signers/s1/") and json.loads(foto.data) == {
+    "require_document_photo": True, "require_selfie_photo": False}
+req = pedidos[-2]
 corpo = json.loads(req.data)
+assert corpo["signer_has_incomplete_fields"] is True
 assert req.full_url == "https://sandbox.api.zapsign.com.br/api/v1/models/create-doc/" and req.get_method() == "POST"
 assert req.headers["Authorization"] == "Bearer teste"
 assert corpo["template_id"] == z.MODELO_TESTE and corpo["external_id"] == "lead-1"
@@ -40,10 +44,15 @@ assert len(d) == 16, sorted(d)
 # faltando campo: não chama o ZapSign
 n = len(pedidos)
 try:
-    z.criar_kit(dict(CLIENTE, CPF=""), "5594900000001", "lead-2", abrir=abrir_falso({}))
+    z.criar_kit(dict(CLIENTE, CEP=""), "5594900000001", "lead-2", abrir=abrir_falso({}))
     raise AssertionError("deveria recusar")
 except z.ErroZapSign as e:
-    assert "CPF" in str(e) and len(pedidos) == n
+    assert "CEP" in str(e) and len(pedidos) == n
+# CPF, RG e órgão em branco: o cliente preenche no link (não vão vazios no data)
+z.criar_kit(dict(CLIENTE, CPF="", RG="", ORGAO_EMISSOR=""), "5594900000001", "lead-2b",
+            abrir=abrir_falso({"token": "d9", "signers": [{"sign_url": "u", "token": "s9"}]}))
+d2 = {x["de"] for x in json.loads(pedidos[-2].data)["data"]}
+assert "{{CPF}}" not in d2 and "{{RG}}" not in d2 and "{{NOME_COMPLETO}}" in d2
 # resposta estranha: erro, não link vazio
 try:
     z.criar_kit(CLIENTE, "5594900000001", "lead-3", abrir=abrir_falso({"token": "d2", "signers": []}))
@@ -52,8 +61,8 @@ except z.ErroZapSign:
     pass
 # produção usa outro endereço e o modelo do segredo
 os.environ.update(ZAPSIGN_AMBIENTE="producao", ZAPSIGN_MODELO_RECLAMANTE="modelo-real")
-z.criar_kit(CLIENTE, "94900000001", "lead-4", abrir=abrir_falso({"token": "d3", "signers": [{"sign_url": "u"}]}))
-assert pedidos[-1].full_url.startswith("https://api.zapsign.com.br/") and json.loads(pedidos[-1].data)["template_id"] == "modelo-real"
+z.criar_kit(CLIENTE, "94900000001", "lead-4", abrir=abrir_falso({"token": "d3", "signers": [{"sign_url": "u", "token": "s3"}]}))
+assert pedidos[-2].full_url.startswith("https://api.zapsign.com.br/") and json.loads(pedidos[-2].data)["template_id"] == "modelo-real"
 os.environ.pop("ZAPSIGN_AMBIENTE"), os.environ.pop("ZAPSIGN_MODELO_RECLAMANTE")
 # situação do documento
 s = z.situacao("d1", abrir=abrir_falso({"status": "signed", "signed_file": "https://x/assinado.pdf"}))

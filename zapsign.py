@@ -20,9 +20,13 @@ MODELO_TESTE = "08035446-f7c9-4dd1-a502-3b7e00bdf38b"  # "Kit Trabalhista - Empr
 QTD_SM_TUTELA_PADRAO = "1"  # decisão da usuária em 24/11
 MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
          "novembro", "dezembro"]
-# campos do modelo que a Annie precisa colher; os demais o robô preenche
-OBRIGATORIOS = ["NOME_COMPLETO", "NACIONALIDADE", "ESTADO_CIVIL", "PROFISSAO", "RG", "ORGAO_EMISSOR", "CPF",
-                "ENDERECO_COMPLETO", "CIDADE", "UF", "CEP", "PARTE_CONTRARIA"]
+# campos do modelo que a Annie precisa colher; os demais o robô preenche. RG, órgão emissor e CPF o próprio
+# cliente preenche no formulário do link (signer_has_incomplete_fields) e tira a foto do documento na assinatura
+# (require_document_photo): nada disso passa pelo WhatsApp (decisão do Dr. Lucas, 28/11). No modelo do ZapSign esses
+# três campos têm de ficar como campos do formulário do signatário.
+OBRIGATORIOS = ["NOME_COMPLETO", "NACIONALIDADE", "ESTADO_CIVIL", "PROFISSAO", "ENDERECO_COMPLETO", "CIDADE", "UF",
+                "CEP", "PARTE_CONTRARIA"]
+DO_CLIENTE = ["RG", "ORGAO_EMISSOR", "CPF"]  # o cliente preenche no link
 
 
 class ErroZapSign(Exception):
@@ -86,12 +90,17 @@ def criar_kit(cliente, tel, ref, hoje=None, abrir=urllib.request.urlopen):
         "send_automatic_whatsapp": False,
         "lang": "pt-br",
         "external_id": str(ref),
-        "data": [{"de": "{{%s}}" % k, "para": str(v).strip()} for k, v in campos.items()],
+        "signer_has_incomplete_fields": True,
+        "data": [{"de": "{{%s}}" % k, "para": str(v).strip()} for k, v in campos.items()
+                 if k not in DO_CLIENTE or str(v or "").strip()],
     }
     r = _chamar("POST", "/models/create-doc/", corpo, abrir)
     signatarios = r.get("signers") or []
-    if not r.get("token") or not signatarios or not signatarios[0].get("sign_url"):
+    if not r.get("token") or not signatarios or not signatarios[0].get("sign_url") or not signatarios[0].get("token"):
         raise ErroZapSign("resposta sem documento ou sem link")
+    # foto do RG ou da CNH na hora de assinar (selfie só se ZAPSIGN_SELFIE=1); fica no relatório da assinatura
+    _chamar("POST", f"/signers/{signatarios[0]['token']}/", {
+        "require_document_photo": True, "require_selfie_photo": os.environ.get("ZAPSIGN_SELFIE") == "1"}, abrir)
     return {"doc": r["token"], "link": signatarios[0]["sign_url"]}
 
 
