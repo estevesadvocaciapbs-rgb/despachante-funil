@@ -694,6 +694,8 @@ def propor(L):
         achou = revisar(" ".join(t.values()), L.d)
     if achou:
         _estado["segurados"].add(cod)
+        import banco
+        banco.evento_seguro("proposta_segurada", {"motivos": achou}, L.d.log)
         L.privado(L.d.LUCAS, f"{MARCA_SEGURADA} {cod}: {L.lead.get('nome', '')} ({L.tel})*\n"
                              f"O texto da IA trouxe {', '.join(achou)} duas vezes, então não mandei ao cliente.\n"
                              f"Fundamento: {t['fundamento']}\nProva: {t['prova_chave']}\nObjetivo: {t['objetivo']}\n"

@@ -144,3 +144,27 @@ if __name__ == "__main__":
         if nome.startswith("teste_"):
             fn()
             print("ok", nome)
+
+
+# ---------------------------------------------------------------- 28/11: teto no banco privado (Supabase falso)
+import banco
+from datetime import datetime as _dt, timezone as _tz
+_guardado = {}
+_orig = (banco.disponivel, banco.ler_estado, banco.gravar_estado)
+banco.disponivel = lambda: True
+banco.ler_estado = lambda chave, padrao=None: _guardado.get(chave, padrao)
+banco.gravar_estado = lambda chave, valor: _guardado.__setitem__(chave, valor)
+g._mem.update(slots=[], avisado=None)
+_agora = _dt(2026, 12, 1, 13, 0, tzinfo=_tz.utc)   # terça, 10h em Belém
+_e = g._ler(); _e["slots"].append(_agora); g._gravar(_e, _agora)
+assert _agora.isoformat() in _guardado["teto"]["slots"], _guardado
+_n = len(_guardado["teto"]["slots"])
+g._mem.update(slots=[], avisado=None)              # outra máquina (reserva do GitHub) lê a mesma contagem
+assert _agora in g._ler()["slots"] and len(g._ler()["slots"]) == _n, "teto não veio do banco"
+def _falha(*a, **k):
+    raise RuntimeError("Supabase: sem conexão (URLError)")
+banco.ler_estado = _falha; banco.gravar_estado = _falha
+_e = g._ler(); _e["slots"].append(_agora); g._gravar(_e, _agora)   # banco fora: segue pela memória, sem erro
+assert len(g._mem["slots"]) >= 1 and _agora in g._mem["slots"]
+banco.disponivel, banco.ler_estado, banco.gravar_estado = _orig
+print("OK — teto no banco privado, com memória de reserva quando o banco falha")

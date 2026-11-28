@@ -17,12 +17,14 @@ mensagem imediata só passa pela lista Não contatar):
    agendamento é empurrado para o próximo horário livre (nada se perde). Mensagem imediata que precisa esperar
    não sai: devolve {"adiado": ...} e o módulo que mandou tenta de novo na volta seguinte.
    Ao bater o teto, um aviso por dia ao Dr. Lucas. Hoje saem 15 a 20 por dia: é um disjuntor.
-O estado fica em ~/despachante/estado/teto.json no VPS (fora do clone, que o plantão limpa a cada volta). Na
-reserva do GitHub fica só na memória. Privacidade: o arquivo guarda só horários, nada de nome ou telefone.
+O estado fica no banco privado (Supabase, chave "teto"), que o VPS e a reserva do GitHub enxergam igual. Cópia em
+~/despachante/estado/teto.json no VPS (fora do clone) e na memória, para quando o banco falhar. Privacidade: o arquivo guarda só horários, nada de nome ou telefone.
 """
 import json
 import os
 import time
+
+import banco
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -61,13 +63,23 @@ def _arquivo():
     return os.path.join(pasta, "teto.json") if pasta else ""
 
 
+def _de_json(e):
+    return {"slots": [datetime.fromisoformat(x) for x in e.get("slots", [])], "avisado": e.get("avisado")}
+
+
 def _ler():
+    if banco.disponivel():
+        try:
+            e = banco.ler_estado("teto")
+            if e is not None:
+                return _de_json(e)
+        except (RuntimeError, ValueError, TypeError):
+            pass  # banco fora: segue com o arquivo do VPS ou a memória
     arq = _arquivo()
     if arq and os.path.exists(arq):
         try:
             with open(arq, encoding="utf-8") as f:
-                e = json.load(f)
-            return {"slots": [datetime.fromisoformat(s) for s in e.get("slots", [])], "avisado": e.get("avisado")}
+                return _de_json(json.load(f))
         except (OSError, ValueError):
             pass
     return {"slots": list(_mem["slots"]), "avisado": _mem["avisado"]}
@@ -76,13 +88,19 @@ def _ler():
 def _gravar(e, agora):
     e["slots"] = [s for s in e["slots"] if s > agora - timedelta(days=2)]
     _mem.update(slots=list(e["slots"]), avisado=e["avisado"])
+    dados = {"slots": [x.isoformat() for x in e["slots"]], "avisado": e["avisado"]}
+    if banco.disponivel():
+        try:
+            banco.gravar_estado("teto", dados)
+        except RuntimeError:
+            pass
     arq = _arquivo()
     if not arq:
         return
     os.makedirs(os.path.dirname(arq), exist_ok=True)
     tmp = arq + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"slots": [s.isoformat() for s in e["slots"]], "avisado": e["avisado"]}, f)
+        json.dump(dados, f)
     os.replace(tmp, arq)
 
 
@@ -186,6 +204,7 @@ def filtrar(mcp, ferramenta, args, equipe, chamar_cru, log=print, agora=None):
     t, bateu = encaixar(max(pedido, agora), e["slots"], tipo)
     if bateu and e["avisado"] != str(agora.astimezone(BRT).date()):
         e["avisado"] = str(agora.astimezone(BRT).date())
+        banco.evento_seguro("teto_atingido", {"teto": TETO_DIA}, log)
         try:
             chamar_cru("enviar_mensagem", assinatura="ia", numero="5524992432455", texto=(
                 f"⚠️ Teto de mensagens puxadas: hoje já saíram ou estão marcadas {TETO_DIA}. As próximas não "

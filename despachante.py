@@ -2419,6 +2419,11 @@ def main():
         followup_lead.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__], pendentes)
     except Exception as erro:
         log(f"follow-up de lead falhou: {type(erro).__name__}: {erro}")
+    try:  # banco privado: um batimento por dia (o Supabase grátis pausa depois de 7 dias parado) (28/11)
+        import banco
+        banco.batimento(datetime.now(BRT), "vps" if os.environ.get("PLANTAO_LOCAL") == "vps" else "github", log)
+    except Exception as erro:
+        log(f"batimento do banco falhou: {type(erro).__name__}")
     try:  # LGPD: dia 1, lista ao Dr. Lucas quem passou de 180 dias sem virar cliente (28/11)
         import lgpd_retencao
         lgpd_retencao.rodada(zaia, conversas, datetime.now(timezone.utc), contagem, sys.modules[__name__])

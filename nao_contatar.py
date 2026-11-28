@@ -97,6 +97,9 @@ def rodada(zaia, conversas, agora, contagem, d):
             continue
         zaia.chamar("adicionar_etiqueta_contato", contatoId=cid, etiquetaId=guarda_envio.ETIQUETA)
         guarda_envio.marcar(cid, tel)
+        import banco
+        banco.nao_contatar(tel, cid, d.log)
+        banco.evento_seguro("nao_contatar", None, d.log)
         adv = advogado(contato, d)
         nome = contato.get("name") or it.get("name") or "Contato sem nome"
         zaia.chamar("enviar_mensagem", assinatura="ia", numero=adv["tel"], texto=(
