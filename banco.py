@@ -2,7 +2,7 @@
 
 Usa a API REST do próprio Supabase (PostgREST), só com a biblioteca padrão do Python.
 - SUPABASE_URL: https://<projeto>.supabase.co
-- SUPABASE_CHAVE_SERVICO: chave service_role (segredo; só no VPS, em segredos.json; nunca no código nem no log)
+- SUPABASE_CHAVE_SERVICO: chave secreta (sb_secret_..., ou a antiga service_role) (segredo; só no VPS, em segredos.json; nunca no código nem no log)
 Sem as duas variáveis, disponivel() é False e quem chama segue como hoje (ramo sinal).
 Tabelas em vps/supabase/schema.sql. Privacidade: o log leva só o nome da tabela e o código HTTP.
 """
@@ -19,7 +19,9 @@ def disponivel():
 
 def _req(metodo, caminho, corpo=None, extra=None, abrir=urllib.request.urlopen):
     chave = os.environ["SUPABASE_CHAVE_SERVICO"]
-    cab = {"apikey": chave, "Authorization": f"Bearer {chave}", "Content-Type": "application/json"}
+    cab = {"apikey": chave, "Content-Type": "application/json"}
+    if chave.startswith("eyJ"):  # chave antiga (JWT service_role); a nova sb_secret_ vai só no apikey
+        cab["Authorization"] = f"Bearer {chave}"
     cab.update(extra or {})
     url = os.environ["SUPABASE_URL"].rstrip("/") + "/rest/v1/" + caminho
     dados = json.dumps(corpo).encode() if corpo is not None else None

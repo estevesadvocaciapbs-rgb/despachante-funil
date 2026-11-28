@@ -1,5 +1,5 @@
 -- Banco privado do escritório no Supabase (região São Paulo, sa-east-1). Preparado em 28/11/2026.
--- Rodar uma vez no SQL Editor do projeto. Nenhuma tabela fica aberta: o RLS está ligado e não há política
+-- Rodado em 28/11/2026 no projeto escritorio (okbbxwvwvvqyslngeqfp). Nenhuma tabela fica aberta: o RLS está ligado e não há política
 -- pública, então só a chave de serviço (que fica no VPS, em segredos.json) lê e grava.
 --
 -- Uso agora: o estado do despachante sai do ramo "sinal" do repositório público e vem para cá.
@@ -47,7 +47,7 @@ alter table mensagens enable row level security;
 alter table eventos   enable row level security;
 
 -- LGPD: lista mensal do que já passou do prazo (o código lê esta visão e manda ao Dr. Lucas).
-create or replace view para_apagar as
+create or replace view para_apagar with (security_invoker = true) as
   select id, telefone, nome, ultimo_contato from contatos
   where not cliente and apagar_apos is not null and apagar_apos <= current_date;
 
