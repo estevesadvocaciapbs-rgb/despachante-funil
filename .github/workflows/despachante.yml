@@ -55,6 +55,7 @@ jobs:
         env:
           ZAIA_TOKEN: ${{ secrets.ZAIA_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           CRITERIOS_TRIAGEM: ${{ secrets.CRITERIOS_TRIAGEM }}
           EASYJUR_TOKEN: ${{ secrets.EASYJUR_TOKEN }}
           TELEFONES_EQUIPE: ${{ secrets.TELEFONES_EQUIPE }}

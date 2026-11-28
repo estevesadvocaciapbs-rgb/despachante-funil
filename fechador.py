@@ -439,7 +439,19 @@ class Lead:
             return
         # pergunta e resposta do fechador seguem a conversa ("janela"); lembrete é mensagem puxada ("ativo"),
         # que respeita a lista Não contatar e o horário da guarda_envio (28/11)
+        if self.por_audio():
+            # cliente que conversa por áudio ou não lê: a mesma fala vai também como mensagem de voz, antes do texto.
+            # O texto segue junto porque as etapas do fechador se acham pelas frases escritas (28/11)
+            import voz
+            if voz.enviar(self.zaia, self.tel, txt, guarda=tipo):
+                self.evento("fala enviada também em áudio")
         self.zaia.chamar("enviar_mensagem", _guarda=tipo, assinatura="ia", numero=self.tel, texto=txt)
+
+    def por_audio(self):
+        if not hasattr(self, "_por_audio"):
+            import voz
+            self._por_audio = voz.prefere_audio(self.msgs)
+        return self._por_audio
 
     def danielle(self, txt):
         if self.d.DRY_RUN:

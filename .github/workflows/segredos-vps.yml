@@ -24,6 +24,7 @@ jobs:
           ZAIA_TOKEN: ${{ secrets.ZAIA_TOKEN }}
           EASYJUR_TOKEN: ${{ secrets.EASYJUR_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           CRITERIOS_TRIAGEM: ${{ secrets.CRITERIOS_TRIAGEM }}
           TELEFONES_EQUIPE: ${{ secrets.TELEFONES_EQUIPE }}
           GOOGLE_AGENDA_URL: ${{ secrets.GOOGLE_AGENDA_URL }}
@@ -38,7 +39,7 @@ jobs:
           set -e
           umask 077
           T=$(mktemp -d)
-          python3 -c "import json,os,sys; n=sys.argv[2:]; json.dump({k: os.environ.get(k, '') for k in n}, open(sys.argv[1],'w')); print('sem valor no GitHub', [k for k in n if not os.environ.get(k)])" "$T/s.json" ZAIA_TOKEN EASYJUR_TOKEN ANTHROPIC_API_KEY CRITERIOS_TRIAGEM TELEFONES_EQUIPE GOOGLE_AGENDA_URL GOOGLE_AGENDA_CHAVE GOOGLE_GMAIL_URL GOOGLE_PLANILHA_URL GOOGLE_PLANILHA_CHAVE SUPABASE_URL SUPABASE_CHAVE_SERVICO ZAPSIGN_TOKEN
+          python3 -c "import json,os,sys; n=sys.argv[2:]; json.dump({k: os.environ.get(k, '') for k in n}, open(sys.argv[1],'w')); print('sem valor no GitHub', [k for k in n if not os.environ.get(k)])" "$T/s.json" ZAIA_TOKEN EASYJUR_TOKEN ANTHROPIC_API_KEY CRITERIOS_TRIAGEM TELEFONES_EQUIPE GOOGLE_AGENDA_URL GOOGLE_AGENDA_CHAVE GOOGLE_GMAIL_URL GOOGLE_PLANILHA_URL GOOGLE_PLANILHA_CHAVE SUPABASE_URL SUPABASE_CHAVE_SERVICO ZAPSIGN_TOKEN GEMINI_API_KEY
           openssl rand -hex 32 > "$T/k"
           openssl enc -aes-256-cbc -pbkdf2 -salt -pass "file:$T/k" -in "$T/s.json" -out "$T/segredos.enc"
           openssl pkeyutl -encrypt -pubin -inkey vps/chave_segredos.pub.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in "$T/k" -out "$T/chave.enc"
