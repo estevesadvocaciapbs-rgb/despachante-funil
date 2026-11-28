@@ -8,7 +8,7 @@ ARQUIVO = os.path.expanduser("~/despachante/segredos.json")
 ESPERADOS = ["ZAIA_TOKEN", "EASYJUR_TOKEN", "ANTHROPIC_API_KEY", "CRITERIOS_TRIAGEM", "TELEFONES_EQUIPE",
              "GOOGLE_AGENDA_URL", "GOOGLE_AGENDA_CHAVE", "GOOGLE_GMAIL_URL",
              "GOOGLE_PLANILHA_URL", "GOOGLE_PLANILHA_CHAVE", "SUPABASE_URL", "SUPABASE_CHAVE_SERVICO", "ZAPSIGN_TOKEN",
-             "GEMINI_API_KEY"]
+             "GEMINI_API_KEY", "CPF_HMAC_CHAVE"]
 
 novos = {k: v.strip() for k, v in json.load(sys.stdin).items() if k in ESPERADOS and v and v.strip()}
 atual = {}

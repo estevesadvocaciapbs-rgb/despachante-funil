@@ -443,3 +443,19 @@ o comando como resolvido pelo código (não acorda a IA). Ideia da skill "agente
   - `contatos` espelha a etiqueta Não contatar (telefone e id da Za.Ia).
   - Falha do banco nunca derruba o plantão: 8 s de espera e 10 min sem tentar.
   - O ramo "sinal" continua público de propósito: só horários, e as rotinas da nuvem leem ali.
+
+## Cópia da Za.Ia no Supabase (`copia_zaia.py`, desde 28/11/2026, fase 1 da Za.Ia própria)
+- Lê a Za.Ia e grava no Supabase: equipe, etiquetas, contatos (tabela `pessoas` no centro, telefone como chave),
+  funis com etapas, cards e histórico, tarefas, roteiros e conhecimento (JSON inteiro), conversas e mensagens.
+  Tabelas em `vps/supabase/copia_zaia.sql` (RLS ligado, sem políticas).
+- Lê pelo MCP da Za.Ia (token `ZAIA_TOKEN`). A API REST `/api/v1` responde 403 "API não habilitada para este tenant".
+- Só leitura: o `Leitor` recusa qualquer ferramenta fora de `LEITURAS`. 20 leituras/min; no 429 espera 1, 2 e 4 min.
+- Incremental: mensagens só das conversas com `updatedAt` novo; histórico só dos cards alterados (`alteradosDesde`).
+  Contatos, tarefas, cards, etiquetas e roteiros não têm data de alteração: a lista inteira é regravada (poucas leituras),
+  e o que some da Za.Ia ganha `sumiu_em` (nada é apagado).
+- Idempotente e retomável: tudo pelo id da Za.Ia; cada conversa e cada card ficam marcados quando terminam.
+- CPF: nunca gravado. No texto vira `[CPF]`; na pessoa vira HMAC com `CPF_HMAC_CHAVE`. Sem a chave, a conversa fica
+  com `cpf_pendente` e é relida quando a chave chegar ao VPS.
+- Cron: 3h10 de Belém, até 25 min (o que faltar segue no dia seguinte). Registro de cada rodada (só números) em
+  `copia_execucoes`. Relatório: `python vps/com_segredos.py copia_zaia.py --relatorio`.
+- Testes: `python teste_copia_zaia.py` (só dados fictícios).
