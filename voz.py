@@ -30,6 +30,8 @@ import urllib.request
 MODELO = os.environ.get("VOZ_MODELO", "gemini-3.8-flash-tts")
 MODELO_ANTIGO = "gemini-2.5-flash-preview-tts"
 VOZ = os.environ.get("VOZ_ANNIE", "Achernar")  # voz 2, escolhida pelo Dr. Lucas em 28/11
+# Fala um pouco mais rápida (pedido de 28/11; a Laura usa 1,25x). O ffmpeg acelera sem mudar o tom da voz.
+VELOCIDADE = float(os.environ.get("VOZ_VELOCIDADE", "1.15"))
 ESTILO = ("calorosa, calma e acolhedora, falando devagar e com clareza, como uma atendente de escritório "
           "conversando com um cliente no WhatsApp, em português do Brasil")
 BASE = "https://generativelanguage.googleapis.com/v1beta"
@@ -172,12 +174,14 @@ def ffmpeg():
         return None
 
 
-def para_ogg(audio, formato="wav"):
+def para_ogg(audio, formato="wav", velocidade=None):
+    velocidade = VELOCIDADE if velocidade is None else velocidade
     exe = ffmpeg()
     if not exe:
         raise RuntimeError("sem ffmpeg")
     entrada = ["-f", "s16le", "-ar", "24000", "-ac", "1"] if formato == "l16" else []
-    p = subprocess.run([exe, "-hide_banner", "-loglevel", "error", *entrada, "-i", "pipe:0", "-ac", "1",
+    filtro = ["-filter:a", f"atempo={velocidade:.2f}"] if abs(velocidade - 1) > 0.01 else []
+    p = subprocess.run([exe, "-hide_banner", "-loglevel", "error", *entrada, "-i", "pipe:0", *filtro, "-ac", "1",
                         "-ar", "48000", "-c:a", "libopus", "-b:a", "32k", "-application", "voip", "-f", "ogg",
                         "pipe:1"], input=audio, capture_output=True, timeout=120)
     if p.returncode != 0 or not p.stdout:
@@ -189,9 +193,9 @@ def disponivel():
     return bool(os.environ.get("GEMINI_API_KEY")) and bool(ffmpeg())
 
 
-def gerar_ogg(texto, voz=None, estilo=None):
+def gerar_ogg(texto, voz=None, estilo=None, velocidade=None):
     audio, formato = sintetizar(falavel(texto), voz, estilo)
-    return para_ogg(audio, formato)
+    return para_ogg(audio, formato, velocidade)
 
 
 def enviar(zaia, numero, texto, assinatura="ia", guarda="janela", voz=None):
