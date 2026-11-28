@@ -42,7 +42,15 @@ RE_NAO_LE = re.compile(
     r"n[aã]o sei (ler|escrever)|n[aã]o consigo (ler|escrever)|dificuldade (de|pra|para) (ler|escrever)|"
     r"analfabet|prefiro [aá]udio|(manda|mande|pode mandar|me manda)( um| em)? [aá]udio|"
     r"fala (por|em) [aá]udio|n[aã]o enxergo|vista (ruim|fraca)", re.I)
+RE_ESCRITO = re.compile(
+    r"(prefiro|pode ser|melhor|s[oó]|somente|apenas)( que)?( me)?( responda| mande| manda)?( por| em)? "
+    r"(escrit|texto|mensagem escrita|digitad)|n[aã]o (precisa|precisa mandar|manda|mande)( de| mais)? [aá]udio|"
+    r"n[aã]o (consigo|posso|d[aá] pra) (ouvir|escutar)|sem [aá]udio|por escrito", re.I)
 RE_EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️‍]")
+# Oferta feita uma vez, logo depois do 1º áudio (pedido do Dr. Lucas em 28/11: a Annie pergunta se a pessoa prefere
+# áudio ou escrito). É frase-marca: com ela na conversa, a oferta não se repete.
+AVISO = "Se preferir que eu responda só por escrito, é só me dizer"
+TEXTO_AVISO = f"Te mandei também em áudio, para ficar mais fácil. {AVISO}."
 
 
 def _log(msg):
@@ -50,12 +58,25 @@ def _log(msg):
 
 
 def prefere_audio(msgs):
-    """True quando o cliente conversa por áudio (2+ áudios nas últimas mensagens dele) ou disse que não lê."""
-    dele = [m for m in msgs if m.get("sender") == "CONTACT"][-JANELA_CLIENTE:]
-    audios = sum(1 for m in dele if m.get("contentType") in ("PTT", "AUDIO"))
-    if audios >= MIN_AUDIOS:
-        return True
-    return any(RE_NAO_LE.search(m.get("content") or "") for m in msgs if m.get("sender") == "CONTACT")
+    """True quando a Annie deve falar por áudio.
+    Vale o último pedido claro do cliente ("prefiro escrito" desliga; "não sei ler", "manda áudio" liga). Sem pedido,
+    liga quando ele mandou 2+ áudios nas últimas mensagens dele."""
+    todas = [m for m in msgs if m.get("sender") == "CONTACT"]
+    pedido = None
+    for m in todas:
+        txt = m.get("content") or ""
+        if RE_ESCRITO.search(txt):
+            pedido = False
+        elif RE_NAO_LE.search(txt):
+            pedido = True
+    if pedido is not None:
+        return pedido
+    audios = sum(1 for m in todas[-JANELA_CLIENTE:] if m.get("contentType") in ("PTT", "AUDIO"))
+    return audios >= MIN_AUDIOS
+
+
+def ja_ofereceu(msgs):
+    return any(AVISO in (m.get("content") or "") for m in msgs if m.get("sender") != "CONTACT")
 
 
 def falavel(texto):

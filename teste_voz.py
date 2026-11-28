@@ -35,6 +35,15 @@ ok(voz.prefere_audio([m("CONTACT", "prefiro áudio")]), "quem prefere áudio rec
 ok(not voz.prefere_audio([m("AGENT", "mande um áudio", "PTT"), m("USER", "x", "PTT")]), "áudio do escritório não conta")
 antigos = [m("CONTACT", "a", "PTT"), m("CONTACT", "b", "PTT")] + [m("CONTACT", f"t{i}") for i in range(6)]
 ok(not voz.prefere_audio(antigos), "só contam as últimas 6 mensagens do cliente")
+dois = [m("CONTACT", "fui demitido", "PTT"), m("CONTACT", "sem receber", "PTT")]
+for frase in ("pode ser por escrito", "prefiro escrito", "não precisa mandar áudio", "não consigo ouvir agora",
+              "melhor mensagem escrita", "só texto"):
+    ok(not voz.prefere_audio(dois + [m("CONTACT", frase)]), f"'{frase}' desliga o áudio")
+ok(not voz.prefere_audio(dois + [m("CONTACT", "prefiro escrito", "PTT")]), "pedido de escrito por áudio também vale")
+ok(voz.prefere_audio([m("CONTACT", "prefiro escrito"), m("CONTACT", "na verdade manda áudio")]), "vale o último pedido")
+ok(not voz.ja_ofereceu(dois) and voz.ja_ofereceu(dois + [m("AGENT", "*Annie*: " + voz.TEXTO_AVISO)]),
+   "a oferta de escrito vira marca")
+ok(not voz.ja_ofereceu([m("CONTACT", voz.AVISO)]), "frase do cliente não conta como oferta")
 
 # 2) texto que se fala
 t = voz.falavel("*Annie*:\nOi, *Maria*! 😊\n1. Primeiro ponto\n- Segundo ponto\nVeja https://x.com/a?b=1")
@@ -96,9 +105,21 @@ conv = {"contact": {"id": "c1", "name": "Maria Teste"}}
 z3 = Zaia()
 L = f.Lead(z3, d, lead, conv, [m("CONTACT", "fui demitido", "PTT"), m("CONTACT", "sem receber", "PTT")], None)
 L.annie("Pergunta um?")
+L.annie("Pergunta dois?")
 nomes = [c[0] for c in z3.chamadas]
-ok(nomes == ["preparar_upload_midia", "enviar_midia", "enviar_mensagem"], f"áudio e depois o texto: {nomes}")
-ok(z3.chamadas[-1][1]["texto"] == "Pergunta um?", "o texto segue igual (marcas das etapas)")
+ok(nomes == ["preparar_upload_midia", "enviar_midia", "enviar_mensagem", "enviar_mensagem",
+             "preparar_upload_midia", "enviar_midia", "enviar_mensagem"], f"áudio, oferta (1 vez) e texto: {nomes}")
+textos = [c[1]["texto"] for c in z3.chamadas if c[0] == "enviar_mensagem"]
+ok(textos == [voz.TEXTO_AVISO, "Pergunta um?", "Pergunta dois?"], f"oferta antes da pergunta, uma vez só: {textos}")
+z5 = Zaia()
+L3 = f.Lead(z5, d, lead, conv, dois + [m("AGENT", "*Annie*: " + voz.TEXTO_AVISO), m("CONTACT", "pode ser escrito")], None)
+L3.annie("Pergunta três?")
+ok([c[0] for c in z5.chamadas] == ["enviar_mensagem"], "depois de pedir escrito, só texto")
+z6 = Zaia()
+L4 = f.Lead(z6, d, lead, conv, dois + [m("AGENT", "*Annie*: " + voz.TEXTO_AVISO), m("CONTACT", "beleza", "PTT")], None)
+L4.annie("Pergunta quatro?")
+ok([c[0] for c in z6.chamadas] == ["preparar_upload_midia", "enviar_midia", "enviar_mensagem"],
+   "oferta já feita não se repete")
 z4 = Zaia()
 L2 = f.Lead(z4, d, lead, conv, [m("CONTACT", "fui demitido")], None)
 L2.annie("Pergunta um?")

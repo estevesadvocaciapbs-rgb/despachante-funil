@@ -445,6 +445,11 @@ class Lead:
             import voz
             if voz.enviar(self.zaia, self.tel, txt, guarda=tipo):
                 self.evento("fala enviada também em áudio")
+                if not voz.ja_ofereceu(self.msgs) and not getattr(self, "_ofereceu", False):
+                    # 1ª vez: a Annie oferece trocar para só escrito; a pergunta do fechador fica no último balão
+                    self._ofereceu = True
+                    self.zaia.chamar("enviar_mensagem", _guarda=tipo, assinatura="ia", numero=self.tel,
+                                     texto=voz.TEXTO_AVISO)
         self.zaia.chamar("enviar_mensagem", _guarda=tipo, assinatura="ia", numero=self.tel, texto=txt)
 
     def por_audio(self):
