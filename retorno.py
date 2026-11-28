@@ -140,7 +140,7 @@ def mensagens(adv, itens):
              f"de 25 dias. Rascunhos de notícia:_")
     partes, atual = [], [intro]
     for b in blocos:
-        if len("\n\n".join(atual + [b])) > LIMITE_PARTE and len(atual) > 1:
+        if len("\n\n".join(atual + [b])) > LIMITE_PARTE and atual and atual != [intro]:
             partes.append(atual)
             atual = []
         atual.append(b)
