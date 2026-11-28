@@ -35,10 +35,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Conferir se o VPS esta de plantao
+        # 28/11: os horarios agendados rodam no VPS; o GitHub so roda o agendado se o VPS estiver sem ponto
+        id: trava
+        if: ${{ github.event_name == 'schedule' }}
+        run: python3 trava.py --conferir | tee -a "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
+        if: ${{ steps.trava.outputs.vps != 'sim' }}
         with:
           python-version: "3.12"
       - name: Gravar as conversas na planilha
+        if: ${{ steps.trava.outputs.vps != 'sim' }}
         env:
           ZAIA_TOKEN: ${{ secrets.ZAIA_TOKEN }}
           EASYJUR_TOKEN: ${{ secrets.EASYJUR_TOKEN }}
