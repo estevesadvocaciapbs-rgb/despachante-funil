@@ -1,3 +1,4 @@
 Alterar este arquivo (ou rodar o workflow "Segredos para o VPS") reenvia os segredos cifrados ao VPS.
 Ultimo pedido: 28/11/2026 (com os segredos da planilha, para as rotinas agendadas)
 28/11 18h50: GEMINI_API_KEY (voz da Annie)
+28/11 18h55: de novo, com GEMINI_API_KEY aceito no VPS
