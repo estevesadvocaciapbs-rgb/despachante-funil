@@ -407,11 +407,13 @@ class Lead:
         self.cliente = cliente
         self.tese = tese_do(lead.get("texto", ""), d)
 
-    def annie(self, txt):
+    def annie(self, txt, tipo="janela"):
         if self.d.DRY_RUN:
             _log(f"[simulação] mandaria: {txt[:60]}…")
             return
-        self.zaia.chamar("enviar_mensagem", assinatura="ia", numero=self.tel, texto=txt)
+        # pergunta e resposta do fechador seguem a conversa ("janela"); lembrete é mensagem puxada ("ativo"),
+        # que respeita a lista Não contatar e o horário da guarda_envio (28/11)
+        self.zaia.chamar("enviar_mensagem", _guarda=tipo, assinatura="ia", numero=self.tel, texto=txt)
 
     def danielle(self, txt):
         if self.d.DRY_RUN:
@@ -739,7 +741,7 @@ def lembretes(L):
     t = texto(ult)
     if LEMBRA_2 in t:
         if idade >= DESISTE and hora in HORAS_ENVIO:
-            L.annie(f"{PAUSA}{', ' + L.nome if L.nome else ''}. Quando quiser continuar, é só me chamar.")
+            L.annie(f"{PAUSA}{', ' + L.nome if L.nome else ''}. Quando quiser continuar, é só me chamar.", "ativo")
             L.etiqueta(False)
             L.evento("parou de responder (pausa; a Annie volta se a pessoa chamar)")
         return
@@ -747,11 +749,12 @@ def lembretes(L):
         return
     if LEMBRA_1 in t:
         if idade >= LEMBRETE_2:
-            L.annie(f"Oi{', ' + L.nome if L.nome else ''}! {LEMBRA_2}? É só me responder a última pergunta por aqui.")
+            L.annie(f"Oi{', ' + L.nome if L.nome else ''}! {LEMBRA_2}? É só me responder a última pergunta por aqui.",
+                    "ativo")
             L.evento("2º lembrete")
     elif idade >= LEMBRETE_1 and "?" in t and not any(f in t for f in (ENTREGUE, LEMBRA_ADV)):
         L.annie(f"Oi{', ' + L.nome if L.nome else ''}! Você {LEMBRA_1}? Quando puder, me responde por aqui que eu "
-                "continuo.")
+                "continuo.", "ativo")
         L.evento("1º lembrete")
 
 

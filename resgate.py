@@ -205,6 +205,9 @@ def proximo_passo(d, item, msgs, agora):
     cliente = [m for m in depois if m.get("sender") == "CONTACT" and d.ler_iso(m["createdAt"]) >= janela]
     if any(RE_DESISTE.search(d.sem_acento(m.get("content") or "")) for m in cliente):
         return None, "cliente desistiu", caso
+    import nao_contatar
+    if nao_contatar.pediu_nas(msgs, d):
+        return None, "pediu para não receber mais mensagens", caso
     feitos = [m for m in depois if MARCA in (m.get("content") or "")]
     n = len(feitos)
     if n >= MAX_RESGATES:

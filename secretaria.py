@@ -339,7 +339,7 @@ def enviar_ao_cliente(zaia, tel, assinatura, texto):
     Devolve False quando a Za.Ia demora a responder (timeout): ela costuma entregar mesmo assim (caso Júnior, 22/10:
     o reenvio fez a mensagem chegar 3 vezes), então quem chama NUNCA reenvia, só avisa que está em confirmação."""
     try:
-        zaia.chamar("enviar_mensagem", assinatura="usuario", numero=tel, texto=f"{assinatura}\n{texto}")
+        zaia.chamar("enviar_mensagem", _guarda="humano", assinatura="usuario", numero=tel, texto=f"{assinatura}\n{texto}")
         return True
     except RuntimeError as erro:
         if "sem conexão" in str(erro) or "timed out" in str(erro).lower():

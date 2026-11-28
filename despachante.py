@@ -281,6 +281,16 @@ class MCP:
 
     def chamar(self, ferramenta, **args):
         args = {k: v for k, v in args.items() if v is not None}
+        if self.nome == "Za.Ia":  # lista Não contatar e teto das mensagens puxadas (28/11)
+            import guarda_envio
+            pronto = guarda_envio.filtrar(self, ferramenta, args, EQUIPE | {a["tel"] for a in ADVOGADOS},
+                                          self.chamar_cru, log)
+            if pronto is not None:
+                return pronto
+        return self.chamar_cru(ferramenta, **args)
+
+    def chamar_cru(self, ferramenta, **args):
+        args = {k: v for k, v in args.items() if v is not None}
         for k in ("mensagem", "texto"):
             if ferramenta.startswith(("agendar_mensagem", "enviar_mensagem")) and isinstance(args.get(k), str):
                 args[k] = sem_nome_vazio(dia_da_semana_certo(args[k]))
@@ -916,7 +926,7 @@ def oferecer_presencial(zaia, conv, lead, msgs, oferta, txt_oferta, agora, conta
         log("[simulação] ofereceria horários presenciais")
         return True
     quando = (datetime.now(timezone.utc) + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:00.000Z")
-    zaia.chamar("agendar_mensagem", contatoId=conv["contact"]["id"], conversaId=conv["id"],
+    zaia.chamar("agendar_mensagem", _guarda="janela", contatoId=conv["contact"]["id"], conversaId=conv["id"],
                 mensagem=texto, dataHora=quando, assinatura="ia", ativarIaAoResponder=True)
     if troca:
         zaia.chamar("enviar_mensagem_grupo", assinatura="ia", grupoId=GRUPO, texto=(
@@ -1178,7 +1188,7 @@ def ofertar(zaia, conversas, agenda_fn, leads, agora, contagem, grupo):
             print("    " + oferta)
         else:
             quando = (datetime.now(timezone.utc) + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:00.000Z")
-            zaia.chamar("agendar_mensagem", contatoId=contato_id, conversaId=conv["id"],
+            zaia.chamar("agendar_mensagem", _guarda="janela", contatoId=contato_id, conversaId=conv["id"],
                         mensagem=oferta, dataHora=quando, assinatura="ia", ativarIaAoResponder=True)
             if area == "vd":
                 zaia.chamar("enviar_mensagem_grupo", assinatura="ia", grupoId=GRUPO, texto=(
@@ -1211,7 +1221,7 @@ def lembretes(zaia, contato_id, conv_id, nome, adv, inicio, agora, link="", modo
     agendados = []
     # reunião antes das 10h: o lembrete de 1 hora antes já cai no começo do dia; não manda dois seguidos
     if inicio.hour >= 10 and manha - agora > timedelta(minutes=10):
-        zaia.chamar("agendar_mensagem", contatoId=contato_id, conversaId=conv_id,
+        zaia.chamar("agendar_mensagem", _guarda="reuniao", contatoId=contato_id, conversaId=conv_id,
                     dataHora=manha.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:00.000Z"),
                     assinatura="ia", ativarIaAoResponder=True, mensagem=(
                         f"Bom dia, {pn}! Passando para lembrar do seu atendimento de hoje, às {hora}, com {quem}, "
@@ -1219,7 +1229,7 @@ def lembretes(zaia, contato_id, conv_id, nome, adv, inicio, agora, link="", modo
                         + " Uma hora antes eu te mando outro lembrete. Até mais tarde!"))
         agendados.append("8h")
     if um_h - agora > timedelta(minutes=10):
-        zaia.chamar("agendar_mensagem", contatoId=contato_id, conversaId=conv_id,
+        zaia.chamar("agendar_mensagem", _guarda="reuniao", contatoId=contato_id, conversaId=conv_id,
                     dataHora=um_h.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:00.000Z"),
                     assinatura="ia", ativarIaAoResponder=True, mensagem=(
                         f"Olá, {pn}! Passando para confirmar nosso atendimento de hoje às {hora} com {quem}"
@@ -1310,14 +1320,14 @@ def gravar_reuniao(zaia, ej, conv, nome, tel, adv, inicio, area, resumo, pendent
         tem_pendente = any(p.get("contactId") == contato_id for p in pendentes)
     agendados = [] if tem_pendente else lembretes(zaia, contato_id, conv_id, nome, adv, inicio, agora, link, modo)
     if presencial:  # confirmação dizendo que é no escritório (a Annie pode ter falado em videochamada)
-        zaia.chamar("agendar_mensagem", contatoId=contato_id, conversaId=conv_id,
+        zaia.chamar("agendar_mensagem", _guarda="reuniao", contatoId=contato_id, conversaId=conv_id,
                     dataHora=(datetime.now(timezone.utc) + timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:00.000Z"),
                     assinatura="ia", ativarIaAoResponder=True, mensagem=(
                         f"Olá, {primeiro_nome(nome)}! Sua reunião com {adv['nome'][0].lower()}{adv['nome'][1:]} "
                         f"está confirmada para {texto_slot(inicio)}, presencialmente, aqui no escritório. "
                         "Eu te mando lembrete no dia. Até lá!"))
     elif link:  # confirmação com o link já, para o cliente guardar
-        zaia.chamar("agendar_mensagem", contatoId=contato_id, conversaId=conv_id,
+        zaia.chamar("agendar_mensagem", _guarda="reuniao", contatoId=contato_id, conversaId=conv_id,
                     dataHora=(datetime.now(timezone.utc) + timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:00.000Z"),
                     assinatura="ia", ativarIaAoResponder=True, mensagem=(
                         f"Olá, {primeiro_nome(nome)}! Sua reunião com {adv['nome'][0].lower()}{adv['nome'][1:]} "
@@ -1488,7 +1498,7 @@ def comandos_dos_advogados(zaia, conversas, easyjur_fn, agenda_fn, leads, penden
                 log("[simulação] OFERECER")
                 continue
             q = (datetime.now(timezone.utc) + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:00.000Z")
-            zaia.chamar("agendar_mensagem", contatoId=conv["contact"]["id"], conversaId=conv["id"],
+            zaia.chamar("agendar_mensagem", _guarda="janela", contatoId=conv["contact"]["id"], conversaId=conv["id"],
                         mensagem=texto_lead, dataHora=q, assinatura="ia", ativarIaAoResponder=True)
             responder(f"✅ Ofereci a {nome}: {'; '.join(texto_slot(i) for i in sorted(inicios))}"
                       f"{' (presencial)' if modo == 'presencial' else ''}. Quando escolher, eu gravo e te aviso.")
@@ -1849,7 +1859,7 @@ def outros_horarios(zaia, conversas, conv, lead, msgs, ofertas, agenda_fn, reser
                          + "\n\nQual fica melhor pra você?")
             if not DRY_RUN:
                 quando = (datetime.now(timezone.utc) + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:00.000Z")
-                zaia.chamar("agendar_mensagem", contatoId=conv["contact"]["id"], conversaId=conv["id"],
+                zaia.chamar("agendar_mensagem", _guarda="janela", contatoId=conv["contact"]["id"], conversaId=conv["id"],
                             mensagem=texto, dataHora=quando, assinatura="ia", ativarIaAoResponder=True)
             contagem["reofertas"] = contagem.get("reofertas", 0) + 1
             log("lead pediu outro horário: mais 2 horários oferecidos" + (f" ({colega['curto']})" if colega else ""))
@@ -1948,7 +1958,7 @@ def confirmar(zaia, conversas, easyjur_fn, agenda_fn, leads, pendentes, agora, c
             adv_esc = advogado_do_slot(txt, slot) or advogado_do_texto(txt)
             if inicio_esc > agora and not DRY_RUN and not ja_confirmado_ao_lead(msgs, m_lead, inicio_esc):
                 nome_lead = primeiro_nome(conv["contact"].get("name") or lead["nome"])
-                zaia.chamar("enviar_mensagem", assinatura="ia", numero=lead["tel"], texto=(
+                zaia.chamar("enviar_mensagem", _guarda="reuniao", assinatura="ia", numero=lead["tel"], texto=(
                     f"Perfeito, {nome_lead}! Seu atendimento {MARCA_CONFIRMACAO} {texto_slot(inicio_esc)}, "
                     + (f"presencialmente, aqui no escritório, com {adv_esc['curto']}. "
                        if modo == "presencial" else
@@ -2002,7 +2012,7 @@ def confirmar(zaia, conversas, easyjur_fn, agenda_fn, leads, pendentes, agora, c
                 if novos:
                     if not DRY_RUN:
                         quando = (datetime.now(timezone.utc) + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:00.000Z")
-                        zaia.chamar("agendar_mensagem", contatoId=contato_id, conversaId=conv_id, assinatura="ia",
+                        zaia.chamar("agendar_mensagem", _guarda="reuniao", contatoId=contato_id, conversaId=conv_id, assinatura="ia",
                                     ativarIaAoResponder=True, dataHora=quando, mensagem=(
                                         f"{primeiro_nome(nome)}, me desculpe! O horário de {texto_slot(inicio)} acabou de "
                                         f"ser ocupado na agenda d{adv['nome'][0].lower()}{adv['nome'][1:]}. "
@@ -2113,7 +2123,7 @@ def retomar_conversas(zaia, agora, contagem):
             log("[simulação] conversa parada sem pergunta — mandaria retomada")
             continue
         quando = (datetime.now(timezone.utc) + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:00.000Z")
-        zaia.chamar("agendar_mensagem", contatoId=(at.get("contact") or {}).get("id"), conversaId=conv["id"],
+        zaia.chamar("agendar_mensagem", _guarda="ativo", contatoId=(at.get("contact") or {}).get("id"), conversaId=conv["id"],
                     mensagem=texto, dataHora=quando, assinatura="ia", ativarIaAoResponder=True)
         log("conversa parada sem pergunta — retomada agendada")
 
@@ -2220,7 +2230,7 @@ def enviar_avaliacao(zaia, conv, msgs, item, adv, tel, agora, contagem):
     if DRY_RUN:
         log("[simulação] mandaria o pedido de avaliação no Google")
         return False
-    zaia.chamar("enviar_mensagem", assinatura="ia", numero=tel, texto=texto_avaliacao(nome, adv))
+    zaia.chamar("enviar_mensagem", _guarda="ativo", assinatura="ia", numero=tel, texto=texto_avaliacao(nome, adv))
     _avaliados.add(item["id"])
     log("atendimento concluído — pedido de avaliação no Google enviado")
     return True
@@ -2409,6 +2419,11 @@ def main():
         followup_lead.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__], pendentes)
     except Exception as erro:
         log(f"follow-up de lead falhou: {type(erro).__name__}: {erro}")
+    try:  # lista Não contatar: quem pede para parar ganha a etiqueta e sai das mensagens puxadas (28/11)
+        import nao_contatar
+        nao_contatar.rodada(zaia, conversas, datetime.now(timezone.utc), contagem, sys.modules[__name__])
+    except Exception as erro:
+        log(f"não contatar falhou: {type(erro).__name__}")
     try:  # alma da Annie: correção da equipe vira sugestão de FAQ; APRENDE n do Dr. Lucas aprova (28/11)
         import alma
         alma.rodada(zaia, conversas, datetime.now(timezone.utc), contagem, sys.modules[__name__])

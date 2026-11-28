@@ -46,9 +46,11 @@ def texto_followup(n, nome, d):
     # só um convite para o lead voltar; quando ele responde, a Annie retoma o roteiro de onde parou (26/10)
     return {
         1: f"{oi} {MARCAS[0]} 😊 Quando puder, é só me responder por aqui que eu continuo de onde paramos. Pode ser?",
-        2: f"{oi} {MARCAS[1]} com o seu caso. É só me responder por aqui que a gente continua de onde parou. Pode ser?",
-        3: f"{oi} {MARCAS[2]}. Se ainda quiser ajuda com o seu caso, é só me responder quando puder, que eu "
-           "continuo de onde paramos. Combinado?",
+        # F2 e F3 oferecem a saída de leve (lista Não contatar, aprovada em 28/11): evita que o lead bloqueie o número
+        2: f"{oi} {MARCAS[1]} com o seu caso. Se quiser continuar, é só me responder por aqui. E se preferir que eu "
+           "não te chame mais, também é só me dizer, sem problema nenhum.",
+        3: f"{oi} {MARCAS[2]}. Se ainda quiser ajuda com o seu caso, é só me responder quando puder. Se não quiser "
+           "mais receber mensagens, me avisa que eu tiro o seu contato da lista.",
     }[n]
 
 
@@ -63,6 +65,9 @@ def proximo(msgs, agora, d):
         return None, "conversa do fechador (ele mesmo cobra a resposta)"
     if any(d.escrita_por_humano(m) and agora - d.ler_iso(m["createdAt"]) <= timedelta(days=30) for m in msgs):
         return None, "equipe atendendo"
+    import nao_contatar
+    if nao_contatar.pediu_nas(msgs, d):
+        return None, "pediu para não receber mais mensagens"
     ultima = msgs[-1]
     if ultima.get("sender") == "CONTACT":
         return None, "lead respondeu (a Annie continua)"
@@ -125,6 +130,6 @@ def rodada(zaia, agora, contagem, d, pendentes=()):
             _log(f"[simulação] mandaria o F{n}")
             continue
         hora = (datetime.now(timezone.utc) + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:00.000Z")
-        zaia.chamar("agendar_mensagem", contatoId=contato, conversaId=conv["id"], mensagem=texto_followup(n, nome, d),
+        zaia.chamar("agendar_mensagem", _guarda="janela" if n == 1 else "ativo", contatoId=contato, conversaId=conv["id"], mensagem=texto_followup(n, nome, d),
                     dataHora=hora, assinatura="ia", ativarIaAoResponder=True)
         _log(f"lead parado na triagem: F{n} agendado")

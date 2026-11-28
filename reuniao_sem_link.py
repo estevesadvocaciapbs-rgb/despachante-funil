@@ -181,7 +181,7 @@ def rodada(zaia, easyjur_fn, conversas, agora, contagem, d, pendentes=()):
             sete = sete if sete > local else sete + timedelta(days=1)
             quando = min(sete, inicio - timedelta(minutes=30)).astimezone(timezone.utc).strftime(
                 "%Y-%m-%dT%H:%M:00.000Z")
-        zaia.chamar("agendar_mensagem", contatoId=contato_id, conversaId=conv_id, dataHora=quando,
+        zaia.chamar("agendar_mensagem", _guarda="reuniao", contatoId=contato_id, conversaId=conv_id, dataHora=quando,
                     assinatura="ia", ativarIaAoResponder=True, mensagem=(
                         f"Olá, {d.primeiro_nome(nome)}! Este é o link do seu atendimento com {quem}, "
                         f"{d.texto_slot(inicio)}, por videochamada: {link} — é só clicar nele na hora marcada. "
