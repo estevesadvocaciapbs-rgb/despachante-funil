@@ -416,3 +416,13 @@ Teste: `python teste_em_alta.py`.
 leve (o que gravar, texto na tela, sticker). Dias úteis 7h30, 14h e 19h; sábado e domingo 9h e 19h (Belém). Banco
 de ideias fixo no código, rotação por data, sem IA. Para mudar ou acrescentar ideias, editar as listas MANHA,
 TARDE, NOITE, FIM_DE_SEMANA e DATAS. Envio na hora: commit em `story-agora.txt`.
+
+## Alma da Annie (`alma.py`, desde 28/11/2026)
+
+Uma vez por dia, entre 20h e 22h de Belém, relê as conversas das últimas 24 horas em que alguém da equipe escreveu
+depois da Annie (até 12 conversas, 30 mensagens cada, CPF/telefone/e-mail mascarados). Uma chamada ao Haiku compara o
+que a Annie disse com o que a equipe fez e devolve até 5 regras gerais, sem nome nem detalhe do caso. A lista
+numerada vai ao privado do Dr. Lucas ("🧠 Aprendizados da Annie"); sem correção no dia, nada é enviado.
+`APRENDE 1` (ou `APRENDE 1 3`) no privado dele cria a FAQ na Za.Ia (categoria "Aprendizados"), com resposta marcada
+`#id` para não repetir. Sugestão que fala de valor vem com alerta do Provimento 205. Vale 3 dias. O porteiro trata
+o comando como resolvido pelo código (não acorda a IA). Ideia da skill "agente-atendimento-advocacia" da mentoria MAI.
