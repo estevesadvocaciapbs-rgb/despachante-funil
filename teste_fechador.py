@@ -170,7 +170,8 @@ rodada(2)
 par = ultima(d.DANIELLE["tel"])
 ok(f.MARCA_PARECER + COD in par and f"OK {COD}" in par and "nota 8/10" in par, "parecer errado: " + par)
 ok(f.ENTREGUE in ultima(), "lead não soube que foi à advogada")
-ok(any("FICHA COMPLETA" in m["content"] for m in w.grupo), "sem aviso no grupo")
+ok(any("CASO TRIADO" in m["content"] and "Recapitulação" in m["content"] and f"OK {COD}" in m["content"]
+       for m in w.grupo), "caso com recapitulação não foi ao grupo")
 ok(f.etapa(conv.de(TEL)[1]) == "parecer", "etapa não é parecer")
 
 # 6. sem decisão por 2 horas → lembrete à advogada e aviso ao lead, uma vez só
@@ -267,6 +268,64 @@ ok(f.LEMBRA_2 in ultima(), "sem 2º lembrete: " + ultima())
 rodada(60 * 24 * 3 + 5)
 ok(f.ETIQUETA not in w.etiquetas and f.PAUSA in ultima() and f.etapa(conv.de(TEL)[1]) == "fim",
    "não pausou depois de 3 dias: " + ultima())
+
+# 16. decisão pelo grupo Firma 2026 também vale
+w4, cli4 = Mundo(), Cliente()
+w, cli, conv = w4, cli4, Conversas(w4)
+f._estado.update(falhas={}, devolvidos=set(), iniciados=set(), eventos=[], erros=0, privados={})
+w.msg(TEL, "AGENT", "*Annie*:\nobrigada", seg=-300)
+rodada(3)
+cli.campos.update({k: "x" for k in f.CAMPOS}, situacao="ativo", saida="", outro_advogado="nao", urgencia="nao")
+lead_diz("sim")
+rodada(2)
+ok(f.RECAP in ultima(), "não recapitulou com tudo preenchido: " + ultima())
+lead_diz("certo")
+rodada(2)
+w.grupo.append({"sender": "CONTACT", "senderName": "Dra Danielle", "content": f"NAO {COD}",
+                "createdAt": iso(w.agora + timedelta(seconds=5))})
+rodada(1, privados={})
+ok(f.DESCARTE in ultima() and ultima().startswith(f.ASSINA_DANI), "NAO pelo grupo não valeu: " + ultima())
+
+# 17. modo teste: TESTE FECHADOR no privado do Dr. Lucas
+w5, cli5 = Mundo(), Cliente()
+w, cli, conv = w5, cli5, Conversas(w5)
+f._estado.update(falhas={}, devolvidos=set(), iniciados=set(), eventos=[], erros=0, privados={})
+LU = d.LUCAS["tel"]
+w.msg(LU, "AGENT", "*Annie*:\n⚠️ aviso antigo qualquer", seg=-60)
+w.msg(LU, "CONTACT", "Teste fechador gestante", seg=5)
+
+
+def rodada_t(minutos=0, privados=None):
+    w.agora += timedelta(minutes=minutos)
+    f.rodada(w, conv, [], {"mensagens": w.grupo}, w.agora, {}, d, privados=privados, cliente=cli)
+
+
+rodada_t(1)
+ok(f.INTRO in ultima(LU), "teste não começou: " + ultima(LU))
+ok(not w.etiquetas, "teste pôs etiqueta no Dr. Lucas")
+import porteiro  # noqa: E402
+resp = {"sender": "CONTACT", "content": "sim, assinada", "createdAt": iso(w.agora + timedelta(seconds=30))}
+ok(not porteiro.pedido_no_privado(resp, "lucas"), "resposta do teste acordaria o Secretário")
+ok(porteiro.resolvido_pelo_codigo("OK 2455", "danielle") and porteiro.resolvido_pelo_codigo("reunião 2455", "lucas"),
+   "OK 1234 acordaria o Secretário")
+cli.campos.update({k: "x" for k in f.CAMPOS}, situacao="ativo", saida="", outro_advogado="nao", urgencia="nao")
+w.msg(LU, "CONTACT", "sim, assinada", seg=30)
+rodada_t(2)
+ok(f.RECAP in ultima(LU), "teste não recapitulou: " + ultima(LU))
+w.msg(LU, "CONTACT", "está certo", seg=5)
+rodada_t(2)
+textos = [m["content"] for m in w.conv[LU]]
+ok(any(f.MARCA_PARECER in x and "🧪" in x for x in textos), "parecer do teste não veio ao Dr. Lucas")
+ok(any("CASO TRIADO" in x and "🧪" in x for x in textos), "caso do grupo não veio ao Dr. Lucas no teste")
+ok(not w.grupo and not w.conv.get(d.DANIELLE["tel"]), "teste mandou algo ao grupo ou à Dra. Danielle")
+ok(f.etapa(f.msgs_do_teste(conv.de(LU)[1], f._estado["teste_janela"][0], d)) == "parecer", "etapa do teste")
+w.msg(LU, "CONTACT", "ok 2455", seg=5)
+rodada_t(1, privados={})
+ok(ultima(LU).startswith(f.ASSINA_DANI) and f.PROPOSTA in ultima(LU), "proposta do teste não saiu: " + ultima(LU))
+w.msg(LU, "CONTACT", "TESTE FECHADOR FIM", seg=5)
+n = len(w.env)
+rodada_t(2)
+ok(len(w.env) == n, "teste continuou depois do FIM")
 
 # 15. textos ao cliente sem travessão
 for nome in ("PERGUNTAS", "IMPACTO", "RESPOSTAS", "DADOS_CONTRATO"):

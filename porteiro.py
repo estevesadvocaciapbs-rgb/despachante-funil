@@ -120,6 +120,10 @@ def resolvido_pelo_codigo(texto, quem):
     import pasta_cliente
     if all(pasta_cliente.RE_RESPOSTA.match(norm(l)) for l in linhas):
         return True  # "PASTA D3" / "NÃO PASTA D3": arquivos do cliente no Drive, o código faz sozinho (12/11)
+    if all(re.match(r"^\s*\*?(ok|reuniao|nao)\s*v?\s*\d{4}\*?\.?\s*$", norm(l)) for l in linhas):
+        return True  # "OK 1234": decisão do parecer do fechador, o código faz sozinho (28/11)
+    if re.match(r"^\s*\*?teste\s+fechador\b", norm(linhas[0])):
+        return True  # "TESTE FECHADOR": o fechador começa o teste com o Dr. Lucas (28/11)
     cmds = secretaria.linhas_de_comando(texto)
     if sum(l.count("\n") + 1 for l, _ in cmds) == len(linhas):  # toda linha é comando (ou texto de CLIENTE 2:)
         # no privado do Dr. Lucas a secretaria só executa CLIENTE; o resto (AGENDAR...) é do Secretário com IA
@@ -135,6 +139,12 @@ def resolvido_pelo_codigo(texto, quem):
 def pedido_no_privado(m, quem):
     if m.get("sender") != "CONTACT":
         return False
+    if quem == "lucas":
+        import sys
+        fechador = sys.modules.get("fechador")
+        d = sys.modules.get("despachante") or sys.modules.get("__main__")
+        if fechador and d and hasattr(d, "ler_iso") and fechador.no_teste(m.get("createdAt"), d):
+            return False  # resposta do Dr. Lucas no teste do fechador, não pedido ao Secretário
     tipo = m.get("contentType")
     if tipo in ("IMAGE", "DOCUMENT", "PTT", "AUDIO"):
         return True  # comprovante, documento ou áudio transcrito: precisa de IA

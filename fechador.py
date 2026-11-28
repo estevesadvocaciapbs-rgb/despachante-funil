@@ -385,10 +385,11 @@ RE_ORDEM = re.compile(r"\b(OK|REUNI[AÃ]O|N[AÃ]O)\s*V?\s*(\d{4})\b", re.I)
 
 
 def decisao_do_advogado(privados, cod, desde, d):
-    """OK, REUNIAO ou NAO respondido por um advogado no privado depois do parecer."""
+    """OK, REUNIAO ou NAO respondido por um advogado (no privado ou no grupo Firma 2026) depois do parecer."""
     for msgs in privados.values():
         for m in msgs:
-            if m.get("sender") != "CONTACT" or d.ler_iso(m["createdAt"]) < desde:
+            if m.get("sender") == "AGENT" or texto(m).lstrip().startswith("*Annie*") or \
+                    d.ler_iso(m["createdAt"]) < desde:
                 continue
             for acao, num in RE_ORDEM.findall(texto(m)):
                 if num == cod:
@@ -401,6 +402,7 @@ class Lead:
     def __init__(self, zaia, d, lead, conv, msgs, agora, cliente=None):
         self.zaia, self.d, self.lead, self.conv, self.msgs, self.agora = zaia, d, lead, conv, msgs, agora
         self.tel = lead["tel"]
+        self.teste = bool(lead.get("teste"))  # TESTE FECHADOR: o Dr. Lucas faz o papel do lead no privado dele
         self.nome = d.primeiro_nome((conv.get("contact") or {}).get("name") or lead.get("nome") or "")
         self.cliente = cliente
         self.tese = tese_do(lead.get("texto", ""), d)
@@ -419,7 +421,7 @@ class Lead:
         return secretaria.enviar_ao_cliente(self.zaia, self.tel, ASSINA_DANI, txt)
 
     def etiqueta(self, por):
-        if self.d.DRY_RUN:
+        if self.d.DRY_RUN or self.teste:
             return
         cid = (self.conv.get("contact") or {}).get("id")
         labels = {(e.get("id"), e.get("name")) for e in (self.conv.get("contact") or {}).get("labels") or []}
@@ -438,10 +440,16 @@ class Lead:
         if self.d.DRY_RUN:
             _log(f"[simulação] aviso ao privado de {adv['curto']}")
             return
+        if self.teste:  # no teste tudo vai ao Dr. Lucas, marcado
+            txt, adv = f"🧪 (teste: no real isto vai ao privado de {adv['curto']})\n{txt}", self.d.LUCAS
         self.zaia.chamar("enviar_mensagem", assinatura="ia", numero=adv["tel"], texto=txt)
 
     def grupo(self, txt):
         if self.d.DRY_RUN:
+            return
+        if self.teste:
+            self.zaia.chamar("enviar_mensagem", assinatura="ia", numero=self.d.LUCAS["tel"],
+                             texto=f"🧪 (teste: no real isto vai ao grupo Firma 2026)\n{txt}")
             return
         self.zaia.chamar("enviar_mensagem_grupo", assinatura="ia", grupoId=self.d.GRUPO, texto=txt)
 
@@ -513,6 +521,8 @@ def reuniao(L, motivo, pela_advogada=False):
         L.annie(f"Claro{', ' + L.nome if L.nome else ''}! {REUNIAO}.")
     L.etiqueta(False)
     _estado.setdefault("reuniao", set()).add(L.tel)
+    if L.teste:
+        L.privado(L.d.LUCAS, "No real, a oferta de horários de sempre sai agora e a Annie volta à conversa.")
     L.evento(f"vai para reunião ({motivo})")
 
 
@@ -583,12 +593,21 @@ def parecer(L, privados):
         linhas.append(f"*Impacto, nas palavras do lead:* {r['impacto'][:200]}")
     if p.get("recomendacao"):
         linhas.append(f"*Recomendação:* {p['recomendacao']}")
-    linhas.append(f"👉 Responda aqui *OK {cod}* (mando a proposta pelo chat, assinada pela senhora), "
+    linhas.append(f"👉 Responda aqui ou no grupo *OK {cod}* (mando a proposta pelo chat, assinada pela senhora), "
                   f"*REUNIAO {cod}* (ofereço horários) ou *NAO {cod}* (mando o encerramento cordial).")
     L.privado(L.d.DANIELLE, "\n".join(linhas))
     L.annie(f"Obrigada{', ' + L.nome if L.nome else ''}! {ENTREGUE}. Ela analisa e te responde por aqui mesmo.")
-    L.grupo(f"🤖 *FICHA COMPLETA — {L.lead.get('nome', '')} ({L.tel})*\nTrabalhista · {L.tese} · nota {p['nota']}/10. "
-            f"Parecer no privado da Dra. Danielle (código {cod}).")
+    caso = [f"🤖 *CASO TRIADO PELO FECHADOR — {L.lead.get('nome', '')} ({L.tel})*",
+            f"Trabalhista · {L.tese} · nota {p['nota']}/10 · {analista.DECISOES.get(p['decisao'], p['decisao'])}",
+            f"*Recapitulação (confirmada pelo lead):* {(r.get('resumo_para_cliente') or '').strip()}"]
+    if p.get("teses"):
+        caso.append("*Sustenta:* " + " · ".join(p["teses"][:4]))
+    caso += avisos + [f"*Ficha:* {ficha(r)}"]
+    if r.get("impacto"):
+        caso.append(f"*Impacto:* {r['impacto'][:200]}")
+    caso.append(f"👉 Parecer completo no privado da Dra. Danielle. A decisão vale lá ou aqui: *OK {cod}*, "
+                f"*REUNIAO {cod}* ou *NAO {cod}*.")
+    L.grupo("\n".join(caso))
     L.evento(f"parecer enviado à Dra. Danielle (nota {p['nota']})")
 
 
@@ -782,11 +801,68 @@ def devolver(L, motivo):
     L.evento(f"DEVOLVIDO ({motivo})")
 
 
+RE_TESTE = re.compile(r"^\s*\*?teste\s+fechador\b\*?\s*(.*)$", re.I | re.S)
+TESTE_MAX = timedelta(hours=24)
+
+
+def lead_de_teste(conversas, agora, d):
+    """"TESTE FECHADOR [tese]" no privado do Dr. Lucas: ele faz o papel do lead, e tudo o que iria à Dra. Danielle
+    ou ao grupo vai a ele, marcado 🧪. Sem etiqueta. "TESTE FECHADOR FIM" encerra."""
+    _, msgs = conversas.de(d.LUCAS["tel"])
+    cmd = None
+    for m in msgs:
+        if m.get("sender") == "CONTACT" and RE_TESTE.match(d.sem_acento(texto(m))):
+            cmd = m
+    if not cmd:
+        return None
+    inicio = d.ler_iso(cmd["createdAt"])
+    resto = RE_TESTE.match(d.sem_acento(texto(cmd))).group(1).strip()
+    if agora - inicio > TESTE_MAX or resto.startswith("fim") or _estado.get("teste_parado") == inicio:
+        _estado["teste_janela"] = (inicio, inicio if resto.startswith("fim") else agora)
+        return None
+    _estado["teste_janela"] = (inicio, None)
+    return {"nome": "Dr. Lucas (teste)", "tel": d.LUCAS["tel"], "quando": inicio, "teste": True, "origem": "teste",
+            "texto": f"🆕 NOVA OPORTUNIDADE (TESTE)\nÁREA: Trabalhista — {resto or 'Rescisão Indireta: Outros Motivos'}"}
+
+
+def msgs_do_teste(msgs, inicio, d):
+    """Só a conversa do teste: depois do comando, sem os avisos internos (🧪, alertas e relatórios ao Dr. Lucas)."""
+    fora = []
+    for m in msgs:
+        if d.ler_iso(m["createdAt"]) <= inicio:
+            continue
+        if do_escritorio(m):
+            s = re.sub(r"^\s*\*Annie\*:?\s*", "", texto(m))
+            if not (s.startswith(ASSINA_DANI) or re.match(r"[A-Za-zÀ-ÿ]", s)):
+                continue
+        fora.append(m)
+    return fora
+
+
+def no_teste(quando_iso, d):
+    """Mensagem do privado do Dr. Lucas durante um teste do fechador (o porteiro não acorda o Secretário)."""
+    jan = _estado.get("teste_janela")
+    if not jan or not quando_iso:
+        return False
+    q = d.ler_iso(quando_iso)
+    return q > jan[0] and (jan[1] is None or q <= jan[1])
+
+
+RE_DECISAO_LINHA = re.compile(r"^\s*\*?(ok|reuniao|nao)\s*v?\s*\d{4}\*?\.?\s*$")
+
+
 def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cliente=None):
     if not ativo():
         return
     agora = agora.astimezone(timezone.utc)
     meus = [l for l in leads if cuida(l, d) and agora - l["quando"] <= JANELA]
+    try:
+        teste = lead_de_teste(conversas, agora, d)
+    except Exception as erro:
+        teste = None
+        _log(f"teste não lido: {type(erro).__name__}")
+    if teste:
+        meus = [l for l in meus if l["tel"] != teste["tel"]] + [teste]
     if not meus:
         relatorio(zaia, conversas, leads, agora, d)
         return
@@ -800,20 +876,25 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
             _estado["devolvidos"].add(tel)  # devolvido em outro plantão
             continue
         conv, msgs = conversas.de(tel)
-        if not conv or not msgs:
+        if lead.get("teste"):
+            msgs = msgs_do_teste(msgs, lead["quando"], d)
+        if not conv or (not msgs and not lead.get("teste")):
             continue
         L = Lead(zaia, d, lead, conv, msgs, agora, cliente)
         e = etapa(msgs)
         try:
             if e is None:
-                if tel not in _estado["iniciados"] and pode_iniciar(L, grupo, d):
+                if tel not in _estado["iniciados"] and (L.teste or pode_iniciar(L, grupo, d)):
                     iniciar(L)
                     contagem["fechador"] = contagem.get("fechador", 0) + 1
             elif e == "fim":
+                if L.teste:
+                    _estado["teste_janela"] = (lead["quando"], d.ler_iso(msgs[-1]["createdAt"]))
                 continue
             elif e == "parecer":
-                if not privados:
+                if not any(k != "grupo" for k in privados):
                     privados.update({a["tel"]: conversas.de(a["tel"])[1] for a in (d.DANIELLE, d.LUCAS)})
+                privados["grupo"] = [m for m in (grupo or {}).get("mensagens", []) if m.get("sender") != "AGENT"]
                 aguardando(L, privados)
             elif resposta_pronta(msgs, agora, d):
                 {"coleta": coleta, "recap": lambda x: parecer(x, privados), "proposta": objecoes,
@@ -826,7 +907,13 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
             _estado["erros"] += 1
             n = _estado["falhas"][tel] = _estado["falhas"].get(tel, 0) + 1
             _log(f"V{codigo(tel)}: falhou na etapa {e} ({type(erro).__name__}), tentativa {n}")
-            if n >= MAX_FALHAS:
+            if n >= MAX_FALHAS and L.teste:
+                d.avisar_lucas(zaia, f"⚠️ *FECHADOR (teste): {n} falhas seguidas na etapa {e or 'início'}* "
+                                     f"({type(erro).__name__}: {str(erro)[:200]}). O teste parou; mande TESTE FECHADOR "
+                                     "de novo para recomeçar.")
+                _estado["teste_janela"] = (lead["quando"], agora)
+                _estado["teste_parado"] = lead["quando"]
+            elif n >= MAX_FALHAS:
                 devolver(L, f"{n} falhas seguidas na etapa {e or 'início'} ({type(erro).__name__})")
     relatorio(zaia, conversas, leads, agora, d)
 
