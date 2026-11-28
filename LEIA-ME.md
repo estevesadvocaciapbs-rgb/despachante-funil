@@ -426,3 +426,14 @@ numerada vai ao privado do Dr. Lucas ("🧠 Aprendizados da Annie"); sem correç
 `APRENDE 1` (ou `APRENDE 1 3`) no privado dele cria a FAQ na Za.Ia (categoria "Aprendizados"), com resposta marcada
 `#id` para não repetir. Sugestão que fala de valor vem com alerta do Provimento 205. Vale 3 dias. O porteiro trata
 o comando como resolvido pelo código (não acorda a IA). Ideia da skill "agente-atendimento-advocacia" da mentoria MAI.
+
+## Guarda de envios, Não contatar e LGPD (desde 28/11/2026, aula MAI)
+- `guarda_envio.py` fica dentro de `MCP.chamar`: toda mensagem a número de fora da equipe passa por ela.
+  Quem chama marca o tipo com `_guarda=` ("ativo", "janela", "reuniao", "humano"); sem marca, agendamento é
+  "ativo" e mensagem imediata só confere a lista. Puxada ("ativo") não sai para quem tem a etiqueta 🔕 Não contatar
+  e respeita o teto (40/dia, 1 min entre elas, 8h-19h59 seg-sáb). Estado em `~/despachante/estado/teto.json`.
+- `nao_contatar.py`: pedido claro para parar vira etiqueta + aviso ao advogado; a FAQ da Annie responde sem pergunta.
+- Fechador: revisor do texto da IA (promessa, Pix, processo, valor, CPF, telefone); CPF e RG só no link do ZapSign.
+- `lgpd_retencao.py`: dia 1, lista ao Dr. Lucas quem passou de 180 dias sem virar cliente (a Za.Ia não apaga pela API).
+- `banco.py` + `vps/supabase/schema.sql`: banco privado no Supabase (RLS, só chave de serviço), ligado quando
+  SUPABASE_URL e SUPABASE_CHAVE_SERVICO chegarem ao VPS pelo workflow "Segredos para o VPS".
