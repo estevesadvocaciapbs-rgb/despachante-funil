@@ -735,6 +735,8 @@ def ordens_lucas(texto):
     ordens, edit = [], None
     for linha in texto.splitlines():
         n = norm(linha)
+        if re.match(r"^(ok|nao|reuniao)\s+v?\s*\d{4}\.?$", n):
+            continue  # "OK 2455": decisão do parecer do fechador, não item do relatório (28/11)
         m_ok = re.match(r"^ok\s+(todas|todos|[\d\s,e]+)\.?$", n)
         m_nao = re.match(r"^nao\s+(todas|todos|[\d\s,e]+)\.?$", n)
         m_ed = re.match(r"^\s*editar\s+(\d{1,2})\s*[:\-]\s*(.*)$", linha, re.I)

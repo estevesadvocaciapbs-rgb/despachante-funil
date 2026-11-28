@@ -1,0 +1,276 @@
+"""Testes do fechador (28/11), sem chamar a API nem a Za.Ia (falsos). Dados fictícios.
+Rodar: python teste_fechador.py"""
+import json
+import os
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+os.environ.setdefault("ZAIA_TOKEN", "x")
+os.environ.setdefault("EASYJUR_TOKEN", "x")
+os.environ["ANTHROPIC_API_KEY"], os.environ["CRITERIOS_TRIAGEM"] = "teste", "CRITÉRIOS FICTÍCIOS"
+import analista  # noqa: E402
+import despachante as d  # noqa: E402
+import fechador as f  # noqa: E402
+
+TEL = "5594900001234"
+COD = "1234"
+T0 = datetime(2026, 11, 30, 13, 0, tzinfo=timezone.utc)  # segunda, 10h BRT
+VAZIO = {c: "" for c in f.CAMPOS}
+PARECER = {"decisao": "ACAO_JUDICIAL", "nota": 8, "prova": 3, "solidez": 3, "valor": 1, "risco": 1,
+           "teses": ["FGTS sem depósito", "hora extra"], "ponto_fragil": "sem testemunha",
+           "perguntas_faltantes": [], "recomendacao": "Fechar pelo chat.", "mensagem_ao_cliente": ""}
+erros = []
+
+
+def ok(cond, msg):
+    if not cond:
+        erros.append(msg)
+        print("FALHOU:", msg)
+
+
+def iso(t):
+    return t.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+class Mundo:
+    """Za.Ia falsa: guarda as conversas e o que foi enviado."""
+
+    def __init__(self):
+        self.agora = T0
+        self.conv = {TEL: [], d.DANIELLE["tel"]: [], d.LUCAS["tel"]: []}
+        self.env, self.grupo, self.etiquetas = [], [], set()
+
+    def msg(self, tel, sender, content, tipo="TEXT", seg=0):
+        self.conv.setdefault(tel, []).append({"sender": sender, "content": content, "contentType": tipo,
+                                              "createdAt": iso(self.agora + timedelta(seconds=seg))})
+
+    def chamar(self, fn, **k):
+        self.env.append((fn, k))
+        if fn == "enviar_mensagem":
+            txt = k["texto"] if k["assinatura"] == "usuario" else "*Annie*:\n" + k["texto"]
+            self.msg(k["numero"], "AGENT" if k["assinatura"] == "ia" else "USER", txt, seg=1)
+        elif fn == "enviar_mensagem_grupo":
+            self.grupo.append({"sender": "AGENT", "content": k["texto"], "createdAt": iso(self.agora)})
+        elif fn == "adicionar_etiqueta_contato":
+            self.etiquetas.add(k["etiquetaId"])
+        elif fn == "remover_etiqueta_contato":
+            self.etiquetas.discard(k["etiquetaId"])
+        return {}
+
+
+class Conversas:
+    def __init__(self, w):
+        self.w = w
+
+    def de(self, tel):
+        labels = [{"id": e, "name": "🤖 FECHAMENTO"} for e in self.w.etiquetas]
+        return ({"id": "c-" + tel, "contact": {"id": "k1", "name": "Maria Teste", "labels": labels}},
+                sorted(self.w.conv.get(tel, []), key=lambda m: m["createdAt"]))
+
+
+class Cliente:
+    """IA falsa: responde conforme o esquema pedido."""
+
+    def __init__(self):
+        self.campos, self.intencao, self.pedidos = dict(VAZIO), "responde", []
+        self.messages = SimpleNamespace(create=self.create)
+        self.quebrar = False
+
+    def create(self, **k):
+        if self.quebrar:
+            raise RuntimeError("API fora")
+        esquema = k["output_config"]["format"]["schema"]
+        self.pedidos.append(esquema)
+        if esquema is f.ESQUEMA:
+            r = {**self.campos, "intencao": self.intencao, "pergunta_do_cliente": "",
+                 "resumo_para_cliente": "Você trabalha como auxiliar desde 03/2024 e o FGTS não é depositado."}
+        elif esquema is f.PROPOSTA_ESQUEMA:
+            r = {"fundamento": "o FGTS que não foi depositado", "prova_chave": "o extrato do FGTS",
+                 "objetivo": "sair recebendo tudo certo"}
+        else:
+            r = PARECER
+        return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=json.dumps(r))])
+
+
+LEAD = {"nome": "Maria Teste", "tel": TEL, "quando": T0,
+        "texto": "🆕 NOVA OPORTUNIDADE\nÁREA: Trabalhista — Rescisão Indireta: Outros Motivos\nFGTS sem depósito."}
+w, cli = Mundo(), Cliente()
+conv = Conversas(w)
+
+
+def rodada(minutos=0, privados=None):
+    w.agora += timedelta(minutes=minutos)
+    f.rodada(w, conv, [LEAD], {"mensagens": w.grupo}, w.agora, {}, d, privados=privados, cliente=cli)
+
+
+def ultima(tel=TEL):
+    return w.conv[tel][-1]["content"] if w.conv[tel] else ""
+
+
+def lead_diz(txt, **campos):
+    cli.campos.update(campos)
+    w.msg(TEL, "CONTACT", txt, seg=5)
+
+
+f._estado.update(falhas={}, devolvidos=set(), iniciados=set(), eventos=[], erros=0)
+w.msg(TEL, "CONTACT", "Oi, a empresa não deposita meu FGTS", seg=-600)
+w.msg(TEL, "AGENT", "*Annie*:\nEntendi. A equipe vai te chamar.", seg=-300)
+
+# 1. antes de 2 minutos não começa; depois começa, com a etiqueta
+rodada(1)
+ok(not w.etiquetas, "começou antes de a Annie terminar")
+rodada(2)
+ok(f.ETIQUETA in w.etiquetas, "não pôs a etiqueta FECHAMENTO")
+ok(f.INTRO in ultima() and "carteira foi assinada" in ultima(), "primeira pergunta errada: " + ultima())
+ok(f.etapa(conv.de(TEL)[1]) == "coleta", "etapa não é coleta")
+
+# 2. resposta ainda sendo digitada (menos de 75 s): espera
+lead_diz("sim, desde o começo", carteira="sim")
+rodada(0.5)
+ok("carteira" in ultima(conv.de(TEL)[1] and TEL) or ultima().startswith("sim"), "respondeu antes da calma")
+rodada(1)
+ok("mês e ano" in ultima(), "segunda pergunta errada: " + ultima())
+
+# 3. pergunta "é robô?" → desvia sem dizer que é robô e repete a pergunta
+cli.intencao = "robo"
+lead_diz("vc é robô?")
+rodada(2)
+msgs = conv.de(TEL)[1]
+ok(any(f.ROBO in m["content"] for m in msgs[-2:]), "não desviou a pergunta do robô")
+ok("mês e ano" in ultima(), "não repetiu a pergunta depois do robô")
+ok(not any("sou um robô" in m["content"].lower() or "sou humana" in m["content"].lower() for m in msgs),
+   "admitiu ou negou ser robô")
+cli.intencao = "responde"
+
+# 4. responde o resto, uma pergunta por vez
+respostas = [("março de 2024", {"admissao": "03/2024"}),
+             ("ainda trabalho", {"situacao": "ativo"}),
+             ("auxiliar, 1800", {"funcao": "auxiliar", "salario": "1800"}),
+             ("Empresa X em Parauapebas", {"empresa": "Empresa X", "cidade": "Parauapebas"}),
+             ("hora extra", {"raio_x": "hora_extra"}),
+             ("tenho o extrato", {"provas": "extrato do FGTS", "testemunhas": "nao"}),
+             ("tá difícil pagar as contas", {"impacto": "difícil pagar as contas"}),
+             ("sair com tudo certo", {"objetivo": "sair_com_direitos"}),
+             ("não procurei", {"outro_advogado": "nao"}),
+             ("nada marcado", {"urgencia": "nao"})]
+perguntas = []
+for txt, campos in respostas:
+    perguntas.append(ultima())
+    lead_diz(txt, **campos)
+    rodada(2)
+ok("FGTS se tem mês sem depósito" in perguntas[5], "pergunta de provas da tese errada: " + perguntas[5])
+ok("aguentando" in perguntas[6], "impacto de contrato ativo errado: " + perguntas[6])
+ok(f.RECAP in ultima() and "Está certo assim?" in ultima(), "não recapitulou: " + ultima())
+ok(len(set(perguntas)) == len(perguntas), "repetiu pergunta")
+ok(f.etapa(conv.de(TEL)[1]) == "recap", "etapa não é recap")
+
+# 5. confirma → parecer no privado da Dra. Danielle com o código, aviso ao lead e no grupo
+lead_diz("sim, está certo")
+rodada(2)
+par = ultima(d.DANIELLE["tel"])
+ok(f.MARCA_PARECER + COD in par and f"OK {COD}" in par and "nota 8/10" in par, "parecer errado: " + par)
+ok(f.ENTREGUE in ultima(), "lead não soube que foi à advogada")
+ok(any("FICHA COMPLETA" in m["content"] for m in w.grupo), "sem aviso no grupo")
+ok(f.etapa(conv.de(TEL)[1]) == "parecer", "etapa não é parecer")
+
+# 6. sem decisão por 2 horas → lembrete à advogada e aviso ao lead, uma vez só
+rodada(125, privados={})
+ok("esperando a sua decisão" in ultima(d.DANIELLE["tel"]), "sem lembrete à advogada")
+ok(f.LEMBRA_ADV in ultima(), "sem aviso ao lead")
+n = len(w.env)
+rodada(5, privados={})
+ok(len(w.env) == n, "lembrete repetido")
+
+# 7. OK 1234 no privado → proposta assinada só pela Dra. Danielle
+w.msg(d.DANIELLE["tel"], "CONTACT", f"ok {COD}", seg=5)
+rodada(1, privados={})
+prop = conv.de(TEL)[1][-1]
+ok(prop["sender"] == "USER" and prop["content"].startswith(f.ASSINA_DANI), "proposta sem a assinatura da advogada")
+ok("Annie*:" not in prop["content"].split("\n")[0], "proposta com Annie em cima")
+ok("não paga nada para começar" in prop["content"] and "30%" in prop["content"], "proposta sem honorários")
+ok("—" not in prop["content"], "travessão na proposta")
+ok(f.etapa(conv.de(TEL)[1]) == "proposta", "etapa não é proposta")
+
+# 8. objeção "e se perder?" → justiça gratuita
+cli.intencao = "se_perder"
+lead_diz("e se eu perder?")
+rodada(2)
+ok("justiça gratuita" in ultima() and "Posso preparar" in ultima(), "resposta de se perder errada: " + ultima())
+
+# 9. aceita → dados, foto do documento, depois os dados, ficha ao Dr. Lucas e à Dra. Danielle, etiqueta sai
+cli.intencao = "aceitou"
+lead_diz("pode fazer")
+rodada(2)
+ok(f.DADOS in ultima() and "RG ou da CNH" in ultima(), "não pediu o documento")
+cli.intencao = "responde"
+w.msg(TEL, "CONTACT", "", tipo="IMAGE", seg=5)
+rodada(2)
+ok("nome completo" in ultima(), "não pulou o documento enviado: " + ultima())
+lead_diz("Maria Teste da Silva, 000.000.000-00, solteira, auxiliar, Rua A 1 CEP 68500-000, sem email",
+         nome_completo="Maria Teste da Silva", cpf="000.000.000-00", estado_civil="solteira", profissao="auxiliar",
+         endereco="Rua A 1, CEP 68500-000", email="não tem")
+rodada(2)
+ok(f.PREPARANDO in ultima(), "não fechou a coleta de dados: " + ultima())
+ok("CONTRATO PARA GERAR" in ultima(d.LUCAS["tel"]) and "CONTRATO PARA GERAR" in ultima(d.DANIELLE["tel"]),
+   "ficha do contrato não chegou")
+ok(f.ETIQUETA not in w.etiquetas, "etiqueta não saiu no fim")
+ok(f.etapa(conv.de(TEL)[1]) == "fim", "etapa não é fim")
+n = len(w.env)
+rodada(5)
+ok(len(w.env) == n, "mexeu no lead depois do fim")
+
+# 10. a oferta de horários: lead do fechador fica fora; REUNIAO libera
+msgs = conv.de(TEL)[1]
+ok(f.cuida(LEAD, d) and not f.libera_oferta(LEAD, msgs, {"mensagens": []}), "oferta não bloqueada no fechador")
+ok(f.libera_oferta(LEAD, msgs + [{"sender": "AGENT", "content": "*Annie*:\nClaro! " + f.REUNIAO + ".",
+                                  "createdAt": iso(w.agora)}], {}), "REUNIAO não libera a oferta")
+velho = dict(LEAD, quando=f.DESDE - timedelta(hours=1))
+ok(not f.cuida(velho, d), "pegou lead anterior à entrada no ar")
+ok(not f.cuida(dict(LEAD, texto="ÁREA: Família"), d), "pegou lead de outra área")
+
+# 11. pejotização: tese, pergunta de provas e aviso de reunião no parecer
+ok(f.tese_do("ÁREA: Trabalhista. Pejotização, me fizeram abrir MEI", d) == "pejotizacao", "tese pejotização")
+ok(any("Tema 1.389" in a for a in f.filtros({"saida": ""}, "pejotizacao", T0)), "sem aviso de pejotização")
+ok(any("prescrição" in a for a in f.filtros({"saida": "01/2024"}, "outros", T0)), "sem aviso de prescrição")
+ok(not any("prescrição" in a for a in f.filtros({"saida": "01/2025"}, "outros", T0)), "prescrição falsa")
+
+# 12. secretaria não confunde "OK 1234" com itens do relatório
+import secretaria  # noqa: E402
+ok(secretaria.ordens_lucas("OK 1234") == [] and secretaria.ordens_lucas("ok 2") != [], "secretaria e OK 1234")
+
+# 13. falha da IA 3 vezes seguidas → devolve ao fluxo antigo, avisa grupo e Dr. Lucas
+w2, cli2 = Mundo(), Cliente()
+w, cli, conv = w2, cli2, Conversas(w2)
+f._estado.update(falhas={}, devolvidos=set(), iniciados=set(), eventos=[], erros=0)
+d._avisos_lucas["carregado"] = True
+w.msg(TEL, "AGENT", "*Annie*:\nobrigada", seg=-300)
+rodada(3)
+cli.quebrar = True
+for _ in range(3):
+    lead_diz("sim")
+    rodada(2)
+ok(TEL in f._estado["devolvidos"], "não devolveu depois de 3 falhas")
+ok(any(f.MARCA_DEVOLVIDO in m["content"] for m in w.grupo), "sem aviso de devolução no grupo")
+ok(any(k.get("numero") == d.TEL_ERROS and "devolvido" in k.get("texto", "") for fn, k in w.env), "Dr. Lucas sem aviso")
+ok(f.libera_oferta(LEAD, conv.de(TEL)[1], {"mensagens": w.grupo}), "devolvido não libera a oferta")
+
+# 14. lembretes quando o lead some
+w3, cli3 = Mundo(), Cliente()
+w, cli, conv = w3, cli3, Conversas(w3)
+f._estado.update(falhas={}, devolvidos=set(), iniciados=set(), eventos=[], erros=0)
+w.msg(TEL, "AGENT", "*Annie*:\nobrigada", seg=-300)
+rodada(3)
+rodada(125)
+ok(f.LEMBRA_1 in ultima(), "sem 1º lembrete: " + ultima())
+rodada(60 * 22 + 5)
+ok(f.LEMBRA_2 in ultima(), "sem 2º lembrete: " + ultima())
+rodada(60 * 24 * 3 + 5)
+ok(f.ETIQUETA not in w.etiquetas and f.PAUSA in ultima() and f.etapa(conv.de(TEL)[1]) == "fim",
+   "não pausou depois de 3 dias: " + ultima())
+
+# 15. textos ao cliente sem travessão
+for nome in ("PERGUNTAS", "IMPACTO", "RESPOSTAS", "DADOS_CONTRATO"):
+    ok("—" not in json.dumps(getattr(f, nome), ensure_ascii=False), f"travessão em {nome}")
+
+print("OK" if not erros else f"{len(erros)} falha(s)")
+raise SystemExit(1 if erros else 0)

@@ -151,6 +151,9 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, cliente=None):
         area, _ = d.classificar(lead.get("texto", ""))
         if area != "trabalhista":
             continue
+        import fechador
+        if fechador.cuida(lead, d):
+            continue  # o fechador manda o parecer à advogada depois das perguntas (28/11)
         if f"({tel})" in ja:
             _estado["feitos"].add(tel)  # já analisado (o plantão recomeça a cada 6 h)
             continue

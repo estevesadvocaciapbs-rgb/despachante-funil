@@ -1112,7 +1112,12 @@ def ofertar(zaia, conversas, agenda_fn, leads, agora, contagem, grupo):
         if any(MARCA_OFERTA in (m.get("content") or "") or MARCA_CONFIRMACAO in (m.get("content") or "")
                for m in recentes):
             continue
-        if area == "trabalhista" and not liberado_pelo_grupo(lead, grupo):
+        import fechador  # lead trabalhista novo é do fechador (28/11); a oferta só sai no REUNIAO ou se ele devolver
+        do_fechador = area == "trabalhista" and fechador.cuida(lead, sys.modules[__name__])
+        liberado_f = do_fechador and fechador.libera_oferta(lead, msgs, grupo)
+        if do_fechador and not liberado_f and not liberado_pelo_grupo(lead, grupo):
+            continue
+        if area == "trabalhista" and not liberado_f and not liberado_pelo_grupo(lead, grupo):
             av = avaliar_trabalhista(lead["texto"], agora)
             if not av["agenda"]:
                 avisar_nao_agendado(zaia, grupo, lead, av)
@@ -1120,7 +1125,7 @@ def ofertar(zaia, conversas, agenda_fn, leads, agora, contagem, grupo):
                 log("lead pulado (viabilidade) — aguarda decisão do advogado no grupo")
                 continue
         depois = [m for m in msgs if ler_iso(m["createdAt"]) >= lead["quando"] - timedelta(minutes=5)]
-        if any(m.get("sender") == "USER" for m in depois):
+        if any(m.get("sender") == "USER" for m in depois) and not liberado_f:
             contagem["pulados"] += 1
             log("lead pulado (alguém da equipe já está atendendo)")
             continue
@@ -2067,6 +2072,9 @@ def precisa_retomar(msgs, agora):
             break
     if not ultimas:
         return None
+    import fechador
+    if any(fechador.INTRO in (m.get("content") or "") for m in msgs):
+        return None  # conversa do fechador: ele mesmo cobra a resposta
     idade = agora - ler_iso(ultimas[0]["createdAt"])
     if not (RETOMADA_MIN <= idade <= RETOMADA_MAX):
         return None
@@ -2338,8 +2346,18 @@ def main():
         _avisar_orcamento(zaia, erro)
     except Exception as erro:  # o resgate nunca pode derrubar a oferta
         log(f"resgate falhou: {type(erro).__name__}: {erro}")
+    leads_oferta = leads
+    try:  # fechador do lead trabalhista: perguntas, parecer à Dra. Danielle, proposta e dados do contrato (28/11)
+        import fechador
+        fechador.rodada(zaia, conversas, leads_conf, grupo, datetime.now(timezone.utc), contagem,
+                        sys.modules[__name__])
+        ja = {l["tel"] for l in leads}
+        leads_oferta = leads + [l for l in leads_conf if l["tel"] not in ja and fechador.cuida(l, sys.modules[__name__])
+                                and fechador.libera_oferta(l, conversas.de(l["tel"])[1], grupo)]
+    except Exception as erro:
+        log(f"fechador falhou: {type(erro).__name__}")
     try:
-        ofertar(zaia, conversas, agenda_fn, leads, agora, contagem, grupo)
+        ofertar(zaia, conversas, agenda_fn, leads_oferta, agora, contagem, grupo)
         confirmar(zaia, conversas, easyjur_fn, agenda_fn, leads_conf, pendentes, agora, contagem, grupo)
     except OrcamentoEasyJur as erro:  # sem EasyJur não dá para ofertar nem gravar; o resto segue
         _avisar_orcamento(zaia, erro)

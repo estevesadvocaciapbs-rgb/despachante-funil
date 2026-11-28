@@ -58,6 +58,9 @@ def proximo(msgs, agora, d):
         return None, "sem mensagens"
     if any(d.MARCA_OFERTA in (m.get("content") or "") for m in msgs):
         return None, "já recebeu oferta de horários"
+    import fechador
+    if any(fechador.INTRO in (m.get("content") or "") for m in msgs):
+        return None, "conversa do fechador (ele mesmo cobra a resposta)"
     if any(d.escrita_por_humano(m) and agora - d.ler_iso(m["createdAt"]) <= timedelta(days=30) for m in msgs):
         return None, "equipe atendendo"
     ultima = msgs[-1]
