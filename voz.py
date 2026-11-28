@@ -31,7 +31,7 @@ MODELO = os.environ.get("VOZ_MODELO", "gemini-3.8-flash-tts")
 MODELO_ANTIGO = "gemini-2.5-flash-preview-tts"
 VOZ = os.environ.get("VOZ_ANNIE", "Achernar")  # voz 2, escolhida pelo Dr. Lucas em 28/11
 # Fala um pouco mais rápida (pedido de 28/11; a Laura usa 1,25x). O ffmpeg acelera sem mudar o tom da voz.
-VELOCIDADE = float(os.environ.get("VOZ_VELOCIDADE", "1.15"))
+VELOCIDADE = float(os.environ.get("VOZ_VELOCIDADE", "1.25"))  # 1,25x escolhida pelo Dr. Lucas em 28/11
 ESTILO = ("calorosa, calma e acolhedora, falando devagar e com clareza, como uma atendente de escritório "
           "conversando com um cliente no WhatsApp, em português do Brasil")
 BASE = "https://generativelanguage.googleapis.com/v1beta"
