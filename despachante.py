@@ -2530,9 +2530,17 @@ def vigia(minutos, intervalo_s=60):
             log("Google Agenda: ponte respondendo")
     except Exception as erro:
         log(f"Google Agenda: ponte com problema: {erro}")
+    import trava  # 28/11: o VPS é o titular, o GitHub fica de reserva (só um plantão por vez)
+    onde = trava.local()
+    log(f"plantão no {onde}")
+    if onde == "vps":
+        trava.esperar_github(log)
     fim = time.monotonic() + minutos * 60
     rodadas = 0
     while time.monotonic() < fim:
+        if onde == "vps" and not trava.ponto_em_dia(log):
+            time.sleep(intervalo_s)
+            continue
         try:
             main()
         except Exception as erro:
@@ -2540,6 +2548,10 @@ def vigia(minutos, intervalo_s=60):
         rodadas += 1
         if rodadas % 5 == 0 and codigo_novo():
             log("plantão encerrado: código novo publicado, o próximo plantão já começa com ele")
+            return
+        if rodadas % 5 == 0 and onde == "github" and trava.vps_vivo():
+            trava.marcar_assumido()
+            log("plantão encerrado: o VPS voltou e assumiu o plantão")
             return
         time.sleep(intervalo_s)
     log("plantão encerrado")

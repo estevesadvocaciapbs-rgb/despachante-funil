@@ -32,12 +32,26 @@ jobs:
     timeout-minutes: 358
     steps:
       - uses: actions/checkout@v4
+      - name: Conferir se o VPS esta de plantao
+        # 28/11: o VPS e o titular; se ele bateu ponto nos ultimos 10 min, a reserva do GitHub nao roda
+        id: trava
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.simulacao }}" = "true" ]; then
+            echo "vps=nao" >> "$GITHUB_OUTPUT"
+          else
+            python3 trava.py --conferir | tee -a "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-python@v5
+        if: ${{ steps.trava.outputs.vps != 'sim' }}
         with:
           python-version: "3.12"
       - name: Instalar o SDK da Anthropic (analista de viabilidade)
+        if: ${{ steps.trava.outputs.vps != 'sim' }}
         run: pip install --quiet "anthropic>=2.13,<3" || echo "sem o SDK da Anthropic, o analista fica desligado"
       - name: Rodar despachante
+        if: ${{ steps.trava.outputs.vps != 'sim' }}
         env:
           ZAIA_TOKEN: ${{ secrets.ZAIA_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -56,7 +70,12 @@ jobs:
             python despachante.py --vigia
           fi
       - name: Chamar o próximo plantão
-        if: ${{ always() && !(github.event_name == 'workflow_dispatch' && inputs.simulacao) }}
+        if: ${{ always() && steps.trava.outputs.vps != 'sim' && !(github.event_name == 'workflow_dispatch' && inputs.simulacao) }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run despachante.yml --repo "${{ github.repository }}" -f simulacao=false
+        run: |
+          if [ -f .vps_assumiu ]; then
+            echo "o VPS assumiu o plantao, nao chamo o proximo"
+            exit 0
+          fi
+          gh workflow run despachante.yml --repo "${{ github.repository }}" -f simulacao=false
