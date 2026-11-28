@@ -435,5 +435,11 @@ o comando como resolvido pelo código (não acorda a IA). Ideia da skill "agente
 - `nao_contatar.py`: pedido claro para parar vira etiqueta + aviso ao advogado; a FAQ da Annie responde sem pergunta.
 - Fechador: revisor do texto da IA (promessa, Pix, processo, valor, CPF, telefone); CPF e RG só no link do ZapSign.
 - `lgpd_retencao.py`: dia 1, lista ao Dr. Lucas quem passou de 180 dias sem virar cliente (a Za.Ia não apaga pela API).
-- `banco.py` + `vps/supabase/schema.sql`: banco privado no Supabase (RLS, só chave de serviço), ligado quando
-  SUPABASE_URL e SUPABASE_CHAVE_SERVICO chegarem ao VPS pelo workflow "Segredos para o VPS".
+- `banco.py` + `vps/supabase/schema.sql`: banco privado no Supabase (projeto escritorio, São Paulo; RLS, só a chave
+  secreta `sb_secret_`, que vai só no cabeçalho apikey). Ligado em 28/11 no VPS e na reserva do GitHub:
+  - o teto mora na chave `teto` da tabela estado (arquivo do VPS e memória como reserva);
+  - `plantao` recebe um batimento por dia (o Supabase grátis pausa com 7 dias parado);
+  - `eventos` recebe teto_atingido, nao_contatar e proposta_segurada, sem dado de cliente;
+  - `contatos` espelha a etiqueta Não contatar (telefone e id da Za.Ia).
+  - Falha do banco nunca derruba o plantão: 8 s de espera e 10 min sem tentar.
+  - O ramo "sinal" continua público de propósito: só horários, e as rotinas da nuvem leem ali.
