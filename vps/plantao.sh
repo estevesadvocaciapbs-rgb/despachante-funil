@@ -5,6 +5,7 @@
 BASE=/home/escritorio/despachante
 exec 9>"$BASE/plantao.trava"
 flock -n 9 || exit 0
+[ -f "$BASE/segredos.json" ] || exit 0   # sem os segredos ainda, não sobe
 mkdir -p "$BASE/logs"
 export GITHUB_REPOSITORY=estevesadvocaciapbs-rgb/despachante-funil PLANTAO_LOCAL=vps PYTHONUNBUFFERED=1
 cd "$BASE/repo" || exit 1
