@@ -122,6 +122,9 @@ def resolvido_pelo_codigo(texto, quem):
         return True  # "PASTA D3" / "NÃO PASTA D3": arquivos do cliente no Drive, o código faz sozinho (12/11)
     if all(re.match(r"^\s*\*?(ok|reuniao|nao)\s*v?\s*\d{4}\*?\.?\s*$", norm(l)) for l in linhas):
         return True  # "OK 1234": decisão do parecer do fechador, o código faz sozinho (28/11)
+    import alma
+    if all(alma.RE_APRENDE.match(norm(l)) for l in linhas):
+        return True  # "APRENDE 2": sugestão da alma vira FAQ da Annie, o código faz sozinho (28/11)
     if re.match(r"^\s*\*?teste\s+fechador\b", norm(linhas[0])):
         return True  # "TESTE FECHADOR": o fechador começa o teste com o Dr. Lucas (28/11)
     cmds = secretaria.linhas_de_comando(texto)

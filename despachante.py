@@ -2409,6 +2409,11 @@ def main():
         followup_lead.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__], pendentes)
     except Exception as erro:
         log(f"follow-up de lead falhou: {type(erro).__name__}: {erro}")
+    try:  # alma da Annie: correção da equipe vira sugestão de FAQ; APRENDE n do Dr. Lucas aprova (28/11)
+        import alma
+        alma.rodada(zaia, conversas, datetime.now(timezone.utc), contagem, sys.modules[__name__])
+    except Exception as erro:
+        log(f"alma falhou: {type(erro).__name__}")
     try:  # lead de caso prioritário hesitando: aviso imediato no grupo (30/10)
         import hesitacao
         hesitacao.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__])
