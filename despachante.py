@@ -2419,6 +2419,11 @@ def main():
         followup_lead.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__], pendentes)
     except Exception as erro:
         log(f"follow-up de lead falhou: {type(erro).__name__}: {erro}")
+    try:  # LGPD: dia 1, lista ao Dr. Lucas quem passou de 180 dias sem virar cliente (28/11)
+        import lgpd_retencao
+        lgpd_retencao.rodada(zaia, conversas, datetime.now(timezone.utc), contagem, sys.modules[__name__])
+    except Exception as erro:
+        log(f"lista da LGPD falhou: {type(erro).__name__}")
     try:  # lista Não contatar: quem pede para parar ganha a etiqueta e sai das mensagens puxadas (28/11)
         import nao_contatar
         nao_contatar.rodada(zaia, conversas, datetime.now(timezone.utc), contagem, sys.modules[__name__])
