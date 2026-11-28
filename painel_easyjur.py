@@ -6,7 +6,8 @@ Duas vezes por dia (6h40 e 19h55 de Belém) manda para a planilha "Painel de Ges
 - os clientes com processo ativo (id da pessoa, nome e nº de processos).
 
 Quem cruza os prazos com as pastas do Drive (documento novo para o prazo?) é o painel.gs, no Google, logo depois
-(7h e 20h15). O EasyJur recusa o IP do VPS, por isso esta parte roda no GitHub. Destino: a mesma "Ponte Planilha"
+(7h e 20h15). Roda no cron do VPS desde 28/11 (a API do EasyJur aceita o VPS; só a tela recusa), com o GitHub
+de reserva. Destino: a mesma "Ponte Planilha"
 das conversas do dia (segredos GOOGLE_PLANILHA_URL e GOOGLE_PLANILHA_CHAVE), ação "painel_easyjur".
 
 Repositório PÚBLICO: o log mostra só contagens; nomes e descrições vão direto para a planilha (privada).
