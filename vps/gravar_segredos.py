@@ -1,4 +1,4 @@
-"""Recebe os segredos em JSON pela entrada (enviados pela janela do PC) e junta ao segredos.json do VPS.
+"""Recebe os segredos em JSON pela entrada (decifrados do envio do GitHub) e junta ao segredos.json do VPS.
 Campo vazio mantém o valor que já estava. Só os NOMES aparecem na saída, nunca os valores."""
 import json
 import os
@@ -6,7 +6,7 @@ import sys
 
 ARQUIVO = os.path.expanduser("~/despachante/segredos.json")
 ESPERADOS = ["ZAIA_TOKEN", "EASYJUR_TOKEN", "ANTHROPIC_API_KEY", "CRITERIOS_TRIAGEM", "TELEFONES_EQUIPE",
-             "GOOGLE_AGENDA_URL", "GOOGLE_AGENDA_CHAVE", "GOOGLE_GMAIL_URL", "GH_TOKEN"]
+             "GOOGLE_AGENDA_URL", "GOOGLE_AGENDA_CHAVE", "GOOGLE_GMAIL_URL"]
 
 novos = {k: v.strip() for k, v in json.load(sys.stdin).items() if k in ESPERADOS and v and v.strip()}
 atual = {}

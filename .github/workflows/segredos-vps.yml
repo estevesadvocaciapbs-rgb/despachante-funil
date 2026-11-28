@@ -1,0 +1,49 @@
+name: Segredos para o VPS
+
+# 28/11/2026: o plantao do VPS precisa dos mesmos segredos do GitHub. Este workflow cifra os segredos com a
+# chave publica do VPS (vps/chave_segredos.pub.pem; a chave privada so existe no VPS) e publica o arquivo
+# cifrado no ramo segredos-vps. O VPS busca, decifra, grava em segredos.json e apaga o ramo.
+# Para reenviar depois de trocar um segredo no GitHub, rode este workflow (ou altere vps/pedir_segredos.txt).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["vps/pedir_segredos.txt"]
+
+permissions:
+  contents: write
+
+jobs:
+  cifrar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cifrar os segredos com a chave publica do VPS
+        env:
+          ZAIA_TOKEN: ${{ secrets.ZAIA_TOKEN }}
+          EASYJUR_TOKEN: ${{ secrets.EASYJUR_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CRITERIOS_TRIAGEM: ${{ secrets.CRITERIOS_TRIAGEM }}
+          TELEFONES_EQUIPE: ${{ secrets.TELEFONES_EQUIPE }}
+          GOOGLE_AGENDA_URL: ${{ secrets.GOOGLE_AGENDA_URL }}
+          GOOGLE_AGENDA_CHAVE: ${{ secrets.GOOGLE_AGENDA_CHAVE }}
+          GOOGLE_GMAIL_URL: ${{ secrets.GOOGLE_GMAIL_URL }}
+        run: |
+          set -e
+          umask 077
+          T=$(mktemp -d)
+          python3 -c "import json,os,sys; n=sys.argv[2:]; json.dump({k: os.environ.get(k, '') for k in n}, open(sys.argv[1],'w')); print('sem valor no GitHub', [k for k in n if not os.environ.get(k)])" "$T/s.json" ZAIA_TOKEN EASYJUR_TOKEN ANTHROPIC_API_KEY CRITERIOS_TRIAGEM TELEFONES_EQUIPE GOOGLE_AGENDA_URL GOOGLE_AGENDA_CHAVE GOOGLE_GMAIL_URL
+          openssl rand -hex 32 > "$T/k"
+          openssl enc -aes-256-cbc -pbkdf2 -salt -pass "file:$T/k" -in "$T/s.json" -out "$T/segredos.enc"
+          openssl pkeyutl -encrypt -pubin -inkey vps/chave_segredos.pub.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in "$T/k" -out "$T/chave.enc"
+          shred -u "$T/s.json" "$T/k"
+          git config user.name "segredos-vps"
+          git config user.email "segredos-vps@users.noreply.github.com"
+          git checkout -q --orphan segredos-vps
+          git rm -rfq .
+          cp "$T/segredos.enc" "$T/chave.enc" .
+          git add segredos.enc chave.enc
+          git commit -q -m "segredos cifrados para o VPS"
+          git push -q -f origin segredos-vps
+          echo "enviado ao ramo segredos-vps (cifrado)"

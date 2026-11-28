@@ -8,6 +8,7 @@ flock -n 9 || exit 0
 [ -f "$BASE/segredos.json" ] || exit 0   # sem os segredos ainda, não sobe
 mkdir -p "$BASE/logs"
 export GITHUB_REPOSITORY=estevesadvocaciapbs-rgb/despachante-funil PLANTAO_LOCAL=vps PYTHONUNBUFFERED=1
+export RAMO_GIT_CHAVE=$BASE/chaves/deploy_ed25519   # chave de implantação: ramos sinal e plantao pelo git
 cd "$BASE/repo" || exit 1
 while true; do
   LOG="$BASE/logs/plantao-$(date +%F).log"

@@ -119,8 +119,37 @@ def plantao_github_ativo():
         return True
 
 
+def preparar_vps(log):
+    """No VPS sem GH_TOKEN, o porteiro lê e grava o ramo "sinal" pelo git (chave de implantação)."""
+    import git_ramo
+    if not git_ramo.disponivel():
+        return False
+    import porteiro
+
+    def ler_github(metodo, caminho, corpo=None):
+        ref = f"?ref={porteiro.RAMO_SINAL}"
+        if metodo == "GET" and caminho.startswith("contents/") and caminho.endswith(ref):
+            texto = git_ramo.ler(porteiro.RAMO_SINAL, caminho[len("contents/"):-len(ref)])
+            if texto is None:
+                raise urllib.error.HTTPError(caminho, 404, "não achou", {}, None)
+            return {"content": base64.b64encode(texto.encode()).decode()}
+        raise RuntimeError("no VPS o porteiro só lê o ramo sinal")
+
+    def gravar_no_ramo(arquivo, conteudo, mensagem):
+        try:
+            return git_ramo.gravar(porteiro.RAMO_SINAL, arquivo, conteudo, mensagem)
+        except Exception as erro:
+            porteiro._log(f"sinal não gravado: {type(erro).__name__}")
+            return False
+
+    porteiro._github, porteiro.gravar_no_ramo = ler_github, gravar_no_ramo
+    log("trava: sinal e ponto pelo git (chave de implantação do VPS)")
+    return True
+
+
 def esperar_github(log, dormir=time.sleep):
     """No VPS, ao subir: bate o ponto e espera o plantão do GitHub encerrar (ele confere a trava a cada 5 rodadas)."""
+    preparar_vps(log)
     inicio = time.monotonic()
     avisou = False
     while time.monotonic() - inicio < ESPERA_GITHUB_MAX.total_seconds():

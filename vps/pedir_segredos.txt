@@ -1,0 +1,2 @@
+Alterar este arquivo (ou rodar o workflow "Segredos para o VPS") reenvia os segredos cifrados ao VPS.
+Ultimo pedido: 28/11/2026
