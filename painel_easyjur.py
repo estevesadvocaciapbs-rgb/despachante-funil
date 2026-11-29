@@ -137,11 +137,24 @@ def timesheets(ej):
     return lista
 
 
+def andamentos(ej, clientes, hoje):
+    """Quantas movimentações os processos de cada cliente ativo têm (no total e nos últimos 12 meses).
+    Só lê o total da listagem (page_size=1): 2 chamadas por cliente."""
+    de, ate = (hoje - timedelta(days=365)).isoformat(), hoje.isoformat()
+    lista = []
+    for c in clientes:
+        tot = lambda **f: int(((ej.chamar("list_andamentos", id_cliente=str(c["id_pessoa"]), page=1, page_size=1, **f)
+                                or {}).get("meta") or {}).get("total") or 0)
+        lista.append({"id_pessoa": c["id_pessoa"], "andamentos": tot(),
+                      "andamentos_12m": tot(data_cadastro_inicio=de, data_cadastro_fim=ate)})
+    return lista
+
+
 def rodada(ej, ponte=ponte_padrao, agora=None, gravar=True):
     hoje = (agora or datetime.now(timezone.utc)).astimezone(BRT).date()
     pz, cl = prazos(ej, hoje), clientes_ativos(ej)
     extras = {"equipe": equipe(ej), "agenda": agenda_concluida(ej), "receitas": receitas_pagas(ej),
-              "repasses": repasses(ej), "timesheets": timesheets(ej)}
+              "repasses": repasses(ej), "timesheets": timesheets(ej), "andamentos": andamentos(ej, cl, hoje)}
     abertos = sum(1 for p in pz if p["status"] not in ("C", "S"))
     _log(f"{len(pz)} prazo(s) entre {hoje - timedelta(days=JANELA_DIAS):%d/%m} e "
          f"{hoje + timedelta(days=JANELA_DIAS):%d/%m} ({abertos} em aberto); {len(cl)} cliente(s) com processo ativo")

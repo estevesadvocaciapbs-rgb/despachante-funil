@@ -393,7 +393,7 @@ function painelGravarEasyjur(prazos, clientes, extras) {
   var total = 0;
   [['_prazos_easyjur', prazos], ['_clientes_easyjur', clientes], ['_equipe_easyjur', extras.equipe],
     ['_agenda_easyjur', extras.agenda], ['_receitas_easyjur', extras.receitas],
-    ['_repasses_easyjur', extras.repasses], ['_timesheet_easyjur', extras.timesheets]].forEach(function (par, i) {
+    ['_repasses_easyjur', extras.repasses], ['_timesheet_easyjur', extras.timesheets], ['_andamentos_easyjur', extras.andamentos]].forEach(function (par, i) {
     if (i > 1) total += (par[1] || []).length;
     var linhas = par[1] || [];
     if (!linhas.length) return;
@@ -692,6 +692,16 @@ function pTimesheet(pastas, porId, ajustes, arqs) {
   Logger.log('Timesheet: ' + linhas.length + ' linha(s) de ' + itens.length + ' item(ns) concluído(s)');
 }
 
+/** Conversas de WhatsApp com cada cliente (planilha das Conversas do dia, desde 27/11/2026). */
+function pLerConversas() {
+  try {
+    var sh = SpreadsheetApp.openById(PLANILHA_ID).getSheetByName(ABA_DADOS);
+    if (!sh || sh.getLastRow() < 2) return [];
+    var v = sh.getDataRange().getValues(), cab = v.shift();
+    return v.map(function (l) { var o = {}; cab.forEach(function (c, i) { o[c] = l[i]; }); return o; });
+  } catch (e) { return []; }
+}
+
 function pEscreverTimesheet() {
   pEscrever('Timesheet', P_TS_CAB, P_TS, [[1, 'dd/MM/yyyy'], [4, '@'], [5, '@'], [12, 'dd/MM/yyyy'], [13, 'dd/MM/yyyy'],
     [14, '@'], [16, '@'], [17, '@'], [20, 'R$ #,##0']]);
@@ -711,7 +721,7 @@ function pValorHora() {
   function c(id, nome) {
     id = String(id || '');
     if (!cli[id]) cli[id] = { id: id, nome: nome || '', receita: 0, receita12: 0, repAssoc: 0, min: 0, porPessoa: {},
-      ult: '', itens: 0 };
+      ult: '', itens: 0, prazos: 0, outros: 0, prim: '', and: 0, and12: 0, conv: 0, msgCli: 0, msgEsc: 0, ids: {} };
     if (nome && !cli[id].nome) cli[id].nome = nome;
     return cli[id];
   }
@@ -741,7 +751,23 @@ function pValorHora() {
     var x = c(t['id_cliente'], t['cliente']);
     x.min += m; x.itens++; x.porPessoa[pe.nome] = (x.porPessoa[pe.nome] || 0) + m;
     if (dia > x.ult) x.ult = dia;
+    if (t['id_agenda'] && !x.ids[t['id_agenda']]) { x.ids[t['id_agenda']] = 1; if (t['tipo'] === 'PRAZO') x.prazos++; else x.outros++; }
+    var ini = t['lançado em'] ? dataTexto(t['lançado em']) : dia;
+    if (ini && (!x.prim || ini < x.prim)) x.prim = ini;
   });
+  // movimentações do processo e conversas com o cliente
+  pLerTabela('_andamentos_easyjur').forEach(function (a) {
+    var x = c(a['id_pessoa']); x.and = Number(a['andamentos']) || 0; x.and12 = Number(a['andamentos_12m']) || 0;
+  });
+  pLerConversas().forEach(function (v) {
+    if (!v['id_pessoa_easyjur']) return;
+    var x = c(v['id_pessoa_easyjur'], v['nome']);
+    x.conv++; x.msgCli += Number(v['msgs_cliente']) || 0;
+    x.msgEsc += (Number(v['msgs_equipe']) || 0) + (Number(v['msgs_annie']) || 0);
+  });
+  var nomes = {};
+  pLerTabela('_clientes_easyjur').forEach(function (k) { nomes[String(k['id_pessoa'])] = k['nome']; });
+  Object.keys(cli).forEach(function (k) { if (!cli[k].nome && nomes[k]) cli[k].nome = nomes[k]; });
   // valor de cada peça = o que o cliente pagou × (minutos da peça ÷ todos os minutos gastos com o cliente)
   if (P_TS) {
     P_TS.forEach(function (l) {
@@ -775,19 +801,25 @@ function pValorHora() {
     'recebido por hora (R$)', 'horas comerciais', 'horas internas'], lp, [[5, '0%'], [6, 'R$ #,##0'], [7, 'R$ #,##0'],
     [8, 'R$ #,##0'], [9, 'R$ #,##0']]);
 
-  var lc = Object.keys(cli).map(function (k) { return cli[k]; }).filter(function (x) { return x.min || x.receita; })
+  var hojeTxt = pDia(new Date());
+  var lc = Object.keys(cli).map(function (k) { return cli[k]; }).filter(function (x) { return x.min || x.receita || x.and; })
     .map(function (x) {
       var h = x.min / 60, liq = x.receita - x.repAssoc;
       var quem = Object.keys(x.porPessoa).sort(function (a, b) { return x.porPessoa[b] - x.porPessoa[a]; })
         .map(function (n) { return n + ' ' + Math.round(x.porPessoa[n] / x.min * 100) + '%'; }).slice(0, 3).join(', ');
       return [x.nome || '(cliente ' + x.id + ')', x.id, Math.round(x.receita), Math.round(x.receita12), Math.round(h * 10) / 10,
         h ? Math.round(x.receita / h) : '', Math.round(x.repAssoc), h ? Math.round(liq / h) : '', x.itens, quem,
-        x.ult ? pData(x.ult) : ''];
+        x.ult ? pData(x.ult) : '', x.prazos, x.outros, x.and, x.and12, x.conv, x.msgCli, x.msgEsc,
+        x.prim ? Math.round((pData(hojeTxt) - pData(x.prim)) / 864e5) : '',
+        x.prazos ? Math.round(x.receita / x.prazos) : '', x.and ? Math.round(x.receita / x.and) : ''];
     }).sort(function (a, b) { return b[2] - a[2] || b[4] - a[4]; });
   pEscrever('Rentabilidade por cliente', ['cliente', 'id_cliente', 'honorários recebidos (R$)', 'honorários 12 meses (R$)',
     'horas trabalhadas', 'valor por hora (R$)', 'repasses a associados (R$)', 'valor por hora líquido (R$)',
-    'itens no timesheet', 'quem trabalhou', 'último trabalho'], lc, [[2, '@'], [3, 'R$ #,##0'], [4, 'R$ #,##0'],
-    [6, 'R$ #,##0'], [7, 'R$ #,##0'], [8, 'R$ #,##0'], [11, 'dd/MM/yyyy']]);
+    'itens no timesheet', 'quem trabalhou', 'último trabalho', 'prazos e manifestações', 'tarefas, reuniões e audiências',
+    'movimentações no processo', 'movimentações 12 meses', 'conversas no WhatsApp (desde 27/11/2026)',
+    'mensagens do cliente', 'mensagens do escritório ao cliente', 'dias desde o 1º registro', 'R$ por prazo',
+    'R$ por movimentação'], lc, [[2, '@'], [3, 'R$ #,##0'], [4, 'R$ #,##0'],
+    [6, 'R$ #,##0'], [7, 'R$ #,##0'], [8, 'R$ #,##0'], [11, 'dd/MM/yyyy'], [20, 'R$ #,##0'], [21, 'R$ #,##0']]);
 }
 
 /** Rode só depois do ok do Dr. Lucas: dá acesso de edição às pastas Processos e OC para cada e-mail da aba Equipe

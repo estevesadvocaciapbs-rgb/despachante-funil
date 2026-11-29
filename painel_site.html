@@ -238,7 +238,7 @@ function whats(){
 /* ---------- timesheet e valor da hora (28/11) ---------- */
 var T={dia:0,pessoa:1,cliente:2,idcli:3,tipo:4,desc:5,cat:6,min:7,fonte:8,atraso:9,fatal:10,ini:11,fim:12,dias:13,sess:14,valor:15};
 var V={pessoa:0,h:1,h90:2,itens:3,atraso:4,gerado:5,geradoH:6,recebido:7,recebidoH:8,hCom:9,hInt:10};
-var R={cli:0,id:1,hon:2,hon12:3,h:4,vh:5,rep:6,vhLiq:7,itens:8,quem:9,ult:10};
+var R={cli:0,id:1,hon:2,hon12:3,h:4,vh:5,rep:6,vhLiq:7,itens:8,quem:9,ult:10,prazos:11,outros:12,mov:13,mov12:14,conv:15,msgCli:16,msgEsc:17,dias:18,porPrazo:19,porMov:20};
 function tsPeriodo(d){ var de=diaISO((d||F.dias)-1); return (D.timesheet||[]).filter(function(l){return l[T.dia]>=de;}); }
 function soma(L,f){ return L.reduce(function(s,l){return s+(Number(f(l))||0);},0); }
 function semanaDe(iso){ var d=new Date(iso+'T12:00:00Z'), dw=(d.getUTCDay()+6)%7; return new Date(d.getTime()-dw*864e5).toISOString().slice(0,10); }
@@ -334,9 +334,9 @@ function clientes(){
     '<div class="card"><h2>Clientes que pagam melhor a hora</h2><p class="nota">Honorários recebidos ÷ horas trabalhadas, desde o início (com 3 h ou mais). Clique no nome.</p>'+hbarras(bons,brl,true)+'</div>'+
     '<div class="card"><h2>Muito trabalho, pouco retorno</h2><p class="nota">Horas dos clientes com a hora mais barata (5 h ou mais). Pode ser caso de êxito ainda sem receber.</p>'+hbarras(caros,fmtH,true)+'</div>'+
   '</div><div class="filtros" style="margin-top:14px"><input type="search" id="busca" placeholder="Buscar cliente pelo nome" value="'+esc((document.getElementById('busca')||{}).value||'')+'"></div>'+
-  '<div class="card"><h2>Rentabilidade por cliente</h2><p class="nota">Desde o início dos registros no EasyJur. Clique numa linha para abrir o cliente. Clique no título da coluna para ordenar.</p>'+
-    tabela('rentab',[{t:'cliente'},{t:'honorários',num:1},{t:'horas',num:1},{t:'valor por hora',num:1},{t:'por hora, sem repasse',num:1},{t:'quem trabalhou'},{t:'último trabalho'}], Rr.map(function(r){
-      return {cli:r[R.cli], v:[r[R.cli],r[R.hon],r[R.h],r[R.vh],r[R.vhLiq],r[R.quem],r[R.ult]], h:[esc(r[R.cli]),brl(r[R.hon]),num(r[R.h])+' h',r[R.vh]?brl(r[R.vh]):'—',r[R.vhLiq]?brl(r[R.vhLiq]):'—','<span class="det">'+esc(r[R.quem])+'</span>',br(r[R.ult])]}; }))+'</div>';
+  '<div class="card"><h2>Rentabilidade por cliente</h2><p class="nota">Quanto trabalho cada cliente dá e quanto paga, desde o início dos registros no EasyJur: horas, prazos e manifestações, movimentações do processo, conversas no WhatsApp (contadas desde 27/11/2026) e há quanto tempo o caso anda. Clique numa linha para abrir o cliente; clique no título da coluna para ordenar.</p>'+
+    tabela('rentab',[{t:'cliente'},{t:'honorários',num:1},{t:'horas',num:1},{t:'valor por hora',num:1},{t:'prazos',num:1},{t:'movimentações',num:1},{t:'conversas',num:1},{t:'R$ por prazo',num:1},{t:'há (dias)',num:1},{t:'quem trabalhou'}], Rr.map(function(r){
+      return {cli:r[R.cli], v:[r[R.cli],r[R.hon],r[R.h],r[R.vh],r[R.prazos],r[R.mov],r[R.conv],r[R.porPrazo],r[R.dias],r[R.quem]], h:[esc(r[R.cli]),brl(r[R.hon]),num(r[R.h])+' h',r[R.vh]?brl(r[R.vh]):'—',num(r[R.prazos]||0),num(r[R.mov]||0)+(r[R.mov12]?'<div class="det">'+num(r[R.mov12])+' em 12 meses</div>':''),num(r[R.conv]||0)+(r[R.msgEsc]?'<div class="det">'+num(r[R.msgEsc])+' respostas nossas</div>':''),r[R.porPrazo]?brl(r[R.porPrazo]):'—',r[R.dias]?num(r[R.dias]):'—','<span class="det">'+esc(r[R.quem])+'</span>']}; }))+'</div>';
 }
 
 function clienteDetalhe(nome){
@@ -349,7 +349,8 @@ function clienteDetalhe(nome){
   var parado=D.parados.filter(function(p){return casa(p[0]);})[0];
   return '<button class="voltar" id="voltar">← todos os clientes</button>'+
     '<div class="card" style="margin-bottom:14px"><h2 style="font-size:18px">'+esc(nome)+'</h2><p class="nota">'+(r&&r[R.quem]?'Trabalharam: '+esc(r[R.quem]):'')+(parado?' · <span class="st warn">parado há mais de 7 dias</span>':'')+'</p>'+
-    '<div class="grid kpis">'+kpi('Honorários recebidos',brl(r?r[R.hon]:0))+kpi('Horas de trabalho',num(r?r[R.h]:0)+' h')+kpi('Valor por hora',r&&r[R.vh]?brl(r[R.vh]):'—')+kpi('Repasses a associados',brl(r?r[R.rep]:0))+'</div></div>'+
+    '<div class="grid kpis">'+kpi('Honorários recebidos',brl(r?r[R.hon]:0))+kpi('Horas de trabalho',num(r?r[R.h]:0)+' h')+kpi('Valor por hora',r&&r[R.vh]?brl(r[R.vh]):'—')+kpi('Repasses a associados',brl(r?r[R.rep]:0))+'</div>'+
+    '<div class="grid kpis" style="margin-top:10px">'+kpi('Prazos e manifestações',num(r?r[R.prazos]:0))+kpi('Movimentações no processo',num(r?r[R.mov]:0))+kpi('Conversas no WhatsApp',num(r?r[R.conv]:0))+kpi('Caso anda há',r&&r[R.dias]?num(r[R.dias])+' dias':'—')+'</div></div>'+
     '<div class="grid dois">'+
     '<div class="card" style="grid-column:1/-1"><h2>Timesheet do cliente</h2><p class="nota">Últimos 12 meses. Cada peça mostra quando começou, quando terminou, em quantos dias e quanto rendeu (o que o cliente já pagou, dividido pelo tempo de cada peça). "De onde vem" diz se o tempo foi medido no Drive, lançado no EasyJur, tirado da agenda ou estimado pela tabela.</p>'+
       tabela('cli-ts',[{t:'concluído'},{t:'pessoa'},{t:'o quê'},{t:'começou'},{t:'terminou'},{t:'dias',num:1},{t:'tempo',num:1},{t:'rendeu',num:1},{t:'de onde vem'}], ts.map(function(l){

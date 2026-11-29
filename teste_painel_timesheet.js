@@ -75,6 +75,9 @@ assert.strictEqual(por(6).length, 0);
 const solta = ts.filter(l => l[5] === 'DRIVE');
 igual(solta.map(l => [l[8], l[2], l[3]]), [[30, 'Cliente Teste da Silva', '900']]);
 
+tabela('_andamentos_easyjur', [{ id_pessoa: '900', andamentos: '30', andamentos_12m: '6' }]);
+ctx.pLerConversas = () => [{ id_pessoa_easyjur: '900', msgs_cliente: 4, msgs_equipe: 2, msgs_annie: 1 },
+  { id_pessoa_easyjur: '900', msgs_cliente: 1, msgs_equipe: 0, msgs_annie: 1 }, { id_pessoa_easyjur: '' }];
 ctx.pValorHora();
 const vh = escritas['Valor da hora'], ana = vh.find(l => l[0] === 'Ana Inventada Lima');
 // horas da Ana no cliente: 40 + 90 + 120 = 250 min; cliente: 250 + 20 (Beatriz) + 30 (sem responsável) = 300
@@ -86,7 +89,10 @@ const rc = escritas['Rentabilidade por cliente'][0];
 assert.strictEqual(rc[2], 3000);                                // reembolso fora
 assert.strictEqual(rc[4], 5);                                   // 300 min
 assert.strictEqual(rc[5], 600);
-assert.strictEqual(rc[7], 400);                // repasse em aberto também sai do líquido                // líquido do repasse ao associado
+assert.strictEqual(rc[7], 400);
+igual(rc.slice(11, 18), [2, 1, 30, 6, 2, 5, 4]);                // prazos 1 e 3 (o 1 tem 2 pessoas, conta 1 vez), audiência 2
+assert.strictEqual(rc[19], 1500);                               // 3000 ÷ 2 prazos
+assert.strictEqual(rc[20], 100);                                // 3000 ÷ 30 movimentações                // repasse em aberto também sai do líquido                // líquido do repasse ao associado
 
 // pasta por nome e sobrenome; empate não escolhe
 const pastas = ['Joana Maria Pereira', 'Joana Souza', 'Carlos Alberto x Banco'].map((n, i) => {

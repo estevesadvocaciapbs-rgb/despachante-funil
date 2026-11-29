@@ -105,7 +105,9 @@ function dados(ficha) {
   // Rentabilidade: cliente, id, honorários, 12 meses, horas, R$/h, repasses, R$/h líquido, itens, quem, último
   var rentab = sAba(pl, 'Rentabilidade por cliente').map(function (l) {
     return [l[0], String(l[1]), Number(l[2]) || 0, Number(l[3]) || 0, Number(l[4]) || 0, Number(l[5]) || 0,
-      Number(l[6]) || 0, Number(l[7]) || 0, Number(l[8]) || 0, l[9], sTexto(l[10])];
+      Number(l[6]) || 0, Number(l[7]) || 0, Number(l[8]) || 0, l[9], sTexto(l[10]), Number(l[11]) || 0, Number(l[12]) || 0,
+      Number(l[13]) || 0, Number(l[14]) || 0, Number(l[15]) || 0, Number(l[16]) || 0, Number(l[17]) || 0, Number(l[18]) || 0,
+      Number(l[19]) || 0, Number(l[20]) || 0];
   });
   var pastas = sAba(pl, 'Pastas dos clientes');
   return JSON.stringify({
