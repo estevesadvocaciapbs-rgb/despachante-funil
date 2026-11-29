@@ -557,10 +557,13 @@ function pDuracao(item) {
 
 function pMaisDias(txt, n) { return pDia(new Date(pData(txt).getTime() + n * 864e5)); }
 
-/** Mesmo nome de pessoa? (1º e último nome iguais: "Lucas Martins Seoane Rodrigues" = "Lucas Rodrigues") */
+/** Mesmo nome de pessoa? 1º nome igual e todas as palavras do nome mais curto no mais longo
+ * ("DANIELLE MARTINS ESTEVES" = "Danielle Martins Esteves Moreira"; o que vem entre parênteses não conta). */
 function pMesmaPessoa(a, b) {
-  var x = pPalavras(a), y = pPalavras(b);
-  return x.length && y.length && x[0] === y[0] && (x[x.length - 1] === y[y.length - 1] || x.length === 1 || y.length === 1);
+  var x = pPalavras(String(a || '').replace(/\(.*?\)/g, ' ')), y = pPalavras(String(b || '').replace(/\(.*?\)/g, ' '));
+  if (!x.length || !y.length || x[0] !== y[0]) return false;
+  var curto = x.length <= y.length ? x : y, longo = curto === x ? y : x;
+  return curto.every(function (w) { return longo.indexOf(w) >= 0; });
 }
 
 function pTimesheet(pastas, porId, ajustes, arqs) {
@@ -702,7 +705,8 @@ function pValorHora() {
     if (!x.min || !x.receita) return;
     Object.keys(x.porPessoa).forEach(function (n) { p(n).gerado += x.receita * x.porPessoa[n] / x.min; });
   });
-  rep.forEach(function (r) {
+  rep.forEach(function (r) {   // recebido = só repasse pago
+    if (!/^pago/i.test(String(r['status']))) return;
     var quem = Object.keys(pes).filter(function (n) { return pMesmaPessoa(n, r['recebedor']); })[0];
     if (!quem) return;
     pes[quem].recebido += Number(r['valor']) || 0;

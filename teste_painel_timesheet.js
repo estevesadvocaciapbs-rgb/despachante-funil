@@ -53,7 +53,8 @@ tabela('_receitas_easyjur', [
   { id: 50, id_cliente: '900', valor: 3000, pagamento: '2026-11-20', plano: '1.1.01 - Êxito' },
   { id: 51, id_cliente: '900', valor: 500, pagamento: '2026-11-20', plano: '2.1 - Reembolso de custas' }
 ]);
-tabela('_repasses_easyjur', [{ grupo: 'associados', id_receita: 50, recebedor: 'Ana Lima', valor: 900, data: '2026-11-21' }]);
+tabela('_repasses_easyjur', [{ grupo: 'associados', id_receita: 50, recebedor: 'ANA INVENTADA (CADASTRO ANTIGO)', valor: 900, data: '2026-11-21', status: 'Pago' },
+  { grupo: 'associados', id_receita: 50, recebedor: 'Ana Lima', valor: 100, data: '2026-11-22', status: 'Aberto' }]);
 
 ctx.pTimesheet([pasta], { P1: pasta }, {}, arqs);
 const ts = escritas['Timesheet'];
@@ -77,7 +78,7 @@ const rc = escritas['Rentabilidade por cliente'][0];
 assert.strictEqual(rc[2], 3000);                                // reembolso fora
 assert.strictEqual(rc[4], 7);                                   // 420 min
 assert.strictEqual(rc[5], Math.round(3000 / 7));
-assert.strictEqual(rc[7], Math.round(2100 / 7));                // líquido do repasse ao associado
+assert.strictEqual(rc[7], Math.round(2000 / 7));                // repasse em aberto também sai do líquido                // líquido do repasse ao associado
 
 // pasta por nome e sobrenome; empate não escolhe
 const pastas = ['Joana Maria Pereira', 'Joana Souza', 'Carlos Alberto x Banco'].map((n, i) => {
@@ -86,5 +87,6 @@ assert.strictEqual(ctx.pAcharPasta2('JOANA PEREIRA DOS SANTOS', pastas).p.id, 'x
 assert.strictEqual(ctx.pAcharPasta2('Carlos Alberto Nunes', pastas).p.id, 'x2');
 assert.strictEqual(ctx.pAcharPasta2('Joana Lima', pastas), null);
 assert.ok(ctx.pMesmaPessoa('Lucas Martins Seoane Rodrigues', 'LUCAS RODRIGUES'));
+assert.ok(ctx.pMesmaPessoa('Danielle Martins Esteves Moreira', 'DANIELLE MARTINS ESTEVES'));
 assert.ok(!ctx.pMesmaPessoa('Lucas Rodrigues', 'Lucas Souza'));
 console.log('ok — timesheet e valor da hora');
