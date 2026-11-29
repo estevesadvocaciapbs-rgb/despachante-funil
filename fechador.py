@@ -462,6 +462,7 @@ class Lead:
         self.zaia, self.d, self.lead, self.conv, self.msgs, self.agora = zaia, d, lead, conv, msgs, agora
         self.tel = lead["tel"]
         self.teste = bool(lead.get("teste"))  # TESTE FECHADOR: o Dr. Lucas faz o papel do lead no privado dele
+        self.completo = bool(lead.get("completo"))  # TESTE: com a triagem da Annie e a etiqueta de verdade
         self.nome = d.primeiro_nome((conv.get("contact") or {}).get("name") or lead.get("nome") or "")
         self.cliente = cliente
         self.tese = tese_do(lead.get("texto", ""), d)
@@ -499,7 +500,7 @@ class Lead:
         return secretaria.enviar_ao_cliente(self.zaia, self.tel, ASSINA_DANI, txt)
 
     def etiqueta(self, por):
-        if self.d.DRY_RUN or self.teste:
+        if self.d.DRY_RUN or (self.teste and not self.completo):
             return
         cid = (self.conv.get("contact") or {}).get("id")
         labels = {(e.get("id"), e.get("name")) for e in (self.conv.get("contact") or {}).get("labels") or []}
@@ -1172,20 +1173,59 @@ def devolver(L, motivo):
 
 
 RE_TESTE = re.compile(r"^\s*\*?teste\s+fechador\b\*?\s*(.*)$", re.I | re.S)
+RE_TESTE_LEAD = re.compile(r"^\s*\*?teste(?:\s+(?:lead|completo))?\*?\s*[.!]?\s*$", re.I)
+RE_TESTE_FIM = re.compile(r"^\s*\*?teste\s+fim\*?\s*[.!]?\s*$", re.I)
 TESTE_MAX = timedelta(hours=24)
 
 
-def lead_de_teste(conversas, agora, d):
+def briefing_do_teste(grupo, inicio, d):
+    """Briefing da Annie com o telefone do Dr. Lucas, chegado ao grupo depois do comando "teste"."""
+    achado = None
+    for m in (grupo or {}).get("mensagens", []):
+        txt = m.get("content") or ""
+        if m.get("sender") != "AGENT" or not d.eh_briefing(txt) or d.ler_iso(m["createdAt"]) <= inicio:
+            continue
+        r = d.RE_CONTATO_GRUPO.search(txt) or d.RE_LEAD.search(txt)
+        if r and r.group(2) == d.LUCAS["tel"]:
+            achado = (d.ler_iso(m["createdAt"]), txt)
+    return achado
+
+
+def lead_de_teste(conversas, agora, d, grupo=None):
     """"TESTE FECHADOR [tese]" no privado do Dr. Lucas: ele faz o papel do lead, e tudo o que iria à Dra. Danielle
     ou ao grupo vai a ele, marcado 🧪. Sem etiqueta. "TESTE FECHADOR FIM" encerra."""
     _, msgs = conversas.de(d.LUCAS["tel"])
-    cmd = None
+    cmd, tipo = None, None
     for m in msgs:
-        if m.get("sender") == "CONTACT" and RE_TESTE.match(d.sem_acento(texto(m))):
-            cmd = m
+        if m.get("sender") != "CONTACT":
+            continue
+        s = d.sem_acento(texto(m))
+        if RE_TESTE_FIM.match(s):
+            cmd, tipo = m, "fim"
+        elif RE_TESTE.match(s):
+            cmd, tipo = m, "fechador"
+        elif RE_TESTE_LEAD.match(s):
+            cmd, tipo = m, "completo"
     if not cmd:
         return None
     inicio = d.ler_iso(cmd["createdAt"])
+    if tipo == "fim":
+        jan = _estado.get("teste_janela")
+        _estado["teste_janela"] = ((jan or (inicio,))[0], inicio)
+        return None
+    if tipo == "completo":
+        # "TESTE" sozinho (28/11): teste completo. A Annie da Za.Ia faz a triagem como num lead novo (a etiqueta
+        # Bloquear IA do contato dele sai durante o teste) e o fechador entra quando o briefing chega ao grupo, com a
+        # etiqueta 🤖 FECHAMENTO de verdade; o que iria à Dra. Danielle ou ao grupo continua indo a ele, marcado 🧪
+        if agora - inicio > TESTE_MAX or _estado.get("teste_parado") == inicio:
+            _estado["teste_janela"] = (inicio, agora)
+            return None
+        _estado["teste_janela"] = (inicio, None)
+        b = briefing_do_teste(grupo, inicio, d)
+        if not b:
+            return None  # a Annie ainda está na triagem
+        return {"nome": "Dr. Lucas (teste)", "tel": d.LUCAS["tel"], "quando": b[0], "teste": True, "completo": True,
+                "inicio": inicio, "origem": "teste", "texto": b[1]}
     resto = RE_TESTE.match(d.sem_acento(texto(cmd))).group(1).strip()
     if agora - inicio > TESTE_MAX or resto.startswith("fim") or _estado.get("teste_parado") == inicio:
         _estado["teste_janela"] = (inicio, inicio if resto.startswith("fim") else agora)
@@ -1215,7 +1255,7 @@ def no_teste(quando_iso, d):
     if not jan or not quando_iso:
         return False
     q = d.ler_iso(quando_iso)
-    return q > jan[0] and (jan[1] is None or q <= jan[1])
+    return q >= jan[0] and (jan[1] is None or q <= jan[1])
 
 
 RE_DECISAO_LINHA = re.compile(r"^\s*\*?(ok|reuniao|nao)\s*v?\s*\d{4}\*?\.?\s*$")
@@ -1227,7 +1267,7 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
     agora = agora.astimezone(timezone.utc)
     meus = [l for l in leads if cuida(l, d) and agora - l["quando"] <= JANELA]
     try:
-        teste = lead_de_teste(conversas, agora, d)
+        teste = lead_de_teste(conversas, agora, d, grupo)
     except Exception as erro:
         teste = None
         _log(f"teste não lido: {type(erro).__name__}")
@@ -1247,14 +1287,15 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
             continue
         conv, msgs = conversas.de(tel)
         if lead.get("teste"):
-            msgs = msgs_do_teste(msgs, lead["quando"], d)
+            msgs = msgs_do_teste(msgs, lead.get("inicio", lead["quando"]), d)
         if not conv or (not msgs and not lead.get("teste")):
             continue
         L = Lead(zaia, d, lead, conv, msgs, agora, cliente)
         e = etapa(msgs)
         try:
             if e is None:
-                if tel not in _estado["iniciados"] and (L.teste or pode_iniciar(L, grupo, d)):
+                pronto = L.teste and (not L.completo or L.agora - L.lead["quando"] >= ESPERA_ANNIE)
+                if tel not in _estado["iniciados"] and (pronto or (not L.teste and pode_iniciar(L, grupo, d))):
                     iniciar(L)
                     contagem["fechador"] = contagem.get("fechador", 0) + 1
             elif e == "fim":

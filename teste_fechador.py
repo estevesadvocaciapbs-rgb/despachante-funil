@@ -523,6 +523,23 @@ ok(f.LINK_CONTRATO not in ultima(), "mandou link sem kit")
 zapsign.criar_kit, zapsign.assinatura = orig_kit, orig_ass
 os.environ.pop("ZAPSIGN_TOKEN")
 
+# 24. "teste" sozinho: teste completo, espera o briefing da Annie e entra com a etiqueta de verdade
+w, cli = Mundo(), Cliente()
+conv = Conversas(w)
+f._estado.update(teste_janela=None, iniciados=set(), falhas={}, devolvidos=set(), eventos=[], privados={})
+w.msg(d.LUCAS["tel"], "CONTACT", "Teste", seg=-600)
+ok(f.lead_de_teste(conv, w.agora, d, {"mensagens": []}) is None, "teste completo começou sem briefing")
+ok(f.no_teste(iso(w.agora - timedelta(seconds=600)), d), "o próprio 'teste' acordaria o Secretário")
+brief = {"sender": "AGENT", "createdAt": iso(w.agora - timedelta(seconds=200)),
+         "content": f"🆕 NOVA OPORTUNIDADE\nCONTATO: Dr Lucas ({d.LUCAS['tel']})\nÁREA: Trabalhista — Rescisão Indireta"}
+lt = f.lead_de_teste(conv, w.agora, d, {"mensagens": [brief]})
+ok(lt and lt["completo"] and lt["inicio"] < lt["quando"] and f.cuida(lt, d), f"lead do teste completo: {lt}")
+L = f.Lead(None, d, lt, {"contact": {"id": "c1", "labels": []}}, [], w.agora)
+ok(L.teste and L.completo, "Lead sem o modo completo")
+w.msg(d.LUCAS["tel"], "CONTACT", "teste fim", seg=-10)
+ok(f.lead_de_teste(conv, w.agora, d, {"mensagens": [brief]}) is None, "teste fim não encerrou")
+ok(not f.no_teste(iso(w.agora), d), "janela do teste não fechou")
+
 # 15. textos ao cliente sem travessão
 for nome in ("PERGUNTAS", "IMPACTO", "RESPOSTAS", "DADOS_CONTRATO"):
     ok("—" not in json.dumps(getattr(f, nome), ensure_ascii=False), f"travessão em {nome}")
