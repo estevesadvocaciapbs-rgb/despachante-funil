@@ -103,6 +103,7 @@ class EJ:
 
     def __init__(self):
         self.por_tel, self.por_nome, self.fechadas, self.chamadas, self.cai = {}, {}, set(), [], False
+        self.cadastros, self.gravados = {}, []
 
     def chamar(self, f, **a):
         self.chamadas.append((f, a))
@@ -110,6 +111,11 @@ class EJ:
             raise RuntimeError("EasyJur fora")
         if f == "list_pessoas":
             return {"data": self.por_tel.get(a["telefone"], []) if "telefone" in a else self.por_nome.get(a["nome"], [])}
+        if f == "get_pessoa":
+            return {"data": self.cadastros.get(a["pessoa_id"], {})}
+        if f == "update_pessoa":
+            self.gravados.append(a)
+            return {}
         if f == "list_oportunidades":
             n = 0 if a["arquivado"] else len(set(a["cliente"]) & self.fechadas)
             return {"data": [{}] * n, "meta": {"total": n}}
@@ -126,6 +132,7 @@ def zera(tipos=("cliente",)):
     pc._mem.clear()
     pc._nomes_ej.clear()
     pc._pessoas_ej.clear()
+    pc._ligar.clear()
     EJ_.__init__()
     EJ_.por_tel[CLI] = [{"id": 1, "nome": "Ana Souza Lima", "tipos": list(tipos)}]
     LOG.clear()
@@ -378,3 +385,34 @@ lote()
 roda(Z(), AGORA)
 assert not p.chamadas and len(pc.ler_estado()["fila"]) == 1
 print("OK — só ganha pasta quem o EasyJur confirma como cliente (tipo cliente ou oportunidade fechada)")
+
+# 12) telefone do WhatsApp vai para o cadastro do EasyJur só quando a ligação é segura (pedido de 28/11)
+zera()
+EJ_.por_tel = {}
+EJ_.por_nome["Ana Souza Lima"] = [{"id": 7, "nome": "ANA SOUZA LIMA", "tipos": ["cliente"]}]
+EJ_.cadastros[7] = {"id": 7, "celular": ""}
+p = liga(Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima", "area": "TRABALHISTA"}]))
+lote()
+roda(Z(), AGORA)
+assert EJ_.gravados == [{"pessoa_id": 7, "celular": "(00) 00000-0011"}], EJ_.gravados
+# cadastro que já tem telefone não é trocado
+zera()
+EJ_.por_tel = {}
+EJ_.por_nome["Ana Souza Lima"] = [{"id": 7, "nome": "ANA SOUZA LIMA", "tipos": ["cliente"]}]
+EJ_.cadastros[7] = {"id": 7, "celular": "(94) 99999-0000"}
+assert pc.cliente_confirmado("Ana Souza Lima", CLI, d) and not pc.completar_telefone(CLI, d) and not EJ_.gravados
+# só o primeiro nome: grava só se o nome completo aparece no que a Za.Ia leu dos documentos
+zera()
+EJ_.por_tel = {}
+EJ_.por_nome["Jucilene"] = [{"id": 9, "nome": "Jucilene Prado Matos", "tipos": ["cliente"]}]
+EJ_.cadastros[9] = {"id": 9}
+assert pc.cliente_confirmado("Jucilene", CLI, d, ["Foto: CNH de Maria Pereira"]) and not pc.completar_telefone(CLI, d)
+pc._nomes_ej.clear()
+pc._pessoas_ej.clear()
+assert pc.cliente_confirmado("Jucilene", CLI, d, ["Foto: RG de JUCILENE PRADO MATOS, frente"])
+assert pc.completar_telefone(CLI, d) and EJ_.gravados[-1]["pessoa_id"] == 9
+# a fila guarda o que a Za.Ia leu de cada arquivo
+zera()
+pc.enfileirar(CLI, "Ana", "TRABALHISTA", "", AGORA, AGORA, 1, AGORA, textos=["RG de Ana Souza Lima"])
+assert pc.ler_estado()["fila"][0]["textos"] == ["RG de Ana Souza Lima"]
+print("OK — telefone vai para o EasyJur só com ligação segura e sem trocar número existente")

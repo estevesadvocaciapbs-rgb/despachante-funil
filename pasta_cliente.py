@@ -52,6 +52,7 @@ _estado = {"ultima": None}
 _mem = {}          # estado quando não há Supabase nem pasta no VPS (testes)
 _nomes_ej = {}     # telefone do cliente -> nomes no EasyJur (um plantão)
 _pessoas_ej = {}   # telefone (ou "n:"+nome) -> [(id, tipos)] das pessoas do EasyJur (um plantão)
+_ligar = {}        # telefone -> id da pessoa do EasyJur que deve receber esse telefone (ligação segura)
 ESPERA_CONFIRMACAO = timedelta(days=3)   # pasta existe, mas o EasyJur não diz que é cliente: espera, depois "A conferir"
 DESISTIR_SEM_CLIENTE = timedelta(days=28)  # documentos ficam 30 dias em Mídias - Whatsapp
 CONFIRMAR_DE_NOVO = timedelta(hours=2)     # nos 3 primeiros dias; depois, uma vez por dia
@@ -148,7 +149,7 @@ def _tem_fechado(ids, d):
     return bool(_nomes_ej[chave])
 
 
-def cliente_confirmado(nome, tel, d):
+def cliente_confirmado(nome, tel, d, textos=()):
     """É cliente de verdade? True, False, ou None se o EasyJur não respondeu.
     Pedido do Dr. Lucas (28/11): a etiqueta Cliente da Za.Ia não basta, há lead com ela. Vale a pessoa do EasyJur
     (pelo telefone ou pelo nome completo) com o tipo "cliente" ou com uma oportunidade Fechada, que é o contrato
@@ -169,15 +170,55 @@ def cliente_confirmado(nome, tel, d):
                 _pessoas_ej[chave] = [(p.get("id"), p.get("tipos") or []) for p in pessoas
                                       if p.get("id") and nome_limpo(p.get("nome"), d) == limpo]
             candidatos += [c for c in _pessoas_ej[chave] if c not in candidatos]
+        pelo_nome = [c for c in candidatos if c not in _pessoas_ej[tel]]
+        if not _pessoas_ej[tel] and len(pelo_nome) == 1:
+            _ligar[tel] = pelo_nome[0][0]     # nome completo igual, uma pessoa só: o telefone pode ir para ela
         if any("cliente" in tipos for _, tipos in candidatos):
             return True
         if not candidatos:
             primeiro = (limpo.split() or [""])[0]
-            return bool(len(limpo.split()) == 1 and cliente_unico(primeiro, nome_bruto(nome, d), d))
+            completo = len(limpo.split()) == 1 and cliente_unico(primeiro, nome_bruto(nome, d), d)
+            if completo and not _pessoas_ej[tel] and _nome_nos_textos(completo, textos, d):
+                _ligar[tel] = _pessoas_ej["1:" + primeiro][0][0]
+            return bool(completo)
         return _tem_fechado([i for i, _ in candidatos], d)
     except Exception as erro:
         d.log(f"pasta do cliente: confirmação no EasyJur falhou ({type(erro).__name__})")
         return None
+
+
+def _nome_nos_textos(completo, textos, d):
+    """O nome completo aparece no que a Za.Ia leu dos arquivos (ex.: "RG de Ana Souza Lima")? É a prova de que o
+    contato salvo só com o primeiro nome é esse cliente do EasyJur."""
+    alvo = f" {_normal(completo, d)} "
+    return any(alvo in f" {_normal(t, d)} " for t in textos or ())
+
+
+def _formato(tel):
+    n = tel[2:] if tel.startswith("55") and len(tel) > 11 else tel
+    return f"({n[:2]}) {n[2:-4]}-{n[-4:]}" if len(n) >= 10 else tel
+
+
+def completar_telefone(tel, d):
+    """Grava o telefone do WhatsApp no cadastro do EasyJur quando a ligação é segura (pedido do Dr. Lucas, 28/11):
+    nome completo igual a UMA pessoa, ou só o primeiro nome com o nome completo dentro dos documentos. Só preenche
+    cadastro sem telefone nenhum: nunca troca um número que já está lá."""
+    pid = _ligar.pop(tel, None)
+    if not pid or d.DRY_RUN:
+        return False
+    try:
+        pessoa = _easyjur(d).chamar("get_pessoa", pessoa_id=int(pid)) or {}
+        pessoa = pessoa.get("data", pessoa)
+        if any(pessoa.get(c) for c in ("celular", "celular2", "telefone", "telefone2")):
+            return False
+        _easyjur(d).chamar("update_pessoa", pessoa_id=int(pid), celular=_formato(tel))
+    except Exception as erro:
+        d.log(f"pasta do cliente: telefone não gravado no EasyJur ({type(erro).__name__})")
+        return False
+    _pessoas_ej.pop(tel, None)
+    _nomes_ej.pop(tel, None)
+    d.log("pasta do cliente: telefone do WhatsApp gravado no cadastro do EasyJur")
+    return True
 
 
 def cliente_unico(primeiro, bruto, d):
@@ -200,8 +241,10 @@ def cliente_unico(primeiro, bruto, d):
         except Exception as erro:
             d.log(f"pasta do cliente: cadastro do EasyJur não lido ({type(erro).__name__})")
             return None
-        _nomes_ej[chave] = [p["nome"] for p in pessoas.values() if "cliente" in (p.get("tipos") or [])
-                            and (nome_limpo(p.get("nome"), d).split() or [""])[0] == primeiro]
+        unicos = [p for p in pessoas.values() if "cliente" in (p.get("tipos") or [])
+                  and (nome_limpo(p.get("nome"), d).split() or [""])[0] == primeiro]
+        _nomes_ej[chave] = [p["nome"] for p in unicos]
+        _pessoas_ej[chave] = [(p.get("id"), p.get("tipos") or []) for p in unicos]
     achados = _nomes_ej[chave]
     return nome_limpo(achados[0], d) if len(achados) == 1 and len(nome_limpo(achados[0], d).split()) >= 2 else None
 
@@ -389,17 +432,18 @@ def gravar_estado(e):
         os.replace(arq + ".tmp", arq)
 
 
-def _lote(tel, nome, area, adv_curto, de, ate, esperados, agora, origem):
+def _lote(tel, nome, area, adv_curto, de, ate, esperados, agora, origem, textos=()):
     return {"chave": f"{tel}|{ate.astimezone(timezone.utc).isoformat()}", "tel": tel, "nome": nome, "area": area,
             "adv": adv_curto, "de": de.astimezone(timezone.utc).isoformat(),
             "ate": ate.astimezone(timezone.utc).isoformat(), "esperados": esperados, "criado": agora.isoformat(),
-            "proxima": "", "movidos": 0, "origem": origem}
+            "proxima": "", "movidos": 0, "origem": origem,
+            "textos": [str(t)[:200] for t in (textos or ())][:20]}
 
 
-def enfileirar(tel, nome, area, adv_curto, de, ate, esperados, agora, origem="aviso"):
+def enfileirar(tel, nome, area, adv_curto, de, ate, esperados, agora, origem="aviso", textos=()):
     """Põe um lote de arquivos na fila (sem repetir o mesmo lote). Chamado pelo aviso_documento."""
     e = ler_estado()
-    lote = _lote(tel, nome, area, adv_curto, de, ate, esperados, agora, origem)
+    lote = _lote(tel, nome, area, adv_curto, de, ate, esperados, agora, origem, textos)
     if lote["chave"] in e["feitos"] or any(j["chave"] == lote["chave"] for j in e["fila"]):
         return False   # o plantão que reinicia esquece o que já viu; "feitos" impede guardar o mesmo lote de novo
     e["fila"].append(lote)
@@ -415,7 +459,9 @@ def guardar_lote(job, e, agora, d, cliente_ia=None):
     sem_cliente = False
     if not job.get("confirmado"):
         # Só ganha pasta (ou tem arquivo movido) quem o EasyJur confirma como cliente: a etiqueta da Za.Ia não basta.
-        c = cliente_confirmado(job["nome"], job["tel"], d)
+        c = cliente_confirmado(job["nome"], job["tel"], d, job.get("textos") or ())
+        if c:
+            completar_telefone(job["tel"], d)
         if c is None:
             return idade > DESISTIR_SEM_CLIENTE
         if c:

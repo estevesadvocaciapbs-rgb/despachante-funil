@@ -126,7 +126,8 @@ def rodada(zaia, agora, contagem, d, tarefas):
             import pasta_cliente
             if pasta_cliente.enfileirar(tel, nome, pasta_cliente.area_do_caso(contato, tarefas, adv, d), adv["curto"],
                                         d.ler_iso(novos[0]["createdAt"]) - timedelta(minutes=10),
-                                        d.ler_iso(novos[-1]["createdAt"]) + timedelta(minutes=30), len(novos), agora):
+                                        d.ler_iso(novos[-1]["createdAt"]) + timedelta(minutes=30), len(novos), agora,
+                                        textos=[m.get("content") or "" for m in novos]):
                 contagem["documentos_na_fila"] = contagem.get("documentos_na_fila", 0) + 1
                 d.log(f"documento de cliente posto na fila da pasta ({adv['curto']})")
         except Exception as erro:

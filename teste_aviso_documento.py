@@ -40,7 +40,7 @@ class Z:
 FILA = []
 
 
-def _enfileirar(tel, nome, area, adv_curto, de, ate, esperados, agora, origem="aviso"):
+def _enfileirar(tel, nome, area, adv_curto, de, ate, esperados, agora, origem="aviso", textos=()):
     chave = (tel, ate)
     if any(x["chave"] == chave for x in FILA):
         return False
