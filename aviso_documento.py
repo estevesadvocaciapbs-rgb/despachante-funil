@@ -6,7 +6,9 @@ de CLIENTE (etiqueta Cliente ou nome salvo com o nome da advogada) são conferid
 pelo cliente viram um aviso "📎 DOCUMENTO DE CLIENTE" no privado da advogada. Uma rajada de arquivos vira um aviso
 só (espera 15 minutos sem arquivo novo; eram 4 até 28/11). Advogada: nome salvo ("... Cliente Fernanda"), etiqueta PENDÊNCIA da
 advogada, tarefa aberta no nome dela; sem nada disso, a Dra. Danielle. O log não leva nome nem telefone.
-Desde 28/11 o aviso não pergunta mais nada: o lote vai para a fila do pasta_cliente, que guarda e revisa sozinho.
+Desde 28/11 (Dr. Lucas) não há mais aviso por arquivo: o lote vai para a fila do pasta_cliente, que confirma no
+EasyJur que é cliente, guarda e revisa sozinho. O advogado só é avisado quando a documentação fica completa
+(rotina pós-reunião). texto_aviso, privado e ja_avisado ficam para o porteiro e os testes antigos.
 """
 
 from datetime import timedelta
@@ -122,14 +124,11 @@ def rodada(zaia, agora, contagem, d, tarefas):
             continue
         try:  # os arquivos vão sozinhos para a pasta do cliente, sem pergunta ao advogado (Dr. Lucas, 28/11)
             import pasta_cliente
-            pasta_cliente.enfileirar(tel, nome, pasta_cliente.area_do_caso(contato, tarefas, adv, d), adv["curto"],
-                                     d.ler_iso(novos[0]["createdAt"]) - timedelta(minutes=10),
-                                     d.ler_iso(novos[-1]["createdAt"]) + timedelta(minutes=30), len(novos), agora)
+            if pasta_cliente.enfileirar(tel, nome, pasta_cliente.area_do_caso(contato, tarefas, adv, d), adv["curto"],
+                                        d.ler_iso(novos[0]["createdAt"]) - timedelta(minutes=10),
+                                        d.ler_iso(novos[-1]["createdAt"]) + timedelta(minutes=30), len(novos), agora):
+                contagem["documentos_na_fila"] = contagem.get("documentos_na_fila", 0) + 1
+                d.log(f"documento de cliente posto na fila da pasta ({adv['curto']})")
         except Exception as erro:
             d.log(f"pasta do cliente: lote não posto na fila ({type(erro).__name__})")
-        msgs_adv = privado(zaia, adv)
-        if ja_avisado(msgs_adv, tel, ultimo):
-            continue
-        zaia.chamar("enviar_mensagem", assinatura="ia", numero=adv["tel"], texto=texto)
-        contagem["documentos_avisados"] = contagem.get("documentos_avisados", 0) + 1
-        d.log(f"documento de cliente avisado ({adv['curto']})")
+        # Sem aviso 📎 ao advogado desde 28/11 (Dr. Lucas): ele só é avisado quando a documentação fica completa.

@@ -97,11 +97,44 @@ class Z:
         return [a for f, a in self.env if f == "enviar_mensagem"]
 
 
-def zera():
+class EJ:
+    """Faz o papel do EasyJur: pessoas por telefone e por nome, e oportunidades fechadas (status 4)."""
+    quebrado = False
+
+    def __init__(self):
+        self.por_tel, self.por_nome, self.fechadas, self.chamadas, self.cai = {}, {}, set(), [], False
+
+    def chamar(self, f, **a):
+        self.chamadas.append((f, a))
+        if self.cai:
+            raise RuntimeError("EasyJur fora")
+        if f == "list_pessoas":
+            return {"data": self.por_tel.get(a["telefone"], []) if "telefone" in a else self.por_nome.get(a["nome"], [])}
+        if f == "list_oportunidades":
+            n = 0 if a["arquivado"] else len(set(a["cliente"]) & self.fechadas)
+            return {"data": [{}] * n, "meta": {"total": n}}
+        return {}
+
+
+EJ_ = EJ()
+pc._easyjur = lambda d: EJ_
+
+
+def zera(tipos=("cliente",)):
+    """Estado limpo; por padrão o telefone é de um CLIENTE confirmado no EasyJur."""
     pc._estado["ultima"] = None
     pc._mem.clear()
     pc._nomes_ej.clear()
+    pc._pessoas_ej.clear()
+    EJ_.__init__()
+    EJ_.por_tel[CLI] = [{"id": 1, "nome": "Ana Souza Lima", "tipos": list(tipos)}]
     LOG.clear()
+
+
+def cadastro(nomes, tipos=("cliente",)):
+    """O que o EasyJur tem para o telefone do cliente (nomes e tipos)."""
+    pc._nomes_ej[CLI] = list(nomes)
+    pc._pessoas_ej[CLI] = [(1, list(tipos))]
 
 
 def roda(z, quando, ia=None, cont=None):
@@ -126,7 +159,7 @@ print("OK — nome limpo e respostas antigas")
 zera()
 p = liga(Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima", "area": "TRABALHISTA"}],
                midias=[{"id": "a1", "nome": "RG de Ana Souza Lima.jpg"}, {"id": "a2", "nome": "CNH de Maria Pereira.jpg"}]))
-pc._nomes_ej[CLI] = []
+cadastro([])
 assert lote() and not lote()                     # o mesmo lote não entra duas vezes
 z, cont = Z(), {}
 roda(z, AGORA, cont=cont)
@@ -148,7 +181,7 @@ print("OK — o telefone já tem pasta: usa a mesma")
 # 4) Za.Ia salvo só com o primeiro nome: acha pelo cadastro do EasyJur
 zera()
 p = liga(Ponte([{"id": "p2", "caminho": "Processos › TRABALHISTA › Ana Souza Lima", "area": "TRABALHISTA"}]))
-pc._nomes_ej[CLI] = ["ANA SOUZA LIMA"]
+cadastro(["ANA SOUZA LIMA"])
 lote(nome="Ana")
 roda(Z(), AGORA)
 assert p.chamadas[0]["pasta_id"] == "p2" and not p.conferidos
@@ -175,13 +208,13 @@ print("OK — várias pastas: área do caso decide; empate vai para A conferir")
 # 6) sem pasta: cria com o nome do EasyJur; só primeiro nome e sem EasyJur: cria com o telefone e marca para conferir
 zera()
 p = liga(Ponte([]))
-pc._nomes_ej[CLI] = ["ANA SOUZA LIMA"]
+cadastro(["ANA SOUZA LIMA"])
 lote(nome="Ana")
 roda(Z(), AGORA)
 assert p.criadas == ["Processos › TRABALHISTA › Ana Souza Lima"] and not p.conferidos, (p.criadas, p.conferidos)
 zera()
 p = liga(Ponte([]))
-pc._nomes_ej[CLI] = []
+cadastro([])
 lote(nome="Ana Cliente Fernanda")
 roda(Z(), AGORA)
 assert p.criadas == [f"Processos › TRABALHISTA › Ana ({CLI})"] and len(p.conferidos) == 2, (p.criadas, p.conferidos)
@@ -192,7 +225,7 @@ print("OK — sem pasta: cria (com o telefone quando só há o primeiro nome) e 
 zera()
 p = liga(Ponte([{"id": "juci", "caminho": "Processos › PREVIDENCIÁRIO › Jucilene Prado Matos",
                  "area": "PREVIDENCIÁRIO"}]))
-pc._nomes_ej[CLI] = []
+cadastro([])
 pc._nomes_ej["1:jucilene"] = ["Jucilene Prado Matos"]
 lote(nome="Jucilene")
 roda(Z(), AGORA)
@@ -201,17 +234,20 @@ assert "primeiro nome" in p.conferidos[0]["motivo"]
 # "Carlos": vários clientes com esse primeiro nome no EasyJur: não usa a pasta de outro, cria a dele com o telefone
 zera()
 p = liga(Ponte([{"id": "outro", "caminho": "Processos › TRABALHISTA › Antonio Carlos Neves"}]))
-pc._nomes_ej[CLI] = []
+cadastro([])
 pc._nomes_ej["1:carlos"] = ["Carlos Souza", "Carlos Lima"]
 lote(nome="Carlos")
 roda(Z(), AGORA)
 assert p.criadas == [f"Processos › TRABALHISTA › Carlos ({CLI})"], p.criadas
-# lead sem pasta não ganha pasta em Processos
-zera()
+# lead (o EasyJur diz lead) sem pasta não ganha pasta em Processos: espera a confirmação e, sem ela, fica em Mídias
+zera(tipos=("lead",))
 p = liga(Ponte([]))
-pc._nomes_ej[CLI] = []
+cadastro([], tipos=("lead",))
 lote(nome="Bruna Teles Lead Rj")
 roda(Z(), AGORA)
+roda(Z(), AGORA + timedelta(days=4))
+assert not p.chamadas and len(pc.ler_estado()["fila"]) == 1, p.chamadas
+roda(Z(), AGORA + timedelta(days=29))
 assert not p.chamadas and not pc.ler_estado()["fila"], p.chamadas
 assert pc.nome_limpo("Bruna Teles Lead Rj", d) == "bruna teles"
 print("OK — primeiro nome usa a pasta que já existe; lead não ganha pasta")
@@ -273,12 +309,68 @@ print("OK — avisos antigos sem resposta são guardados sozinhos, uma vez")
 # 10) o aviso de documento põe o lote na fila e não leva mais código D
 liga(Ponte([{"id": "p1", "caminho": "Processos › FAMÍLIA › Ana Souza Lima"}]))
 from teste_aviso_documento import Z as ZA, zera as zera_ad, AGORA as AG
+import teste_aviso_documento  # noqa: E402
 zera()
 zera_ad()
+pc.enfileirar = teste_aviso_documento._original
 za = ZA(nome="Ana Souza Cliente Fernanda", privado=[])
 ad.rodada(za, AG, {}, d, [])
-txt = [a["texto"] for f, a in za.env if f == "enviar_mensagem"][0]
-assert "📂" not in txt and "PASTA" not in txt, txt
+assert not [a for f, a in za.env if f == "enviar_mensagem"], za.env
 fila = pc.ler_estado()["fila"]
 assert len(fila) == 1 and fila[0]["esperados"] == 2 and fila[0]["area"] == "FAMÍLIA", fila
-print("OK — aviso de documento sem pergunta, lote na fila")
+pc._estado["ultima"] = None
+ad._estado["ultima"] = None
+ad._vistos.clear()
+ad._avisado.clear()   # plantão reiniciado: esquece o que viu, mas o lote já guardado não volta para a fila
+roda(Z(), AG)
+assert not pc.ler_estado()["fila"]
+ad.rodada(ZA(nome="Ana Souza Cliente Fernanda", privado=[]), AG, {}, d, [])
+assert not pc.ler_estado()["fila"]
+print("OK — aviso de documento sem mensagem ao advogado, lote na fila uma vez só")
+
+# 11) confirmação de cliente no EasyJur (pedido do Dr. Lucas, 28/11: a etiqueta Cliente da Za.Ia não basta)
+zera(tipos=("lead",))
+assert pc.cliente_confirmado("Ana Souza Lima", CLI, d) is False
+zera(tipos=("lead",))
+EJ_.fechadas.add(1)                       # contrato assinado: oportunidade fechada, cadastro ainda como lead
+assert pc.cliente_confirmado("Ana Souza Lima", CLI, d) is True
+zera()
+EJ_.por_tel = {}                          # telefone fora do EasyJur: vale o nome completo
+EJ_.por_nome["Ana Souza Lima"] = [{"id": 7, "nome": "ANA SOUZA LIMA", "tipos": ["cliente"]}]
+assert pc.cliente_confirmado("Ana Souza Lima Cliente Fernanda", CLI, d) is True
+zera()
+EJ_.por_tel = {}
+EJ_.por_nome["Ana Souza Lima"] = [{"id": 8, "nome": "Ana Souza Lima Pereira", "tipos": ["cliente"]}]
+assert pc.cliente_confirmado("Ana Souza Lima", CLI, d) is False     # outra pessoa (nome diferente) não vale
+zera()
+EJ_.cai = True
+assert pc.cliente_confirmado("Ana Souza Lima", CLI, d) is None
+# não confirmado, mas já tem pasta: espera 3 dias (de 2 em 2 h), depois guarda e manda tudo para A conferir
+zera(tipos=("lead",))
+p = liga(Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima", "area": "TRABALHISTA"}]))
+lote()
+roda(Z(), AGORA)
+roda(Z(), AGORA + timedelta(hours=1))
+assert not p.chamadas and len(pc.ler_estado()["fila"]) == 1
+assert sum(1 for f, _ in EJ_.chamadas if f == "list_pessoas") <= 2      # 1 h depois: ainda não pergunta de novo
+roda(Z(), AGORA + timedelta(days=3, hours=1))
+assert p.chamadas and len(p.conferidos) == 2 and "não mostra esta pessoa como cliente" in p.conferidos[0]["motivo"]
+# não confirmado no 1º dia, confirmado no 2º (a oportunidade foi fechada): guarda normalmente
+zera(tipos=("lead",))
+p = liga(Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima", "area": "TRABALHISTA"}]))
+lote()
+roda(Z(), AGORA)
+assert not p.chamadas
+EJ_.fechadas.add(1)
+pc._pessoas_ej.clear()
+pc._nomes_ej.clear()
+roda(Z(), AGORA + timedelta(days=1))
+assert p.chamadas and not p.conferidos and not pc.ler_estado()["fila"], (p.chamadas, p.conferidos)
+# EasyJur fora do ar: não guarda nada e tenta de novo
+zera()
+p = liga(Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima", "area": "TRABALHISTA"}]))
+EJ_.cai = True
+lote()
+roda(Z(), AGORA)
+assert not p.chamadas and len(pc.ler_estado()["fila"]) == 1
+print("OK — só ganha pasta quem o EasyJur confirma como cliente (tipo cliente ou oportunidade fechada)")

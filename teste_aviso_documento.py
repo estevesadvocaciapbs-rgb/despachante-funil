@@ -37,40 +37,58 @@ class Z:
         return {}
 
 
+FILA = []
+
+
+def _enfileirar(tel, nome, area, adv_curto, de, ate, esperados, agora, origem="aviso"):
+    chave = (tel, ate)
+    if any(x["chave"] == chave for x in FILA):
+        return False
+    FILA.append({"chave": chave, "tel": tel, "adv": adv_curto, "esperados": esperados})
+    return True
+
+
+import pasta_cliente  # noqa: E402
+_original = pasta_cliente.enfileirar
+
+
 def zera():
     ad._estado["ultima"] = None
     ad._vistos.clear()
     ad._avisado.clear()
+    FILA.clear()
+    pasta_cliente.enfileirar = _enfileirar
 
 
 def enviados(z):
     return [a for f, a in z.env if f == "enviar_mensagem"]
 
 
-# caso Wellington: cliente salvo "... Cliente Fernanda" manda PDF e foto -> um aviso só, no privado dela
-zera(); z = Z(); cont = {}
-ad.rodada(z, AGORA, cont, d, [])
-e = enviados(z)
-assert len(e) == 1 and e[0]["numero"] == d.FERNANDA["tel"] and e[0]["assinatura"] == "ia", e
-assert ad.MARCA in e[0]["texto"] and "PRONTUARIO.pdf" in e[0]["texto"] and "Chegaram 2 arquivos" in e[0]["texto"], e
-assert "mandei" not in e[0]["texto"]
-# a mesma rajada não é avisada de novo (nem no mesmo plantão, nem em outro)
-ad._estado["ultima"] = None
-z2 = Z(); ad.rodada(z2, AGORA, {}, d, []); assert not enviados(z2)
-zera(); z3 = Z(privado=[{"content": e[0]["texto"]}]); ad.rodada(z3, AGORA, {}, d, []); assert not enviados(z3)
-# rajada ainda chegando (último arquivo há menos de 4 min): espera
-zera(); z4 = Z(msgs=[{"sender": "CONTACT", "contentType": "IMAGE", "content": "foto", "createdAt": iso(20, 58)}])
-ad.rodada(z4, AGORA, {}, d, []); assert not enviados(z4)
-# lead (sem etiqueta Cliente, nome sem advogada) não gera aviso; lead "Pedro Lucas" também não
-zera(); z5 = Z(nome="Pedro Silva"); ad.rodada(z5, AGORA, {}, d, []); assert not enviados(z5)
-zera(); z6 = Z(nome="Pedro Lucas"); ad.rodada(z6, AGORA, {}, d, []); assert not enviados(z6)
-# cliente sem advogada no nome: etiqueta PENDÊNCIA DANI -> Dra. Danielle; só "Cliente" -> Dra. Danielle
-zera(); z7 = Z(nome="Pedro Silva", etiquetas=("Cliente", "PENDÊNCIA DANI")); ad.rodada(z7, AGORA, {}, d, [])
-assert enviados(z7)[0]["numero"] == d.DANIELLE["tel"]
-# cliente com tarefa aberta no nome do Dr. Lucas -> Dr. Lucas; tarefa de briefing de lead não conta
-t = [{"contatoId": "c1", "completedAt": None, "assigneeId": "claude-usuario-2", "title": "Juntar CTPS", "description": ""}]
-zera(); z8 = Z(nome="Pedro Silva", etiquetas=("Cliente",)); ad.rodada(z8, AGORA, {}, d, t)
-assert enviados(z8)[0]["numero"] == d.LUCAS["tel"]
-tb = [dict(t[0], title="🆕 NOVO LEAD · Trabalhista")]
-zera(); z9 = Z(nome="Pedro Silva"); ad.rodada(z9, AGORA, {}, d, tb); assert not enviados(z9)
-print("OK — documento de cliente vira aviso no privado da advogada responsável (pedido de 04/11)")
+if __name__ == "__main__":
+    # caso Wellington: cliente salvo "... Cliente Fernanda" manda PDF e foto -> um lote só na fila da pasta, da advogada
+    # dela; desde 28/11 nenhuma mensagem ao advogado por arquivo (ele só sabe quando a documentação fica completa)
+    zera(); z = Z(); cont = {}
+    ad.rodada(z, AGORA, cont, d, [])
+    assert not enviados(z) and len(FILA) == 1 and FILA[0]["esperados"] == 2, (enviados(z), FILA)
+    assert FILA[0]["adv"] == d.FERNANDA["curto"] and cont["documentos_na_fila"] == 1, (FILA, cont)
+    # a mesma rajada não entra de novo
+    ad._estado["ultima"] = None
+    ad.rodada(Z(), AGORA, {}, d, []); assert len(FILA) == 1
+    # rajada ainda chegando (último arquivo há menos de 15 min): espera
+    zera(); ad.rodada(Z(msgs=[{"sender": "CONTACT", "contentType": "IMAGE", "content": "foto", "createdAt": iso(20, 58)}]),
+                      AGORA, {}, d, []); assert not FILA
+    # lead (sem etiqueta Cliente, nome sem advogada) não entra; lead "Pedro Lucas" também não
+    zera(); ad.rodada(Z(nome="Pedro Silva"), AGORA, {}, d, []); assert not FILA
+    zera(); ad.rodada(Z(nome="Pedro Lucas"), AGORA, {}, d, []); assert not FILA
+    # cliente sem advogada no nome: etiqueta PENDÊNCIA DANI -> Dra. Danielle
+    zera(); ad.rodada(Z(nome="Pedro Silva", etiquetas=("Cliente", "PENDÊNCIA DANI")), AGORA, {}, d, [])
+    assert FILA[0]["adv"] == d.DANIELLE["curto"]
+    # cliente com tarefa aberta no nome do Dr. Lucas -> Dr. Lucas; tarefa de briefing de lead não conta
+    t = [{"contatoId": "c1", "completedAt": None, "assigneeId": "claude-usuario-2", "title": "Juntar CTPS",
+          "description": ""}]
+    zera(); ad.rodada(Z(nome="Pedro Silva", etiquetas=("Cliente",)), AGORA, {}, d, t)
+    assert FILA[0]["adv"] == d.LUCAS["curto"]
+    tb = [dict(t[0], title="🆕 NOVO LEAD · Trabalhista")]
+    zera(); ad.rodada(Z(nome="Pedro Silva"), AGORA, {}, d, tb); assert not FILA
+    pasta_cliente.enfileirar = _original
+    print("OK — documento de cliente vai para a fila da pasta, sem aviso por arquivo ao advogado (28/11)")

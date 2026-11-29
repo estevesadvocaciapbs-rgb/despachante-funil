@@ -51,6 +51,12 @@ PALAVRAS_FORA = {"cliente", "dra", "dr", "fernanda", "lucas", "danielle", "dani"
 _estado = {"ultima": None}
 _mem = {}          # estado quando não há Supabase nem pasta no VPS (testes)
 _nomes_ej = {}     # telefone do cliente -> nomes no EasyJur (um plantão)
+_pessoas_ej = {}   # telefone (ou "n:"+nome) -> [(id, tipos)] das pessoas do EasyJur (um plantão)
+ESPERA_CONFIRMACAO = timedelta(days=3)   # pasta existe, mas o EasyJur não diz que é cliente: espera, depois "A conferir"
+DESISTIR_SEM_CLIENTE = timedelta(days=28)  # documentos ficam 30 dias em Mídias - Whatsapp
+CONFIRMAR_DE_NOVO = timedelta(hours=2)     # nos 3 primeiros dias; depois, uma vez por dia
+SEM_CLIENTE = ("o EasyJur não mostra esta pessoa como cliente (sem o tipo cliente e sem oportunidade fechada) "
+               "depois de 3 dias; confira se o contrato foi assinado")
 
 
 # ---------------------------------------------------------------- nomes e área
@@ -109,7 +115,69 @@ def nomes_easyjur(tel, d):
             d.log(f"pasta do cliente: cadastro do EasyJur não lido ({type(erro).__name__})")
             return []
         _nomes_ej[tel] = [p["nome"] for p in pessoas if p.get("nome")]
+        _pessoas_ej[tel] = [(p.get("id"), p.get("tipos") or []) for p in pessoas if p.get("id")]
     return _nomes_ej[tel]
+
+
+def nome_bruto(nome, d):
+    """Nome da Za.Ia sem os acréscimos do escritório, mas com acento (a busca do EasyJur liga para acento)."""
+    palavras = (nome or "").split()
+    for i, w in enumerate(palavras):
+        if d.sem_acento(w).lower() in ("cliente", "lead"):
+            palavras = palavras[:i]
+            break
+    while palavras and d.sem_acento(palavras[-1]).lower() in PALAVRAS_FORA:
+        palavras.pop()
+    return " ".join(palavras)
+
+
+def _tem_fechado(ids, d):
+    """Alguma dessas pessoas tem oportunidade Fechada (status 4)? A rotina pós-reunião fecha a oportunidade quando
+    chega o e-mail de assinatura do ZapSign, mas o cadastro pode continuar só como lead (visto em 28/11)."""
+    ids = sorted({int(i) for i in ids})
+    chave = "f:" + ",".join(map(str, ids))
+    if chave not in _nomes_ej:
+        n = 0
+        for arquivado in (False, True):
+            r = _easyjur(d).chamar("list_oportunidades", cliente=ids, status=["4"], arquivado=arquivado,
+                                   page_size=1) or {}
+            n = (r.get("meta") or {}).get("total") or len(r.get("data") or [])
+            if n:
+                break
+        _nomes_ej[chave] = n
+    return bool(_nomes_ej[chave])
+
+
+def cliente_confirmado(nome, tel, d):
+    """É cliente de verdade? True, False, ou None se o EasyJur não respondeu.
+    Pedido do Dr. Lucas (28/11): a etiqueta Cliente da Za.Ia não basta, há lead com ela. Vale a pessoa do EasyJur
+    (pelo telefone ou pelo nome completo) com o tipo "cliente" ou com uma oportunidade Fechada, que é o contrato
+    assinado no ZapSign."""
+    if not os.environ.get("EASYJUR_TOKEN"):
+        return None
+    try:
+        nomes_easyjur(tel, d)
+        if tel not in _pessoas_ej:
+            return None
+        candidatos = list(_pessoas_ej[tel])
+        limpo = nome_limpo(nome, d)
+        if len(limpo.split()) >= 2:
+            chave = "n:" + limpo
+            if chave not in _pessoas_ej:
+                pessoas = (_easyjur(d).chamar("list_pessoas", nome=nome_bruto(nome, d), page_size=20) or {}).get(
+                    "data") or []
+                _pessoas_ej[chave] = [(p.get("id"), p.get("tipos") or []) for p in pessoas
+                                      if p.get("id") and nome_limpo(p.get("nome"), d) == limpo]
+            candidatos += [c for c in _pessoas_ej[chave] if c not in candidatos]
+        if any("cliente" in tipos for _, tipos in candidatos):
+            return True
+        if not candidatos:
+            primeiro = (limpo.split() or [""])[0]
+            return bool(len(limpo.split()) == 1 and cliente_unico(primeiro, nome_bruto(nome, d), d))
+        return _tem_fechado([i for i, _ in candidatos], d)
+    except Exception as erro:
+        d.log(f"pasta do cliente: confirmação no EasyJur falhou ({type(erro).__name__})")
+        return None
 
 
 def cliente_unico(primeiro, bruto, d):
@@ -153,7 +221,7 @@ def _normal(s, d):
     return " ".join(re.sub(r"[^a-z0-9 ]", " ", d.sem_acento(re.sub(r"\s+-\s+.*$", "", s or "")).lower()).split())
 
 
-def escolher_pasta(nome, tel, area, adv_curto, d, conhecidas=None):
+def escolher_pasta(nome, tel, area, adv_curto, d, conhecidas=None, confirmado=False):
     """{'id','caminho','criar','area','nome_pasta','duvida'} ou None sem ponte. Nunca pergunta: com várias pastas
     ganha a da área do caso com o nome mais parecido (empate: a mexida por último) e a dúvida vai para o revisor."""
     import agenda_google
@@ -196,7 +264,7 @@ def escolher_pasta(nome, tel, area, adv_curto, d, conhecidas=None):
             f"havia {len(cand)} pastas possíveis para este cliente ("
             + "; ".join(c["caminho"] for c in cand[:4]) + "); o despachante escolheu esta, confira")
         return {"id": cand[0]["id"], "caminho": cand[0]["caminho"], "criar": False, "duvida": duvida}
-    if e_lead(nome):   # lead não ganha pasta em Processos (caso de 28/11)
+    if e_lead(nome) and not confirmado:   # lead não ganha pasta em Processos (caso de 28/11)
         return {"pular": True, "id": "", "caminho": "", "criar": False, "duvida": ""}
     completos = [n for n in nomes if len(n.split()) >= 2]
     completo = (completos[-1] if completos else nomes[0]) if nomes else ""   # o do EasyJur vem depois do da Za.Ia
@@ -281,7 +349,7 @@ def _arquivo():
 
 
 def _vazio():
-    return {"fila": [], "pastas": {}, "revisar": [], "legado": [], "revisao_dia": ""}
+    return {"fila": [], "pastas": {}, "revisar": [], "legado": [], "revisao_dia": "", "feitos": []}
 
 
 def ler_estado():
@@ -331,8 +399,8 @@ def enfileirar(tel, nome, area, adv_curto, de, ate, esperados, agora, origem="av
     """Põe um lote de arquivos na fila (sem repetir o mesmo lote). Chamado pelo aviso_documento."""
     e = ler_estado()
     lote = _lote(tel, nome, area, adv_curto, de, ate, esperados, agora, origem)
-    if any(j["chave"] == lote["chave"] for j in e["fila"]):
-        return False
+    if lote["chave"] in e["feitos"] or any(j["chave"] == lote["chave"] for j in e["fila"]):
+        return False   # o plantão que reinicia esquece o que já viu; "feitos" impede guardar o mesmo lote de novo
     e["fila"].append(lote)
     gravar_estado(e)
     return True
@@ -342,9 +410,33 @@ def enfileirar(tel, nome, area, adv_curto, de, ate, esperados, agora, origem="av
 def guardar_lote(job, e, agora, d, cliente_ia=None):
     """Guarda um lote. Devolve True quando o lote terminou (tudo guardado, ou desistiu)."""
     import agenda_google
-    esc = escolher_pasta(job["nome"], job["tel"], job["area"], job["adv"], d, e["pastas"])
+    idade = agora - datetime.fromisoformat(job["criado"])
+    sem_cliente = False
+    if not job.get("confirmado"):
+        # Só ganha pasta (ou tem arquivo movido) quem o EasyJur confirma como cliente: a etiqueta da Za.Ia não basta.
+        c = cliente_confirmado(job["nome"], job["tel"], d)
+        if c is None:
+            return idade > DESISTIR_SEM_CLIENTE
+        if c:
+            job["confirmado"], job["inicio"] = True, agora.isoformat()
+        elif idade < ESPERA_CONFIRMACAO:
+            job["proxima"] = (agora + CONFIRMAR_DE_NOVO).isoformat()
+            return False
+        else:
+            sem_cliente = True
+    esc = escolher_pasta(job["nome"], job["tel"], job["area"], job["adv"], d, e["pastas"],
+                         confirmado=bool(job.get("confirmado")))
     if esc is None:
         return False
+    if sem_cliente:
+        if esc.get("pular") or esc["criar"]:
+            if idade > DESISTIR_SEM_CLIENTE:
+                d.log("pasta do cliente: 28 dias sem confirmação de cliente no EasyJur; o lote fica em Mídias - Whatsapp")
+                return True
+            job["proxima"] = (agora + timedelta(days=1)).isoformat()
+            return False
+        esc = dict(esc, duvida=SEM_CLIENTE)   # já tem pasta em Processos: guarda, mas tudo vai para "A conferir"
+    idade = agora - datetime.fromisoformat(job.get("inicio") or job["criado"])
     if esc.get("pular"):
         d.log("pasta do cliente: lote de lead sem pasta em Processos; fica em Mídias - Whatsapp")
         return True
@@ -354,7 +446,7 @@ def guardar_lote(job, e, agora, d, cliente_ia=None):
         pasta_id=esc["id"], caminho=esc["caminho"])
     if (r or {}).get("status") != "movido":
         d.log(f"pasta do cliente: lote não guardado ({(r or {}).get('status')})")
-        return agora - datetime.fromisoformat(job["criado"]) > DESISTIR
+        return idade > DESISTIR
     arquivos = r.get("arquivos") or []
     pasta_id = r.get("pasta_id") or esc["id"]
     caminho = (r.get("caminho") or esc["caminho"]).replace(" › Docs de Prova", "")
@@ -382,7 +474,7 @@ def guardar_lote(job, e, agora, d, cliente_ia=None):
         d.log(f"pasta do cliente: {len(arquivos)} arquivo(s) guardado(s)" + (" em pasta nova" if r.get("criada") else ""))
     if job["movidos"] >= job["esperados"]:
         return True
-    return agora - datetime.fromisoformat(job["criado"]) > TENTAR_POR
+    return idade > TENTAR_POR
 
 
 def segunda_revisao(e, agora, d, cliente_ia=None):
@@ -496,12 +588,15 @@ def rodada(zaia, agora, contagem, d, cliente_ia=None):
             d.log(f"pasta do cliente falhou: {type(erro).__name__}")
             terminou = agora - datetime.fromisoformat(job["criado"]) > DESISTIR
         if terminou:
+            e["feitos"].append(job["chave"])
             contagem["pastas_cliente"] = contagem.get("pastas_cliente", 0) + 1
         else:
-            job["proxima"] = (agora + INTERVALO * 2).isoformat()
+            if not job.get("proxima") or datetime.fromisoformat(job["proxima"]) <= agora:
+                job["proxima"] = (agora + INTERVALO * 2).isoformat()
             fica.append(job)
     e["fila"] = fica
     segunda_revisao(e, agora, d, cliente_ia)
     e["legado"] = e["legado"][-300:]
+    e["feitos"] = e["feitos"][-500:]
     if json.dumps(e, sort_keys=True) != antes:
         gravar_estado(e)

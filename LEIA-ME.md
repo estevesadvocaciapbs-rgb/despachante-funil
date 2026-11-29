@@ -200,8 +200,14 @@ A Za.Ia salva toda mídia do WhatsApp em "Mídias - Whatsapp" › telefone. A li
 
 Desde 28/11 ninguém precisa responder nada (o código D e o `PASTA D3` acabaram):
 
-- o aviso "📎 DOCUMENTO DE CLIENTE" põe o lote numa fila (estado `pasta_cliente` no Supabase, ou
-  `~/despachante/estado/pasta_cliente.json` no VPS);
+- o `aviso_documento.py` não manda mais mensagem ao advogado por arquivo: só põe o lote numa fila (estado
+  `pasta_cliente` no Supabase, ou `~/despachante/estado/pasta_cliente.json` no VPS). O advogado é avisado quando
+  a documentação fica completa (rotina pós-reunião);
+- só ganha pasta, ou tem arquivo movido, quem o EasyJur confirma como cliente: pessoa achada pelo telefone ou pelo
+  nome completo com o tipo "cliente" ou com uma oportunidade Fechada (o contrato assinado no ZapSign). A etiqueta
+  Cliente da Za.Ia não basta. Sem confirmação, o lote espera (nova consulta a cada 2 h). Depois de 3 dias, se já
+  existe pasta, os arquivos vão para ela, mas em "A conferir" com o motivo. Sem pasta, o lote fica em
+  "Mídias - Whatsapp" e sai da fila em 28 dias;
 - a cada 5 minutos a fila é guardada em "Docs de Prova". A pasta é escolhida assim: a já usada para o telefone;
   senão a busca em Processos (Área › Nome e um nível abaixo) com o nome da Za.Ia e o do EasyJur pelo telefone;
   com várias, a da área do caso (empate: a mexida por último); sem nenhuma, cria Processos › ÁREA › Nome (só o
