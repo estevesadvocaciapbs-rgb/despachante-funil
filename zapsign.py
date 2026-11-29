@@ -2,8 +2,10 @@
 
 Só usa a biblioteca padrão do Python, para rodar igual no GitHub e, depois da migração, no VPS.
 - ZAPSIGN_TOKEN: chave da API (segredo; nunca vai para log).
-- ZAPSIGN_AMBIENTE: "sandbox" (padrão, sem validade jurídica) ou "producao".
-- ZAPSIGN_MODELO_RECLAMANTE: id do modelo; sem ele, usa o do ambiente de teste.
+- ZAPSIGN_AMBIENTE: "sandbox" (sem validade jurídica) ou "producao". Sem ele: produção no plantão do VPS
+  (PLANTAO_LOCAL=vps, token de produção desde 28/11) e sandbox no resto (testes).
+- ZAPSIGN_MODELO_RECLAMANTE: id do modelo; sem ele, na produção acha pelo nome (NOME_MODELO) na conta e no sandbox
+  usa MODELO_TESTE. O id da produção não fica neste repositório público.
 Privacidade: o repositório é público. O log leva só o id do documento e o status, nunca nome, CPF ou link.
 """
 
@@ -17,6 +19,8 @@ from datetime import date
 BASES = {"sandbox": "https://sandbox.api.zapsign.com.br/api/v1",
          "producao": "https://api.zapsign.com.br/api/v1"}
 MODELO_TESTE = "08035446-f7c9-4dd1-a502-3b7e00bdf38b"  # "Kit Trabalhista - Empregado/Reclamante" no sandbox
+NOME_MODELO = "Kit Trabalhista - Empregado/Reclamante"  # mesmo nome na conta de produção (pasta Trabalhista)
+_cache = {}
 QTD_SM_TUTELA_PADRAO = "1"  # decisão da usuária em 24/11
 MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
          "novembro", "dezembro"]
@@ -37,8 +41,12 @@ def ativo():
     return bool(os.environ.get("ZAPSIGN_TOKEN"))
 
 
+def ambiente():
+    return os.environ.get("ZAPSIGN_AMBIENTE") or ("producao" if os.environ.get("PLANTAO_LOCAL") == "vps" else "sandbox")
+
+
 def _base():
-    return BASES.get(os.environ.get("ZAPSIGN_AMBIENTE", "sandbox"), BASES["sandbox"])
+    return BASES.get(ambiente(), BASES["sandbox"])
 
 
 def _chamar(metodo, caminho, corpo=None, abrir=urllib.request.urlopen):
@@ -62,16 +70,38 @@ def _so_digitos(s):
     return re.sub(r"\D", "", s or "")
 
 
-def faltando(cliente):
+def faltando(cliente, exigir=None):
     """Campos obrigatórios que a Annie ainda não colheu."""
-    return [c for c in OBRIGATORIOS if not str(cliente.get(c) or "").strip()]
+    return [c for c in (OBRIGATORIOS if exigir is None else exigir) if not str(cliente.get(c) or "").strip()]
 
 
-def criar_kit(cliente, tel, ref, hoje=None, abrir=urllib.request.urlopen):
+def modelo(abrir=urllib.request.urlopen):
+    """Id do kit do reclamante: do ambiente, do modelo de teste ou achado pelo nome na conta de produção."""
+    if os.environ.get("ZAPSIGN_MODELO_RECLAMANTE"):
+        return os.environ["ZAPSIGN_MODELO_RECLAMANTE"]
+    if ambiente() != "producao":
+        return MODELO_TESTE
+    if "modelo" not in _cache:
+        caminho = "/templates/"
+        while caminho and "modelo" not in _cache:
+            r = _chamar("GET", caminho, None, abrir)
+            for t in r.get("results") or []:
+                if (t.get("name") or "").strip() == NOME_MODELO and t.get("active", True) and t.get("token"):
+                    _cache["modelo"] = t["token"]
+                    break
+            prox = r.get("next") or ""
+            caminho = prox[prox.index("/templates/"):] if "/templates/" in prox else ""
+        if "modelo" not in _cache:
+            raise ErroZapSign("modelo do reclamante não achado na conta")
+    return _cache["modelo"]
+
+
+def criar_kit(cliente, tel, ref, hoje=None, abrir=urllib.request.urlopen, exigir=None):
     """Cria o kit no ZapSign. cliente: dict com os campos do modelo; tel: 55DDDNÚMERO; ref: id nosso (external_id).
-    Devolve {"doc": token do documento, "link": link de assinatura do cliente}. O ZapSign não envia nada:
-    o link sai pela Za.Ia, com a assinatura da Annie."""
-    falta = faltando(cliente)
+    exigir: campos sem os quais não cria (padrão OBRIGATORIOS); campo vazio não vai no data e o próprio cliente
+    preenche no link (signer_has_incomplete_fields). Devolve {"doc": token do documento, "link": link de assinatura
+    do cliente, "signatario": token do signatário}. O ZapSign não envia nada: o link sai pela Za.Ia (Annie)."""
+    falta = faltando(cliente, exigir)
     if falta:
         raise ErroZapSign("faltam campos: " + ", ".join(falta))
     tel = _so_digitos(tel)
@@ -82,7 +112,7 @@ def criar_kit(cliente, tel, ref, hoje=None, abrir=urllib.request.urlopen):
     campos["EMAIL_CLIENTE"] = (campos.get("EMAIL_CLIENTE") or "").strip() or "não informado"
     campos["DATA"] = data_extenso(hoje or date.today())
     corpo = {
-        "template_id": os.environ.get("ZAPSIGN_MODELO_RECLAMANTE") or MODELO_TESTE,
+        "template_id": modelo(abrir),
         "signer_name": campos["NOME_COMPLETO"].strip(),
         "signer_phone_country": "55",
         "signer_phone_number": numero,
@@ -91,8 +121,7 @@ def criar_kit(cliente, tel, ref, hoje=None, abrir=urllib.request.urlopen):
         "lang": "pt-br",
         "external_id": str(ref),
         "signer_has_incomplete_fields": True,
-        "data": [{"de": "{{%s}}" % k, "para": str(v).strip()} for k, v in campos.items()
-                 if k not in DO_CLIENTE or str(v or "").strip()],
+        "data": [{"de": "{{%s}}" % k, "para": str(v).strip()} for k, v in campos.items() if str(v or "").strip()],
     }
     r = _chamar("POST", "/models/create-doc/", corpo, abrir)
     signatarios = r.get("signers") or []
@@ -101,10 +130,15 @@ def criar_kit(cliente, tel, ref, hoje=None, abrir=urllib.request.urlopen):
     # foto do RG ou da CNH na hora de assinar (selfie só se ZAPSIGN_SELFIE=1); fica no relatório da assinatura
     _chamar("POST", f"/signers/{signatarios[0]['token']}/", {
         "require_document_photo": True, "require_selfie_photo": os.environ.get("ZAPSIGN_SELFIE") == "1"}, abrir)
-    return {"doc": r["token"], "link": signatarios[0]["sign_url"]}
+    return {"doc": r["token"], "link": signatarios[0]["sign_url"], "signatario": signatarios[0]["token"]}
 
 
 def situacao(doc, abrir=urllib.request.urlopen):
     """'pending', 'signed' ou 'refused' (como o ZapSign devolve), mais o link do PDF assinado quando houver."""
     r = _chamar("GET", f"/docs/{doc}/", None, abrir)
     return {"status": r.get("status"), "pdf": r.get("signed_file")}
+
+
+def assinatura(signatario, abrir=urllib.request.urlopen):
+    """Situação do signatário: 'new', 'link-opened' ou 'signed' (o fechador confere a assinatura pelo link, 28/11)."""
+    return _chamar("GET", f"/signers/{signatario}/", None, abrir).get("status")

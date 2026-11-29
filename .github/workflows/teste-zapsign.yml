@@ -18,6 +18,8 @@ jobs:
       - name: Testes sem internet
         run: python teste_zapsign.py
       - name: Teste no ambiente de teste do ZapSign
+        # desde 28/11 o segredo é o token de PRODUÇÃO: o teste no sandbox só roda à mão, com um token de sandbox
+        if: github.event_name == 'workflow_dispatch'
         env:
           ZAPSIGN_TOKEN: ${{ secrets.ZAPSIGN_TOKEN }}
           ZAPSIGN_AMBIENTE: sandbox

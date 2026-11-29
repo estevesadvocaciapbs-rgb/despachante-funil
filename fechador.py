@@ -52,6 +52,9 @@ ANALISE = "o advogado responsável vai analisar tudo com cuidado"
 SEGUE = "Em breve a equipe te chama por aqui com os próximos passos"
 CANCELADO = "o seu contrato fica cancelado, sem custo nenhum"
 MARCA_MOTIVO = "🧾 *POR QUE FECHOU V"
+LINK_CONTRATO = "Aqui está o seu contrato"  # mensagem da Annie com o link do ZapSign gerado pela API
+RE_LINK_ZAPSIGN = re.compile(r"zapsign\.com\.br/verificar/([0-9a-fA-F-]{36})")
+CONFERE_ZAPSIGN = timedelta(minutes=5)
 MARCA_ASSINADO = "CONTRATO ASSINADO"  # aviso que já chega ao grupo Firma 2026 quando o ZapSign é assinado
 NOTA_AUTO = 7  # proposta sai sem esperar a advogada: ACAO_JUDICIAL, nota 7 ou mais e nenhum alerta de risco
 MOTIVO_AO_LUCAS_ATE = datetime(2026, 12, 29, 3, 0, tzinfo=timezone.utc)  # cópia ao Dr. Lucas no teste de ~30 dias
@@ -909,11 +912,32 @@ def assinou(L, grupo):
     m_prep = ultima_com(L.msgs, PREPARANDO)
     if not m_prep:
         return False
-    if L.teste:
-        return any(not do_escritorio(m) and re.search(r"teste\s+assinado", L.d.sem_acento(texto(m)).lower())
-                   and m["createdAt"] > m_prep["createdAt"] for m in L.msgs)
-    return any(MARCA_ASSINADO in texto(m) and f"({L.tel})" in texto(m) and m["createdAt"] > m_prep["createdAt"]
-               for m in (grupo or {}).get("mensagens", []))
+    if L.teste and any(not do_escritorio(m) and re.search(r"teste\s+assinado", L.d.sem_acento(texto(m)).lower())
+                       and m["createdAt"] > m_prep["createdAt"] for m in L.msgs):
+        return True
+    if not L.teste and any(MARCA_ASSINADO in texto(m) and f"({L.tel})" in texto(m)
+                           and m["createdAt"] > m_prep["createdAt"] for m in (grupo or {}).get("mensagens", [])):
+        return True
+    return assinou_no_zapsign(L, m_prep)
+
+
+def assinou_no_zapsign(L, m_prep):
+    """Confere no ZapSign o link que a Annie mandou (no máximo a cada CONFERE_ZAPSIGN por lead)."""
+    m_link = next((m for m in reversed(L.msgs) if do_escritorio(m) and LINK_CONTRATO in texto(m)
+                   and m["createdAt"] >= m_prep["createdAt"]), None)
+    achado = RE_LINK_ZAPSIGN.search(texto(m_link or {}))
+    if not achado:
+        return False
+    vistos = _estado.setdefault("zapsign_visto", {})
+    if L.tel in vistos and L.agora - vistos[L.tel] < CONFERE_ZAPSIGN:
+        return False
+    vistos[L.tel] = L.agora
+    import zapsign
+    try:
+        return zapsign.assinatura(achado.group(1)) == "signed"
+    except zapsign.ErroZapSign as e:
+        _log(f"V{codigo(L.tel)}: não consegui conferir a assinatura ({e})")
+        return False
 
 
 def pos_assinatura(L, grupo, privados):
@@ -1026,18 +1050,52 @@ def dados(L):
         return
     L.annie(f"Pronto{', ' + L.nome if L.nome else ''}. {PREPARANDO} e te mando o link aqui em instantes. No próprio "
             "link você preenche o seu CPF e o RG e tira a foto do documento, é rapidinho e fica tudo protegido.")
+    link, erro = gerar_contrato(L, r)
+    if link:
+        L.annie(f"{LINK_CONTRATO}: {link}\nÉ só abrir, conferir os seus dados, completar o que faltar, tirar a foto do "
+                "documento e assinar. Se tiver qualquer dúvida, me chama aqui.")
     v = lambda k: r.get(k) or "-"
-    aviso = (f"📝 *CONTRATO PARA GERAR — {L.lead.get('nome', '')} ({L.tel})*\nTrabalhista · {L.tese} · aceitou a "
-             f"proposta pelo chat.\nNome: {v('nome_completo')}\nEstado civil: {v('estado_civil')}\n"
-             f"Profissão: {v('profissao')}\nEndereço: {v('endereco')}\nE-mail: {v('email')}\n"
-             "CPF, RG e foto do documento: o cliente preenche e tira no link do ZapSign.\n"
-             "👉 Gerar o kit Trabalhista v2 no ZapSign (honorários iniciais em branco, 30% no êxito), com CPF e RG em "
-             "branco para o cliente preencher e a foto do documento ligada na autenticação, e mandar o link ao "
-             "cliente.")
+    ficha_txt = (f"Trabalhista · {L.tese} · aceitou a proposta pelo chat.\nNome: {v('nome_completo')}\n"
+                 f"Estado civil: {v('estado_civil')}\nProfissão: {v('profissao')}\nEndereço: {v('endereco')}\n"
+                 f"E-mail: {v('email')}\nCPF, RG e foto do documento: o cliente preenche e tira no link do ZapSign.\n")
+    if link:
+        aviso = (f"📝 *CONTRATO ENVIADO PELO ZAPSIGN — {L.lead.get('nome', '')} ({L.tel})*\n{ficha_txt}"
+                 "✅ Kit Trabalhista gerado sozinho e o link já foi ao cliente. Assim que ele assinar, o fechador avisa "
+                 "no grupo com o motivo do fechamento.")
+    else:
+        aviso = (f"📝 *CONTRATO PARA GERAR — {L.lead.get('nome', '')} ({L.tel})*\n{ficha_txt}"
+                 + (f"⚠️ O ZapSign não gerou sozinho ({erro}).\n" if erro else "")
+                 + "👉 Gerar o kit Trabalhista v2 no ZapSign (honorários iniciais em branco, 30% no êxito), com CPF e "
+                 "RG em branco para o cliente preencher e a foto do documento ligada na autenticação, e mandar o link "
+                 "ao cliente.")
     L.privado(L.d.LUCAS, aviso)
     L.privado(L.d.DANIELLE, aviso)
     L.etiqueta(False)
-    L.evento("dados do contrato completos (ficha ao Dr. Lucas e à Dra. Danielle)")
+    L.evento("dados do contrato completos (" + ("link do ZapSign enviado ao cliente" if link else
+                                                  "ficha ao Dr. Lucas e à Dra. Danielle") + ")")
+
+
+def gerar_contrato(L, r):
+    """Kit Trabalhista do reclamante pela API do ZapSign (plano com API desde 28/11). Vai o que o chat colheu; o resto
+    (CPF, RG, cidade etc.) o cliente completa no próprio link. Devolve (link, erro)."""
+    import zapsign
+    if L.d.DRY_RUN or not zapsign.ativo():
+        return None, ""
+    end = (r.get("endereco") or "").strip()
+    cep = re.search(r"\b\d{5}-?\d{3}\b", end)
+    email = (r.get("email") or "").strip()
+    empresa = (r.get("empresa") or "").strip()
+    cliente = {"NOME_COMPLETO": (r.get("nome_completo") or "").strip(), "ESTADO_CIVIL": r.get("estado_civil") or "",
+               "PROFISSAO": r.get("profissao") or "", "ENDERECO_COMPLETO": end, "CEP": cep.group(0) if cep else "",
+               "EMAIL_CLIENTE": email if "@" in email else "",
+               "PARTE_CONTRARIA": empresa if len(empresa) > 2 else ""}
+    try:
+        kit = zapsign.criar_kit(cliente, L.tel, f"fechador-{codigo(L.tel)}", hoje=L.agora.astimezone(L.d.BRT).date(),
+                                exigir=["NOME_COMPLETO"])
+    except zapsign.ErroZapSign as e:
+        _log(f"V{codigo(L.tel)}: ZapSign não gerou o kit ({e})")
+        return None, str(e)
+    return kit["link"], ""
 
 
 def lembretes(L):

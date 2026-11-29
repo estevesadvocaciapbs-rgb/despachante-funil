@@ -481,6 +481,48 @@ ok(not f.automatico({"decisao": "ACAO_JUDICIAL", "nota": 6}, []), "nota 6 saiu s
 ok(not f.automatico({"decisao": "FALTA_INFORMACAO", "nota": 9}, []), "falta informação saiu sozinha")
 ok("CAT" in f.provas_da_tese("acidente") and "FGTS" in f.provas_da_tese("outros"), "provas da tese não carregaram")
 
+# 23. com a API do ZapSign: o link sai sozinho ao cliente e a assinatura é conferida no próprio ZapSign
+import zapsign  # noqa: E402
+SIGN = "0b1c2d3e-0000-4000-8000-00000000abcd"
+kits, consultas, status_zs = [], [], {"v": "link-opened"}
+os.environ["ZAPSIGN_TOKEN"] = "teste"
+orig_kit, orig_ass = zapsign.criar_kit, zapsign.assinatura
+zapsign.criar_kit = lambda cliente, tel, ref, **k: kits.append((cliente, k)) or {
+    "doc": "d1", "link": f"https://app.zapsign.com.br/verificar/{SIGN}", "signatario": SIGN}
+zapsign.assinatura = lambda s: consultas.append(s) or status_zs["v"]
+ate_o_resumo_confirmado(8)
+cli.campos.update(empresa="Mineradora Teste Ltda")
+fecha_os_dados()
+ok(kits and kits[0][0]["NOME_COMPLETO"] == "Maria Teste da Silva" and kits[0][0]["CEP"] == "68500-000"
+   and kits[0][0]["PARTE_CONTRARIA"] == "Mineradora Teste Ltda" and kits[0][0]["EMAIL_CLIENTE"] == ""
+   and kits[0][1]["exigir"] == ["NOME_COMPLETO"], f"kit errado: {kits}")
+ok(f.LINK_CONTRATO in ultima() and SIGN in ultima() and ultima().startswith("*Annie*"), "link não foi: " + ultima())
+ok("CONTRATO ENVIADO PELO ZAPSIGN" in ultima(d.LUCAS["tel"]), "Dr. Lucas sem o aviso do link")
+ok(f.etapa(conv.de(TEL)[1]) == "fim", "etapa depois do link não é fim")
+n = len(w.env)
+rodada(1, privados={})
+ok(len(w.env) == n and consultas == [SIGN], f"conferiu errado antes de assinar: {consultas}")
+rodada(1, privados={})
+ok(len(consultas) == 1, "conferiu o ZapSign antes de 5 min")
+status_zs["v"] = "signed"
+w.agora += timedelta(minutes=6)
+rodada(1, privados={})
+ok(f.ANALISE in ultima(), "assinatura no ZapSign não foi percebida: " + ultima())
+ok(any(f.MARCA_MOTIVO + COD in g["content"] for g in w.grupo), "motivo não foi ao grupo")
+
+
+def kit_falha(*a, **k):
+    raise zapsign.ErroZapSign("HTTP 500 em models")
+
+
+zapsign.criar_kit = kit_falha  # ZapSign fora do ar: volta à ficha para gerar à mão, com o motivo
+ate_o_resumo_confirmado(8)
+fecha_os_dados()
+ok("CONTRATO PARA GERAR" in ultima(d.LUCAS["tel"]) and "HTTP 500" in ultima(d.LUCAS["tel"]), "sem a ficha reserva")
+ok(f.LINK_CONTRATO not in ultima(), "mandou link sem kit")
+zapsign.criar_kit, zapsign.assinatura = orig_kit, orig_ass
+os.environ.pop("ZAPSIGN_TOKEN")
+
 # 15. textos ao cliente sem travessão
 for nome in ("PERGUNTAS", "IMPACTO", "RESPOSTAS", "DADOS_CONTRATO"):
     ok("—" not in json.dumps(getattr(f, nome), ensure_ascii=False), f"travessão em {nome}")

@@ -25,7 +25,7 @@ def abrir_falso(resposta):
 
 r = z.criar_kit(CLIENTE, "5594900000001", "lead-1", hoje=date(2026, 11, 24),
                 abrir=abrir_falso({"token": "d1", "signers": [{"sign_url": "https://x/verificar/s1", "token": "s1"}]}))
-assert r == {"doc": "d1", "link": "https://x/verificar/s1"}
+assert r == {"doc": "d1", "link": "https://x/verificar/s1", "signatario": "s1"}
 foto = pedidos[-1]  # depois de criar: liga a foto do documento no signatário
 assert foto.full_url.endswith("/signers/s1/") and json.loads(foto.data) == {
     "require_document_photo": True, "require_selfie_photo": False}
@@ -67,4 +67,23 @@ os.environ.pop("ZAPSIGN_AMBIENTE"), os.environ.pop("ZAPSIGN_MODELO_RECLAMANTE")
 # situação do documento
 s = z.situacao("d1", abrir=abrir_falso({"status": "signed", "signed_file": "https://x/assinado.pdf"}))
 assert s == {"status": "signed", "pdf": "https://x/assinado.pdf"} and pedidos[-1].full_url.endswith("/docs/d1/")
+# produção sem o id no ambiente: acha o modelo pelo nome (2ª página), uma vez só
+os.environ["ZAPSIGN_AMBIENTE"] = "producao"
+z._cache.clear()
+paginas = [{"results": [{"name": "Outro", "token": "x"}], "next": "https://api.zapsign.com.br/api/v1/templates/?page=2"},
+           {"results": [{"name": z.NOME_MODELO, "token": "kit-prod", "active": True}], "next": None},
+           {"token": "d5", "signers": [{"sign_url": "u5", "token": "s5"}]}, {}]
+def abrir_seq(req, timeout=60):
+    pedidos.append(req)
+    return io.BytesIO(json.dumps(paginas.pop(0)).encode())
+z.criar_kit({"NOME_COMPLETO": "Fulano", "CEP": ""}, "5594900000001", "f-1", abrir=abrir_seq, exigir=["NOME_COMPLETO"])
+corpo = json.loads(pedidos[-2].data)
+assert corpo["template_id"] == "kit-prod" and pedidos[-3].full_url.endswith("/templates/?page=2")
+assert "{{CEP}}" not in {x["de"] for x in corpo["data"]}, "campo vazio foi no data"
+assert z.modelo(abrir=lambda *a, **k: 1 / 0) == "kit-prod"  # cache
+os.environ.pop("ZAPSIGN_AMBIENTE")
+os.environ["PLANTAO_LOCAL"] = "vps"
+assert z.ambiente() == "producao"
+os.environ.pop("PLANTAO_LOCAL")
+assert z.assinatura("s1", abrir=abrir_falso({"status": "signed"})) == "signed" and pedidos[-1].full_url.endswith("/signers/s1/")
 print("ok — zapsign")
