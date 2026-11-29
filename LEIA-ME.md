@@ -195,19 +195,23 @@ advogado como co-organizador da chamada.
 
 ## Arquivos do cliente na pasta do Drive (`pasta_cliente.py`, desde 12/11/2026)
 
-A Za.Ia salva toda mídia do WhatsApp em "Mídias - Whatsapp" › telefone (a limpeza das 21h manda para a lixeira o
-que fica lá mais de 7 dias). O aviso "📎 DOCUMENTO DE CLIENTE" ao advogado agora leva um código (D1, D2...) e diz o
-destino dos arquivos:
+A Za.Ia salva toda mídia do WhatsApp em "Mídias - Whatsapp" › telefone. A limpeza das 21h manda para a lixeira o
+áudio com mais de 7 dias e o resto com mais de 30 (era tudo em 7 até 28/11).
 
-- cliente com pasta em Processos › ÁREA › Nome: 1 hora depois os arquivos vão para "Docs de Prova" dela.
-  `NÃO PASTA D3` impede; `PASTA D3` guarda na hora;
-- sem pasta, mas com documentos pedidos depois da reunião: a pasta é criada na área do caso
-  (`PASTA D3 FAMÍLIA` troca a área) e os arquivos vão para ela, também 1 hora depois;
-- sem pasta e sem pedido de documentos: nada é criado; o advogado cria a pasta e responde `PASTA D3`;
-- mais de uma pasta com o nome: `PASTA D3 2` escolhe a segunda.
+Desde 28/11 ninguém precisa responder nada (o código D e o `PASTA D3` acabaram):
 
-Quem move é a ponte do Google (ações `procurar_pasta` e `guardar`). O estado fica nas mensagens do privado do
-advogado (respostas ✅ 👍 ⚠️ ❓ com o código), então reiniciar o plantão não repete nada.
+- o aviso "📎 DOCUMENTO DE CLIENTE" põe o lote numa fila (estado `pasta_cliente` no Supabase, ou
+  `~/despachante/estado/pasta_cliente.json` no VPS);
+- a cada 5 minutos a fila é guardada em "Docs de Prova". A pasta é escolhida assim: a já usada para o telefone;
+  senão a busca em Processos (Área › Nome e um nível abaixo) com o nome da Za.Ia e o do EasyJur pelo telefone;
+  com várias, a da área do caso (empate: a mexida por último); sem nenhuma, cria Processos › ÁREA › Nome (só o
+  primeiro nome: leva o telefone no nome). Arquivo que a Za.Ia ainda não salvou no Drive: tenta por 6 h;
+- revisor: a 1ª revisão (na hora, IA barata com o nome dos arquivos) e a 2ª (todo dia depois das 7h, com a pasta
+  inteira) põem o que parece de outra pessoa, de outro caso ou não é documento em "Docs de Prova › A conferir",
+  com o motivo na descrição do arquivo. Pasta escolhida com dúvida também vai para lá;
+- o advogado confere "A conferir" na hora do protocolo.
+
+Quem move é a ponte do Google (ações `procurar_pasta`, `guardar`, `listar_docs` e `conferir`; versão 2).
 
 ## Secretaria sem IA (`secretaria.py`)
 

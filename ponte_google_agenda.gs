@@ -49,7 +49,9 @@ function doPost(e) {
     if (p.acao === 'buscar') return saida(buscar(p));
     if (p.acao === 'procurar_pasta') return saida({ ok: true, candidatos: procurarPasta(p.nome, p.area) });
     if (p.acao === 'guardar') return saida(guardar(p));
-    if (p.acao === 'teste') return saida({ ok: true, calendario: CALENDARIO });
+    if (p.acao === 'listar_docs') return saida(listarDocs(p));
+    if (p.acao === 'conferir') return saida(conferir(p));
+    if (p.acao === 'teste') return saida({ ok: true, calendario: CALENDARIO, versao: VERSAO });
     return saida({ ok: false, erro: 'ação desconhecida' });
   } catch (err) {
     return saida({ ok: false, erro: String(err).slice(0, 300) });
@@ -146,12 +148,17 @@ function criarSalaAberta() {
  * que chega no WhatsApp, numa subpasta por telefone. A rotina Pós-reunião move os arquivos de cliente para
  * Processos › Área › Nome; o que sobra aqui há mais de DIAS_MIDIAS dias vai para a LIXEIRA (o Google guarda 30 dias).
  * A folga cobre documento mandado antes da assinatura, que a rotina só move depois. Pastas de cliente nunca são tocadas.
+ * Desde 28/11 só o ÁUDIO sai em 7 dias; foto, PDF e vídeo ficam 30 dias (documento de cliente foi parar na lixeira
+ * enquanto esperava resposta; agora o despachante guarda sozinho, e a folga cobre falha da ponte).
  */
+var VERSAO = 2;
 var PASTA_MIDIAS = '1x8EkMbdFFHt8Bl4uF-QRHxi8t9jfbYH8';
 var DIAS_MIDIAS = 7;
+var DIAS_DOCS = 30;
 
 function limparMidias() {
   var limite = new Date(Date.now() - DIAS_MIDIAS * 864e5);
+  var limiteDocs = new Date(Date.now() - DIAS_DOCS * 864e5);
   var raiz = DriveApp.getFolderById(PASTA_MIDIAS);
   var pastas = [raiz], n = 0;
   var subs = raiz.getFolders();
@@ -160,10 +167,12 @@ function limparMidias() {
     var arqs = pasta.getFiles();
     while (arqs.hasNext()) {
       var a = arqs.next();
-      if (a.getDateCreated() < limite) { a.setTrashed(true); n++; }
+      var audio = /^audio\//.test(a.getMimeType());
+      if (a.getDateCreated() < (audio ? limite : limiteDocs)) { a.setTrashed(true); n++; }
     }
   });
-  Logger.log(n + ' arquivo(s) com mais de ' + DIAS_MIDIAS + ' dias foram para a lixeira');
+  Logger.log(n + ' arquivo(s) foram para a lixeira (áudio com mais de ' + DIAS_MIDIAS + ' dias, o resto com mais de '
+    + DIAS_DOCS + ')');
 }
 
 /** Rode uma vez no editor: agenda limparMidias todo dia às 21h (depois da última rodada da Pós-reunião). */
@@ -198,20 +207,57 @@ function areas(area) {
   return lista;
 }
 
-/** Pastas de cliente cujo nome tem TODAS as palavras do nome do contato (mínimo 2 palavras). */
+/**
+ * Pastas de cliente cujo nome tem TODAS as palavras do nome do contato (mínimo 2 palavras), em Processos › Área ›
+ * Nome ou um nível abaixo (Processos › Área › Família › Nome: caso de um cliente dentro da pasta de outro, 23/11).
+ * Usa a busca do Drive pela palavra mais longa e confere se a pasta está mesmo dentro de Processos.
+ */
+var FORA_DA_BUSCA = ['docs de prova', 'a conferir'];
+
 function procurarPasta(nome, area) {
   var palavras = normal(nome).split(' ').filter(function (w) { return w.length > 1; });
   if (palavras.length < 2) return [];
-  var achados = [];
+  var bate = function (f) {
+    var nf = normal(f.getName()), tem = ' ' + nf + ' ';
+    return FORA_DA_BUSCA.indexOf(nf) < 0 && palavras.every(function (w) { return tem.indexOf(' ' + w + ' ') >= 0; });
+  };
+  var achados = [], vistos = {};
+  // 1) Processos › Área › Nome, pasta por pasta (não depende da busca do Drive, que pode tropeçar em acento)
   areas(area).forEach(function (a) {
     var it = a.getFolders();
     while (it.hasNext()) {
-      var f = it.next(), tem = ' ' + normal(f.getName()) + ' ';
-      if (palavras.every(function (w) { return tem.indexOf(' ' + w + ' ') >= 0; })) {
-        achados.push({ id: f.getId(), caminho: 'Processos › ' + a.getName() + ' › ' + f.getName() });
-      }
+      var f = it.next();
+      if (!bate(f)) continue;
+      vistos[f.getId()] = true;
+      achados.push({ id: f.getId(), caminho: 'Processos › ' + a.getName() + ' › ' + f.getName(), area: a.getName(),
+                     nivel: 1, modificado: f.getLastUpdated().toISOString() });
     }
   });
+  // 2) um nível abaixo, pela busca do Drive com as palavras mais longas
+  var chaves = palavras.filter(function (w) { return w.length > 3; })
+    .sort(function (a, b) { return b.length - a.length; }).slice(0, 2);
+  chaves.forEach(function (chave) { maisFundo(chave, bate, area, vistos, achados); });
+  return achados;
+}
+
+function maisFundo(chave, bate, area, vistos, achados) {
+  var it = DriveApp.searchFolders('title contains "' + chave.replace(/"/g, '') + '" and trashed = false');
+  while (it.hasNext()) {
+    var f = it.next();
+    if (vistos[f.getId()] || !bate(f)) continue;
+    vistos[f.getId()] = true;
+    var cadeia = [f.getName()], pai = f, dentro = false;
+    for (var nivel = 0; nivel < 3 && !dentro; nivel++) {
+      var pais = pai.getParents();
+      if (!pais.hasNext()) break;
+      pai = pais.next();
+      if (pai.getId() === PASTA_PROCESSOS) dentro = true; else cadeia.unshift(pai.getName());
+    }
+    if (!dentro || cadeia.length < 2) continue;              // fora de Processos, ou é a própria pasta da área
+    if (area && normal(cadeia[0]) !== normal(area)) continue;
+    achados.push({ id: f.getId(), caminho: 'Processos › ' + cadeia.join(' › '), area: cadeia[0],
+                   nivel: cadeia.length - 1, modificado: f.getLastUpdated().toISOString() });
+  }
   return achados;
 }
 
@@ -225,7 +271,9 @@ function subpasta(pai, nome) {
 }
 
 function guardar(p) {
-  var cand = procurarPasta(p.nome, p.criar ? '' : p.area);  // antes de criar, procura em todas as áreas
+  // pasta_id: o despachante já escolheu a pasta (desde 28/11 ele decide sozinho, sem esperar o advogado)
+  var cand = p.pasta_id ? [{ id: p.pasta_id, caminho: p.caminho || '' }]
+    : procurarPasta(p.nome, p.criar ? '' : p.area);  // antes de criar, procura em todas as áreas
   var alvo = null, caminho = '';
   if (p.escolha && cand[p.escolha - 1]) cand = [cand[p.escolha - 1]];
   if (cand.length > 1) return { ok: true, status: 'varias', candidatos: cand };
@@ -240,7 +288,7 @@ function guardar(p) {
   } else {
     return { ok: true, status: 'nenhuma' };
   }
-  var de = new Date(p.de), ate = new Date(p.ate), n = 0;
+  var de = new Date(p.de), ate = new Date(p.ate), n = 0, movidos = [];
   var pastas = DriveApp.getFolderById(PASTA_MIDIAS).getFoldersByName(String(p.tel));
   var docs = null;
   while (pastas.hasNext()) {
@@ -250,10 +298,40 @@ function guardar(p) {
       if (criado < de || criado > ate || /^audio\//.test(arq.getMimeType())) continue;
       if (!docs) docs = subpasta(alvo, DOCS);
       arq.moveTo(docs);
+      movidos.push({ id: arq.getId(), nome: arq.getName() });
       n++;
     }
   }
-  return { ok: true, status: 'movido', caminho: caminho + ' › ' + DOCS, n: n, criada: !cand.length };
+  return { ok: true, status: 'movido', caminho: caminho + ' › ' + DOCS, n: n, criada: !cand.length,
+           pasta_id: alvo.getId(), arquivos: movidos };
+}
+
+/** Arquivos de Docs de Prova da pasta do cliente (para o revisor), sem os que já estão em "A conferir". */
+var CONFERIR = 'A conferir';
+
+function listarDocs(p) {
+  var pasta = DriveApp.getFolderById(p.pasta_id), docs = pasta.getFoldersByName(DOCS), lista = [];
+  if (docs.hasNext()) {
+    var arqs = docs.next().getFiles();
+    while (arqs.hasNext()) {
+      var a = arqs.next();
+      lista.push({ id: a.getId(), nome: a.getName(), criado: a.getDateCreated().toISOString(),
+                   tipo: a.getMimeType() });
+    }
+  }
+  return { ok: true, nome_pasta: pasta.getName(), arquivos: lista };
+}
+
+/** Revisor: põe os arquivos em dúvida em Docs de Prova › A conferir, com o motivo na descrição do arquivo. */
+function conferir(p) {
+  var docs = subpasta(DriveApp.getFolderById(p.pasta_id), DOCS), destino = subpasta(docs, CONFERIR), n = 0;
+  (p.itens || []).forEach(function (it) {
+    var a = DriveApp.getFileById(it.id);
+    a.setDescription(String(it.motivo || '').slice(0, 900));
+    a.moveTo(destino);
+    n++;
+  });
+  return { ok: true, n: n };
 }
 
 /** Reserva: tenta abrir uma sala já existente (o Google só deixa nas salas criadas pela API). */

@@ -6,6 +6,7 @@ de CLIENTE (etiqueta Cliente ou nome salvo com o nome da advogada) são conferid
 pelo cliente viram um aviso "📎 DOCUMENTO DE CLIENTE" no privado da advogada. Uma rajada de arquivos vira um aviso
 só (espera 15 minutos sem arquivo novo; eram 4 até 28/11). Advogada: nome salvo ("... Cliente Fernanda"), etiqueta PENDÊNCIA da
 advogada, tarefa aberta no nome dela; sem nada disso, a Dra. Danielle. O log não leva nome nem telefone.
+Desde 28/11 o aviso não pergunta mais nada: o lote vai para a fila do pasta_cliente, que guarda e revisa sozinho.
 """
 
 from datetime import timedelta
@@ -119,17 +120,16 @@ def rodada(zaia, agora, contagem, d, tarefas):
         if d.DRY_RUN:
             d.log("[simulação] avisaria documento de cliente à advogada")
             continue
+        try:  # os arquivos vão sozinhos para a pasta do cliente, sem pergunta ao advogado (Dr. Lucas, 28/11)
+            import pasta_cliente
+            pasta_cliente.enfileirar(tel, nome, pasta_cliente.area_do_caso(contato, tarefas, adv, d), adv["curto"],
+                                     d.ler_iso(novos[0]["createdAt"]) - timedelta(minutes=10),
+                                     d.ler_iso(novos[-1]["createdAt"]) + timedelta(minutes=30), len(novos), agora)
+        except Exception as erro:
+            d.log(f"pasta do cliente: lote não posto na fila ({type(erro).__name__})")
         msgs_adv = privado(zaia, adv)
         if ja_avisado(msgs_adv, tel, ultimo):
             continue
-        try:  # o que vai acontecer com os arquivos no Drive, com código D para o advogado decidir (12/11)
-            import pasta_cliente
-            bloco = pasta_cliente.bloco_aviso(pasta_cliente.proximo_codigo(msgs_adv), nome, contato, msgs, tarefas,
-                                              adv, agora, d)
-            if bloco:
-                texto += "\n\n" + bloco
-        except Exception as erro:
-            d.log(f"pasta do cliente não consultada: {type(erro).__name__}")
         zaia.chamar("enviar_mensagem", assinatura="ia", numero=adv["tel"], texto=texto)
         contagem["documentos_avisados"] = contagem.get("documentos_avisados", 0) + 1
         d.log(f"documento de cliente avisado ({adv['curto']})")

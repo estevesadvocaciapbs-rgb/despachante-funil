@@ -43,16 +43,33 @@ def procurar_pasta(nome, area=None):
     return _chamar({"acao": "procurar_pasta", "nome": nome, "area": area or ""}, timeout=120).get("candidatos", [])
 
 
-def guardar_arquivos(tel, de, ate, nome, area=None, escolha=None, criar=False, nome_pasta=""):
-    """Move os arquivos do telefone (Mídias - Whatsapp, criados entre de e ate) para Docs de Prova do cliente."""
+def guardar_arquivos(tel, de, ate, nome, area=None, escolha=None, criar=False, nome_pasta="", pasta_id="",
+                     caminho=""):
+    """Move os arquivos do telefone (Mídias - Whatsapp, criados entre de e ate) para Docs de Prova do cliente.
+    Com pasta_id, usa essa pasta sem procurar (o despachante já escolheu)."""
     if not configurado():
         return None
     from datetime import timezone
     fmt = "%Y-%m-%dT%H:%M:%SZ"
     de, ate = de.astimezone(timezone.utc), ate.astimezone(timezone.utc)
     return _chamar({"acao": "guardar", "tel": tel, "de": de.strftime(fmt), "ate": ate.strftime(fmt), "nome": nome,
-                    "area": area or "", "escolha": escolha or 0, "criar": bool(criar), "nome_pasta": nome_pasta},
-                   timeout=180)
+                    "area": area or "", "escolha": escolha or 0, "criar": bool(criar), "nome_pasta": nome_pasta,
+                    "pasta_id": pasta_id, "caminho": caminho}, timeout=180)
+
+
+def listar_docs(pasta_id):
+    """Arquivos em Docs de Prova da pasta (fora os de "A conferir"): {'nome_pasta', 'arquivos': [...]}."""
+    return _chamar({"acao": "listar_docs", "pasta_id": pasta_id}, timeout=120)
+
+
+def conferir(pasta_id, itens):
+    """Move [{'id', 'motivo'}] para Docs de Prova › A conferir, com o motivo na descrição do arquivo."""
+    return _chamar({"acao": "conferir", "pasta_id": pasta_id, "itens": itens}, timeout=180)
+
+
+def versao():
+    """Versão da ponte (1 antes de 28/11: sem pasta_id, listar_docs nem conferir)."""
+    return int(_chamar({"acao": "teste"}, timeout=60).get("versao") or 1)
 
 
 def testar():

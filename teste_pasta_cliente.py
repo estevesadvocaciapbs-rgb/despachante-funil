@@ -1,5 +1,10 @@
-"""Testes dos arquivos do cliente para a pasta do Drive (dados fictícios; pedido de 12/11/2026)."""
+"""Testes dos arquivos do cliente para a pasta do Drive, sem pergunta ao advogado (dados fictícios; 28/11/2026)."""
+import json
+import os
 from datetime import datetime, timedelta, timezone
+
+for _v in ("SUPABASE_URL", "ESTADO_DIR", "PLANTAO_LOCAL"):
+    os.environ.pop(_v, None)
 
 import agenda_google
 import aviso_documento as ad
@@ -7,47 +12,78 @@ import despachante as d
 import pasta_cliente as pc
 import porteiro
 
-AGORA = datetime(2026, 11, 12, 18, 0, tzinfo=timezone.utc)
+AGORA = datetime(2026, 11, 29, 15, 0, tzinfo=timezone.utc)   # 12h em Belém
 CLI = "5500000000011"
-
-
-def iso(t):
-    return t.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+LOG = []
+d.log = LOG.append
 
 
 class Ponte:
     """Faz o papel da ponte do Google (Apps Script)."""
-    def __init__(self, pastas=(), status="movido"):
-        self.pastas, self.status, self.chamadas = list(pastas), status, []
+    def __init__(self, pastas=(), midias=None):
+        self.pastas = list(pastas)
+        self.midias = midias if midias is not None else [{"id": "a1", "nome": "RG de Ana Souza Lima.jpg"},
+                                                         {"id": "a2", "nome": "CTPS Ana Souza Lima.pdf"}]
+        self.docs, self.conferidos, self.chamadas, self.criadas = {}, [], [], []
 
     def procurar(self, nome, area=None):
         return [p for p in self.pastas if all(w in p["caminho"].lower() for w in nome.split())]
 
-    def guardar(self, tel, de, ate, nome, area=None, escolha=None, criar=False, nome_pasta=""):
-        self.chamadas.append(dict(tel=tel, de=de, ate=ate, nome=nome, area=area, escolha=escolha, criar=criar,
-                                  nome_pasta=nome_pasta))
-        cand = self.procurar(nome)
-        if escolha:
-            cand = cand[escolha - 1:escolha]
-        if len(cand) > 1:
-            return {"status": "varias", "candidatos": cand}
-        if cand:
-            return {"status": "movido", "caminho": cand[0]["caminho"] + " › Docs de Prova", "n": 2, "criada": False}
+    def guardar(self, tel, de, ate, nome, area=None, escolha=None, criar=False, nome_pasta="", pasta_id="",
+                caminho=""):
+        self.chamadas.append(dict(tel=tel, nome=nome, area=area, criar=criar, nome_pasta=nome_pasta,
+                                  pasta_id=pasta_id))
         if criar:
-            return {"status": "movido", "caminho": f"Processos › {area} › {nome_pasta} › Docs de Prova", "n": 2,
-                    "criada": True}
-        return {"status": "nenhuma"}
+            pasta_id, caminho = "nova", f"Processos › {area} › {nome_pasta}"
+            self.criadas.append(caminho)
+        movidos, self.midias = self.midias, []
+        self.docs.setdefault(pasta_id, []).extend(movidos)
+        return {"status": "movido", "caminho": caminho + " › Docs de Prova", "n": len(movidos), "criada": criar,
+                "pasta_id": pasta_id, "arquivos": movidos}
+
+    def listar(self, pasta_id):
+        return {"arquivos": list(self.docs.get(pasta_id, []))}
+
+    def conferir(self, pasta_id, itens):
+        self.conferidos.extend(itens)
+        ids = {i["id"] for i in itens}
+        self.docs[pasta_id] = [a for a in self.docs.get(pasta_id, []) if a["id"] not in ids]
+        return {"n": len(itens)}
 
 
 def liga(ponte):
     agenda_google.configurado = lambda: True
     agenda_google.procurar_pasta = ponte.procurar
     agenda_google.guardar_arquivos = ponte.guardar
+    agenda_google.listar_docs = ponte.listar
+    agenda_google.conferir = ponte.conferir
+    return ponte
+
+
+class IA:
+    """Faz o papel do revisor (Haiku): marca como de outra pessoa o arquivo com 'Maria' no nome."""
+    def __init__(self):
+        self.textos = []
+        self.messages = self
+
+    def create(self, **k):
+        texto = k["messages"][0]["content"]
+        self.textos.append((texto, "SEGUNDA" in k["system"][0]["text"]))
+        lista = texto.split("ARQUIVOS PARA REVISAR:\n")[1].splitlines()
+        sai = [{"n": i, "situacao": "outra_pessoa" if "Maria" in l else "ok", "motivo": "nome de outra pessoa"}
+               for i, l in enumerate(lista, 1)]
+
+        class B:
+            type, text = "text", json.dumps({"arquivos": sai})
+
+        class R:
+            content = [B()]
+        return R()
 
 
 class Z:
-    def __init__(self, privado):
-        self.privado, self.env = privado, []
+    def __init__(self, privado=()):
+        self.privado, self.env = list(privado), []
 
     def chamar(self, f, **a):
         self.env.append((f, a))
@@ -58,192 +94,163 @@ class Z:
         return {}
 
     def enviados(self):
-        return [a["texto"] for f, a in self.env if f == "enviar_mensagem"]
-
-
-def aviso(codigo, criado, bloco):
-    return {"id": f"av{codigo}", "sender": "AI", "createdAt": iso(criado),
-            "content": f"📎 *DOCUMENTO DE CLIENTE — Ana Souza ({CLI})*\nChegaram 2 arquivos pelo WhatsApp em "
-                       f"12/11 13:00 a 13:05:\n• Foto: RG\n• PDF/arquivo: CTPS.pdf\n(último às 12/11 13:05)\n"
-                       f"👉 Os arquivos estão na conversa do cliente na Za.Ia.\n\n{bloco}"}
-
-
-def resposta(texto, quando, n=1):
-    return {"id": f"r{n}", "sender": "CONTACT", "createdAt": iso(quando), "content": texto}
+        return [a for f, a in self.env if f == "enviar_mensagem"]
 
 
 def zera():
     pc._estado["ultima"] = None
-    pc._feito.clear()
+    pc._mem.clear()
+    pc._nomes_ej.clear()
+    LOG.clear()
 
 
-# 1) nome do contato vira as palavras do nome
+def roda(z, quando, ia=None, cont=None):
+    pc._estado["ultima"] = None
+    pc.rodada(z, quando, {} if cont is None else cont, d, ia or IA())
+
+
+def lote(nome="Ana Souza Lima Cliente", area="TRABALHISTA", esperados=2, agora=AGORA):
+    return pc.enfileirar(CLI, nome, area, d.DANIELLE["curto"], agora - timedelta(minutes=40),
+                         agora - timedelta(minutes=5), esperados, agora)
+
+
+os.environ["EASYJUR_TOKEN"] = "x"
+
+# 1) nome do contato vira as palavras do nome; respostas antigas "PASTA D3" continuam reconhecidas pelo porteiro
 assert pc.nome_limpo("Wellington Souza Cliente Fernanda", d) == "wellington souza"
 assert pc.nome_limpo("Rubemar Criminal Fernanda", d) == "rubemar"
-assert pc.nome_limpo("Pedro Lucas Silva", d) == "pedro lucas silva"
-assert pc.nome_da_pasta("joão da silva cliente fernanda", "TRABALHISTA", d.FERNANDA, d) == "Joao da Silva - FERNANDA"
 assert porteiro.resolvido_pelo_codigo("NÃO PASTA D3", "dani") and porteiro.resolvido_pelo_codigo("Pasta D12 família", "lucas")
-print("OK — nome do contato limpo e respostas PASTA não acordam a IA")
+print("OK — nome limpo e respostas antigas")
 
-# 2) bloco do aviso conforme a situação
-cli_msgs = [{"sender": "CONTACT", "createdAt": iso(AGORA - timedelta(hours=1)), "content": "oi"}]
-pedido = [{"sender": "USER", "createdAt": iso(AGORA - timedelta(days=3)),
-           "content": "Seja bem-vinda! Para darmos andamento, envie por aqui a lista de documentos abaixo: RG, CTPS"}]
-liga(Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima"}]))
-b = pc.bloco_aviso(4, "Ana Souza Cliente", {"id": "c1"}, cli_msgs, [], d.DANIELLE, AGORA, d)
-assert "📂 *D4*" in b and "vou guardar em Processos › TRABALHISTA › Ana Souza Lima › Docs de Prova às 16:00" in b, b
-liga(Ponte([]))
-b = pc.bloco_aviso(5, "Ana Souza", {"id": "c1"}, cli_msgs + pedido, [], d.DANIELLE, AGORA, d)
-assert "vou criar a pasta Processos › TRABALHISTA › Ana Souza e guardar" in b, b
-b = pc.bloco_aviso(6, "Ana Souza", {"id": "c1"}, cli_msgs, [], d.DANIELLE, AGORA, d)
-assert "não achei a pasta" in b and "vou" not in b, b
-b = pc.bloco_aviso(7, "Ana", {"id": "c1"}, cli_msgs, [], d.DANIELLE, AGORA, d)
-assert "salvo só como" in b, b
-liga(Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza"},
-            {"id": "p2", "caminho": "Processos › CÍVEL › Ana Souza Reis"}]))
-b = pc.bloco_aviso(8, "Ana Souza", {"id": "c1"}, cli_msgs, [], d.DANIELLE, AGORA, d)
-assert "1) Processos › TRABALHISTA › Ana Souza" in b and "PASTA D8 1" in b, b
-print("OK — aviso diz para onde vão os arquivos (pasta achada, pasta nova, sem pasta, nome curto, várias)")
+# 2) uma pasta só: guarda sozinho, sem mensagem a ninguém, e a 1ª revisão separa o arquivo de outra pessoa
+zera()
+p = liga(Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima", "area": "TRABALHISTA"}],
+               midias=[{"id": "a1", "nome": "RG de Ana Souza Lima.jpg"}, {"id": "a2", "nome": "CNH de Maria Pereira.jpg"}]))
+pc._nomes_ej[CLI] = []
+assert lote() and not lote()                     # o mesmo lote não entra duas vezes
+z, cont = Z(), {}
+roda(z, AGORA, cont=cont)
+assert p.chamadas[0]["pasta_id"] == "p1" and not p.chamadas[0]["criar"], p.chamadas
+assert [c["id"] for c in p.conferidos] == ["a2"] and "outra pessoa" in p.conferidos[0]["motivo"], p.conferidos
+assert not z.enviados()
+e = pc.ler_estado()
+assert not e["fila"] and e["pastas"][CLI]["id"] == "p1" and e["revisar"][0]["pasta_id"] == "p1", e
+assert cont["pastas_cliente"] == 1 and not any(CLI in l or "Ana" in l for l in LOG), LOG
+print("OK — guarda sozinho, sem mensagem, e a 1ª revisão separa o que parece de outra pessoa")
 
-# 3) guarda sozinho 1 hora depois; não repete
-ponte = Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima"}])
-liga(ponte)
-av = aviso(1, AGORA - timedelta(minutes=70), "📂 *D1* — vou guardar em Processos › TRABALHISTA › Ana Souza Lima "
-                                               "› Docs de Prova às 13:10.")
-z = Z([av])
-zera()
-pc.rodada(z, AGORA, {}, d)
-assert len(ponte.chamadas) == 1 and z.enviados()[0].startswith("✅ *D1* guardado: 2 arquivo(s)"), z.enviados()
-c = ponte.chamadas[0]
-assert c["tel"] == CLI and c["de"] == datetime(2026, 11, 12, 15, 50, tzinfo=timezone.utc) \
-    and c["ate"] == datetime(2026, 11, 12, 16, 35, tzinfo=timezone.utc), c
-z.privado.append({"id": "m1", "sender": "AI", "createdAt": iso(AGORA), "content": z.enviados()[0]})
-zera()
-pc.rodada(z, AGORA + timedelta(minutes=10), {}, d)
-assert len(ponte.chamadas) == 1, "não pode guardar de novo depois do ✅"
-# antes de 1 hora não guarda
-ponte.chamadas.clear()
-z = Z([aviso(2, AGORA - timedelta(minutes=30), "📂 *D2* — vou guardar em X às 18:30.")])
-zera()
-pc.rodada(z, AGORA, {}, d)
-assert not ponte.chamadas and not z.enviados()
-print("OK — guarda sozinho 1 hora depois do aviso, com a janela certa, e não repete")
+# 3) lote seguinte do mesmo telefone vai para a mesma pasta sem procurar de novo
+p.midias, p.pastas = [{"id": "a3", "nome": "Holerite.pdf"}], []
+lote(esperados=1, agora=AGORA + timedelta(hours=1))
+roda(z, AGORA + timedelta(hours=1))
+assert p.chamadas[-1]["pasta_id"] == "p1" and not pc.ler_estado()["fila"]
+print("OK — o telefone já tem pasta: usa a mesma")
 
-# 4) NÃO PASTA D2 impede; PASTA D2 guarda na hora; NÃO depois do ✅ só informa
-z = Z([aviso(2, AGORA - timedelta(minutes=90), "📂 *D2* — vou guardar em X às 17:30."),
-       resposta("Não pasta D2", AGORA - timedelta(minutes=80))])
+# 4) Za.Ia salvo só com o primeiro nome: acha pelo cadastro do EasyJur
 zera()
-pc.rodada(z, AGORA, {}, d)
-assert not ponte.chamadas and z.enviados() == ["👍 *D2*: combinado, não guardo estes arquivos na pasta."], z.enviados()
-z = Z([aviso(3, AGORA - timedelta(minutes=5), "📂 *D3* — vou guardar em X às 18:55."),
-       resposta("PASTA D3", AGORA - timedelta(minutes=2))])
-zera()
-pc.rodada(z, AGORA, {}, d)
-assert len(ponte.chamadas) == 1 and z.enviados()[0].startswith("✅ *D3*"), z.enviados()
-z = Z([aviso(4, AGORA - timedelta(hours=3), "📂 *D4* — vou guardar em X às 16:00."),
-       {"id": "m", "sender": "AI", "createdAt": iso(AGORA - timedelta(hours=2)), "content": "✅ *D4* guardado: 2"},
-       resposta("nao pasta d4", AGORA - timedelta(minutes=3))])
-zera()
-pc.rodada(z, AGORA, {}, d)
-assert z.enviados() and z.enviados()[0].startswith("👍 *D4*: os arquivos já estavam guardados"), z.enviados()
-# caso Dra. Danielle (17/11): a Za.Ia grava "*Annie*:" + quebra + "✅ *D9* ..." e o plantão reiniciado refazia o D9 a cada 6 h
-for marca in ("*Annie*:\n✅ *D9* guardado: 10 arquivo(s) em X.", "*Annie*:\n⚠️ *D9*: a pasta é X, mas os arquivos não"):
-    z = Z([aviso(9, AGORA - timedelta(days=2), "📂 *D9* — vou guardar em X às 00:30."),
-           {"id": "m9", "sender": "AI", "createdAt": iso(AGORA - timedelta(days=2) + timedelta(hours=1)), "content": marca}])
-    zera()
-    ponte.chamadas.clear()
-    pc.rodada(z, AGORA, {}, d)
-    assert not ponte.chamadas and not z.enviados(), (marca, z.enviados())
-z = Z([aviso(9, AGORA - timedelta(days=2), "📂 *D9* — vou guardar em X às 00:30."),
-       {"id": "m9", "sender": "AI", "createdAt": iso(AGORA - timedelta(days=1)), "content": "*Annie*:\n✅ *D9* guardado: 3"},
-       resposta("NÃO PASTA D9", AGORA - timedelta(minutes=3))])
-zera()
-pc.rodada(z, AGORA, {}, d)
-assert z.enviados() and z.enviados()[0].startswith("👍 *D9*: os arquivos já estavam guardados"), z.enviados()
-print("OK — NÃO PASTA impede, PASTA guarda na hora, NÃO depois de guardado só informa")
+p = liga(Ponte([{"id": "p2", "caminho": "Processos › TRABALHISTA › Ana Souza Lima", "area": "TRABALHISTA"}]))
+pc._nomes_ej[CLI] = ["ANA SOUZA LIMA"]
+lote(nome="Ana")
+roda(Z(), AGORA)
+assert p.chamadas[0]["pasta_id"] == "p2" and not p.conferidos
+print("OK — nome curto na Za.Ia acha a pasta pelo EasyJur")
 
-# 5) sem pasta e sem pedido: espera o advogado; pasta nova só no caso pós-reunião; várias pastas: escolha
-ponte = Ponte([])
-liga(ponte)
-z = Z([aviso(5, AGORA - timedelta(hours=2), "📂 *D5* — não achei a pasta deste cliente em Processos.")])
+# 5) várias pastas: ganha a da área do caso, sem dúvida; sem área que decida, escolhe e manda tudo para A conferir
 zera()
-pc.rodada(z, AGORA, {}, d)
-assert not ponte.chamadas and not z.enviados(), "sem pasta e sem resposta: não faz nada sozinho"
-z = Z([aviso(6, AGORA - timedelta(hours=2), "📂 *D6* — o cliente ainda não tem pasta. Como os documentos foram "
-                                            "pedidos depois da reunião, vou criar a pasta Processos › TRABALHISTA › "
-                                            "Ana Souza e guardar às 17:00.")])
-zera()
-pc.rodada(z, AGORA, {}, d)
-assert ponte.chamadas[-1]["criar"] and ponte.chamadas[-1]["area"] == "TRABALHISTA", ponte.chamadas
-assert "Pasta nova criada" in z.enviados()[0], z.enviados()
-z = Z([aviso(7, AGORA - timedelta(minutes=10), "📂 *D7* — o cliente ainda não tem pasta. Como os documentos foram "
-                                               "pedidos depois da reunião, vou criar a pasta Processos › TRABALHISTA › "
-                                               "Ana Souza e guardar às 18:50."),
-       resposta("PASTA D7 família", AGORA - timedelta(minutes=5))])
-zera()
-pc.rodada(z, AGORA, {}, d)
-assert ponte.chamadas[-1]["area"] == "FAMÍLIA" and ponte.chamadas[-1]["nome_pasta"] == "Ana Souza", ponte.chamadas[-1]
-ponte = Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza"},
-               {"id": "p2", "caminho": "Processos › CÍVEL › Ana Souza Reis"}])
-liga(ponte)
-z = Z([aviso(8, AGORA - timedelta(minutes=10), "📂 *D8* — achei mais de uma pasta com esse nome:\n1) a\n2) b"),
-       resposta("PASTA D8 2", AGORA - timedelta(minutes=5))])
-zera()
-pc.rodada(z, AGORA, {}, d)
-assert ponte.chamadas[-1]["escolha"] == 2 and "CÍVEL" in z.enviados()[0], z.enviados()
-print("OK — sem pasta espera o advogado; pasta nova só no pós-reunião (área trocável); escolha entre várias")
+duas = [{"id": "prev", "caminho": "Processos › PREVIDENCIÁRIO › Ana Souza Lima", "area": "PREVIDENCIÁRIO",
+         "modificado": "2026-11-20T10:00:00Z"},
+        {"id": "trab", "caminho": "Processos › TRABALHISTA › Ana Souza Lima", "area": "TRABALHISTA",
+         "modificado": "2026-11-01T10:00:00Z"}]
+liga(Ponte(duas))
+esc = pc.escolher_pasta("Ana Souza Lima", CLI, "TRABALHISTA", "", d)
+assert esc["id"] == "trab" and not esc["duvida"], esc
+esc = pc.escolher_pasta("Ana Souza Lima", CLI, "CÍVEL", "", d)
+assert esc["id"] == "prev" and "2 pastas possíveis" in esc["duvida"], esc    # empate: a mexida por último
+p = liga(Ponte(duas))
+lote(area="CÍVEL")
+ia = IA()
+roda(Z(), AGORA, ia)
+assert len(p.conferidos) == 2 and all("Escolha da pasta" in c["motivo"] for c in p.conferidos) and not ia.textos
+print("OK — várias pastas: área do caso decide; empate vai para A conferir")
 
-# 6) o aviso de documento ganha o bloco com o código seguinte
+# 6) sem pasta: cria com o nome do EasyJur; só primeiro nome e sem EasyJur: cria com o telefone e marca para conferir
+zera()
+p = liga(Ponte([]))
+pc._nomes_ej[CLI] = ["ANA SOUZA LIMA"]
+lote(nome="Ana")
+roda(Z(), AGORA)
+assert p.criadas == ["Processos › TRABALHISTA › Ana Souza Lima"] and not p.conferidos, (p.criadas, p.conferidos)
+zera()
+p = liga(Ponte([]))
+pc._nomes_ej[CLI] = []
+lote(nome="Ana Cliente Fernanda")
+roda(Z(), AGORA)
+assert p.criadas == [f"Processos › TRABALHISTA › Ana ({CLI})"] and len(p.conferidos) == 2, (p.criadas, p.conferidos)
+assert "primeiro nome" in p.conferidos[0]["motivo"]
+print("OK — sem pasta: cria (com o telefone quando só há o primeiro nome) e marca para conferir")
+
+# 7) a Za.Ia ainda não salvou todos os arquivos no Drive: tenta de novo, sem repetir os já guardados
+zera()
+p = liga(Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima"}],
+               midias=[{"id": "a1", "nome": "RG.jpg"}]))
+lote(esperados=2)
+roda(Z(), AGORA)
+assert len(pc.ler_estado()["fila"]) == 1
+p.midias = [{"id": "a2", "nome": "CTPS.pdf"}]
+roda(Z(), AGORA + timedelta(minutes=5))      # antes da próxima tentativa: espera
+assert len(p.chamadas) == 1
+roda(Z(), AGORA + timedelta(minutes=11))
+assert len(p.chamadas) == 2 and not pc.ler_estado()["fila"]
+print("OK — arquivo que ainda não estava no Drive é guardado na volta seguinte")
+
+# 8) 2ª revisão: uma vez por dia depois das 7h, com a pasta inteira
+zera()
+p = liga(Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima"}]))
+lote()
+ia = IA()
+roda(Z(), AGORA, ia)
+p.docs["p1"].append({"id": "a9", "nome": "Certidão de Maria Pereira.pdf"})
+cedo = AGORA.replace(hour=9) + timedelta(days=1)     # 6h em Belém: ainda não
+roda(Z(), cedo, ia)
+assert not any(seg for _, seg in ia.textos)
+roda(Z(), cedo + timedelta(hours=2), ia)
+assert [seg for _, seg in ia.textos].count(True) == 1 and p.conferidos[-1]["id"] == "a9", p.conferidos
+assert "2ª revisão" in p.conferidos[-1]["motivo"] and not pc.ler_estado()["revisar"]
+roda(Z(), cedo + timedelta(hours=3), ia)
+assert [seg for _, seg in ia.textos].count(True) == 1
+print("OK — 2ª revisão uma vez por dia, com a pasta inteira")
+
+# 9) avisos antigos com código D sem resposta entram na fila; guardados (✅) e recusados (NÃO PASTA) não
+zera()
+p = liga(Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima"}]))
+
+
+def aviso(cod, quando):
+    return {"sender": "AI", "createdAt": quando.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+            "content": f"📎 *DOCUMENTO DE CLIENTE — Ana Souza Lima ({CLI})*\nChegaram 2 arquivos pelo WhatsApp em "
+                       f"27/11 10:00 a 10:05:\n• Foto: RG\n(último às 27/11 10:05)\n\n📂 *D{cod}* — não achei a pasta"}
+
+
+t = datetime(2026, 11, 27, 13, 20, tzinfo=timezone.utc)
+priv = [aviso(1, t), aviso(2, t), {"sender": "AI", "createdAt": "2026-11-27T14:00:00.000Z", "content": "✅ *D2* guardado"},
+        aviso(3, t), {"sender": "CONTACT", "createdAt": "2026-11-27T14:00:00.000Z", "content": "NÃO PASTA D3"},
+        aviso(4, t - timedelta(days=9))]
+assert [a["codigo"] for a in pc.avisos_antigos(priv, AGORA, d)] == ["1"]
+z = Z(priv)
+roda(z, AGORA)
+assert len(p.chamadas) == 1 and p.chamadas[0]["pasta_id"] == "p1" and not z.enviados()
+roda(z, AGORA + timedelta(minutes=10))
+assert len(p.chamadas) == 1                                   # não entra de novo
+print("OK — avisos antigos sem resposta são guardados sozinhos, uma vez")
+
+# 10) o aviso de documento põe o lote na fila e não leva mais código D
 liga(Ponte([{"id": "p1", "caminho": "Processos › FAMÍLIA › Ana Souza Lima"}]))
 from teste_aviso_documento import Z as ZA, zera as zera_ad, AGORA as AG
+zera()
 zera_ad()
-priv = [{"sender": "AI", "createdAt": "2026-11-01T10:00:00.000Z", "content": "antigo 📂 *D3* — x"}]
-za = ZA(nome="Ana Souza Cliente Fernanda", privado=priv)
+za = ZA(nome="Ana Souza Cliente Fernanda", privado=[])
 ad.rodada(za, AG, {}, d, [])
 txt = [a["texto"] for f, a in za.env if f == "enviar_mensagem"][0]
-assert "📂 *D4* — vou guardar em Processos › FAMÍLIA › Ana Souza Lima" in txt and "NÃO PASTA D4" in txt, txt
-print("OK — aviso de documento de cliente leva o código D e o destino dos arquivos")
-
-# 7) caso Dra. Danielle (28/11): contato salvo só com o primeiro nome acha a pasta pelo cadastro do EasyJur
-import os
-os.environ["EASYJUR_TOKEN"] = "x"
-pc._nomes_ej.clear()
-pc._nomes_ej[CLI] = ["ANA SOUZA LIMA"]
-liga(Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima"}]))
-b = pc.bloco_aviso(9, "Ana", {"id": "c1", "phone": CLI}, cli_msgs, [], d.DANIELLE, AGORA, d)
-assert "vou guardar em Processos › TRABALHISTA › Ana Souza Lima › Docs de Prova" in b, b
-pc._nomes_ej[CLI] = []
-b = pc.bloco_aviso(10, "Ana", {"id": "c1", "phone": CLI}, cli_msgs, [], d.DANIELLE, AGORA, d)
-assert "salvo só como" in b and "a cada 2 horas" in b, b
-# aviso antigo "salvo só como" sem resposta: a pasta passa a existir pelo EasyJur e os arquivos vão sozinhos, uma vez
-pc._nomes_ej[CLI] = ["Ana Souza Lima"]
-ponte = Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima"}])
-liga(ponte)
-z = Z([aviso(11, AGORA - timedelta(hours=3), "📂 *D11* — o contato está salvo só como \"Ana\" na Za.Ia e assim não "
-                                             "acho a pasta dele. Salve o nome completo e responda *PASTA D11*.")])
-zera()
-z.privado[0]["content"] = z.privado[0]["content"].replace("Ana Souza (", "Ana (")
-pc._tentado.clear()
-pc.rodada(z, AGORA, {}, d)
-assert len(ponte.chamadas) == 1 and ponte.chamadas[0]["nome"] == "ana souza lima", ponte.chamadas
-assert z.enviados()[0].startswith("✅ *D11* guardado"), z.enviados()
-# sem pasta: procura de novo só depois de 2 horas e não manda nada
-ponte = Ponte([])
-liga(ponte)
-pc._nomes_ej[CLI] = []
-z = Z([aviso(12, AGORA - timedelta(hours=3), "📂 *D12* — não achei a pasta deste cliente em Processos.")])
-z.privado[0]["content"] = z.privado[0]["content"].replace("Ana Souza (", "Ana Pereira (")
-zera()
-pc._tentado.clear()
-pc.rodada(z, AGORA, {}, d)
-assert not ponte.chamadas and not z.enviados() and pc._tentado
-pc._nomes_ej[CLI] = ["Ana Souza Lima"]
-liga(Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima"}]))
-pc._estado["ultima"] = None
-pc.rodada(z, AGORA + timedelta(minutes=30), {}, d)
-assert not z.enviados(), "antes de 2 horas não procura de novo"
-pc._estado["ultima"] = None
-pc.rodada(z, AGORA + timedelta(hours=2, minutes=5), {}, d)
-assert z.enviados() and z.enviados()[0].startswith("✅ *D12*"), z.enviados()
-del os.environ["EASYJUR_TOKEN"]
-print("OK — nome curto ou sem pasta: acha pelo cadastro do EasyJur e procura de novo a cada 2 horas")
+assert "📂" not in txt and "PASTA" not in txt, txt
+fila = pc.ler_estado()["fila"]
+assert len(fila) == 1 and fila[0]["esperados"] == 2 and fila[0]["area"] == "FAMÍLIA", fila
+print("OK — aviso de documento sem pergunta, lote na fila")
