@@ -22,7 +22,7 @@ BRT = timezone(timedelta(hours=-3))
 FORA = {"PARTICULAR", "PRIVADO", "RELATORIO AUTOMATICO"}
 # id EasyJur -> (como chamar, WhatsApp). Quem não está aqui ainda não recebe (falta o número).
 EQUIPE = {344269: ("Dra. Danielle", "5594992048054"), 378457: ("Dra. Fernanda", "5594991742534"),
-          344268: ("Dr. Lucas", "5524992432455")}
+          344268: ("Dr. Lucas", "5524992432455"), 372515: ("Dra. Diva", "5594992095958")}
 MAX_ITENS = 8
 
 
