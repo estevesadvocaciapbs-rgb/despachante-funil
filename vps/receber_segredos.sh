@@ -1,6 +1,8 @@
 #!/bin/bash
 # Busca os segredos cifrados do ramo segredos-vps, decifra com a chave privada do VPS, grava em segredos.json
 # (chmod 600) e apaga o ramo. Mostra so os nomes, nunca os valores. (28/11/2026)
+# O VPS nao busca sozinho: depois do workflow "Segredos para o VPS", rodar este script pelo SSH. O plantao so
+# le os segredos novos quando recomeca (codigo novo no main ou a cada 6 h).
 set -e
 BASE=/home/escritorio/despachante
 C=$BASE/chaves
