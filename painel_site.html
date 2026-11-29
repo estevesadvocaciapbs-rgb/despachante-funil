@@ -236,7 +236,7 @@ function whats(){
 }
 
 /* ---------- timesheet e valor da hora (28/11) ---------- */
-var T={dia:0,pessoa:1,cliente:2,idcli:3,tipo:4,desc:5,cat:6,min:7,fonte:8,atraso:9,fatal:10};
+var T={dia:0,pessoa:1,cliente:2,idcli:3,tipo:4,desc:5,cat:6,min:7,fonte:8,atraso:9,fatal:10,ini:11,fim:12,dias:13,sess:14,valor:15};
 var V={pessoa:0,h:1,h90:2,itens:3,atraso:4,gerado:5,geradoH:6,recebido:7,recebidoH:8,hCom:9,hInt:10};
 var R={cli:0,id:1,hon:2,hon12:3,h:4,vh:5,rep:6,vhLiq:7,itens:8,quem:9,ult:10};
 function tsPeriodo(d){ var de=diaISO((d||F.dias)-1); return (D.timesheet||[]).filter(function(l){return l[T.dia]>=de;}); }
@@ -351,9 +351,9 @@ function clienteDetalhe(nome){
     '<div class="card" style="margin-bottom:14px"><h2 style="font-size:18px">'+esc(nome)+'</h2><p class="nota">'+(r&&r[R.quem]?'Trabalharam: '+esc(r[R.quem]):'')+(parado?' · <span class="st warn">parado há mais de 7 dias</span>':'')+'</p>'+
     '<div class="grid kpis">'+kpi('Honorários recebidos',brl(r?r[R.hon]:0))+kpi('Horas de trabalho',num(r?r[R.h]:0)+' h')+kpi('Valor por hora',r&&r[R.vh]?brl(r[R.vh]):'—')+kpi('Repasses a associados',brl(r?r[R.rep]:0))+'</div></div>'+
     '<div class="grid dois">'+
-    '<div class="card" style="grid-column:1/-1"><h2>Timesheet do cliente</h2><p class="nota">Últimos 12 meses. "De onde vem" diz se o tempo foi medido no Drive, tirado da agenda ou estimado pela tabela.</p>'+
-      tabela('cli-ts',[{t:'dia'},{t:'pessoa'},{t:'o quê'},{t:'tempo',num:1},{t:'de onde vem'}], ts.map(function(l){
-        return {v:[l[T.dia],l[T.pessoa],l[T.desc],l[T.min],l[T.fonte]], h:[br(l[T.dia]),esc(l[T.pessoa]),'<div class="desc">'+esc(tipoNome(l[T.tipo]))+(l[T.desc]?' · '+esc(l[T.desc]):'')+'</div>',fmtH(l[T.min]),'<span class="pill">'+esc(l[T.fonte])+'</span>']}; }),{vazio:'Nada nos últimos 12 meses.'})+'</div>'+
+    '<div class="card" style="grid-column:1/-1"><h2>Timesheet do cliente</h2><p class="nota">Últimos 12 meses. Cada peça mostra quando começou, quando terminou, em quantos dias e quanto rendeu (o que o cliente já pagou, dividido pelo tempo de cada peça). "De onde vem" diz se o tempo foi medido no Drive, lançado no EasyJur, tirado da agenda ou estimado pela tabela.</p>'+
+      tabela('cli-ts',[{t:'concluído'},{t:'pessoa'},{t:'o quê'},{t:'começou'},{t:'terminou'},{t:'dias',num:1},{t:'tempo',num:1},{t:'rendeu',num:1},{t:'de onde vem'}], ts.map(function(l){
+        return {v:[l[T.dia],l[T.pessoa],l[T.desc],l[T.ini],l[T.fim],l[T.dias]||0,l[T.min],l[T.valor]||0,l[T.fonte]], h:[br(l[T.dia]),esc(l[T.pessoa]),'<div class="desc">'+esc(tipoNome(l[T.tipo]))+(l[T.desc]?' · '+esc(l[T.desc]):'')+(l[T.sess]?'<div class="det">'+esc(l[T.sess])+'</div>':'')+'</div>',esc(l[T.ini]||'—'),esc(l[T.fim]||'—'),l[T.dias]?num(l[T.dias]):'—',fmtH(l[T.min]),l[T.valor]?brl(l[T.valor]):'—','<span class="pill">'+esc(l[T.fonte])+'</span>']}; }),{vazio:'Nada nos últimos 12 meses.'})+'</div>'+
     '<div class="card" style="grid-column:1/-1"><h2>Arquivos na pasta</h2><p class="nota">Mais recentes primeiro. Clique no nome para abrir no Drive.</p>'+
       tabela('cli-arq',[{t:'dia'},{t:'pessoa'},{t:'ação'},{t:'arquivo'}], arq.map(function(l){
         return {v:[l[A.data],l[A.pessoa],l[A.acao],l[A.arq]], h:[br(l[A.data]),esc(l[A.pessoa]),esc(l[A.acao]), l[A.link]?'<a href="'+esc(l[A.link])+'" target="_blank" rel="noopener">'+esc(l[A.arq])+'</a>':esc(l[A.arq])]}; }),{vazio:'Nenhum arquivo nos últimos 120 dias.'})+'</div>'+

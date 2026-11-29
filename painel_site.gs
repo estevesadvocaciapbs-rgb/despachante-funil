@@ -97,7 +97,8 @@ function dados(ficha) {
   var corte365 = Utilities.formatDate(new Date(Date.now() - 365 * 864e5), SITE_FUSO, 'yyyy-MM-dd');
   var timesheet = sAba(pl, 'Timesheet').filter(function (l) { return sTexto(l[0]) >= corte365; }).map(function (l) {
     return [sTexto(l[0]), l[1], l[2], String(l[3] || ''), l[5], String(l[6] || '').slice(0, 90), l[7], Number(l[8]) || 0,
-      l[9], l[10], sTexto(l[12])];
+      l[9], l[10], sTexto(l[12]), String(l[15] || ''), String(l[16] || ''), Number(l[17]) || 0,
+      String(l[18] || '').slice(0, 300), Number(l[19]) || 0];
   });
   // Valor da hora: pessoa, horas, horas 90d, itens, % atrasados, gerado, gerado/h, recebido, recebido/h, comerciais, internas
   var valorHora = sAba(pl, 'Valor da hora');

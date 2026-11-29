@@ -37,7 +37,7 @@ var PAINEL_RAIZES = {            // pasta-raiz -> como achar o cliente no caminh
   '1wZTPc2o0awmByhqYJQUp8MQ3b72O7NWN': 'escritorio'   // resto do Escritório (modelos, petições; sem cliente)
 };
 var PAINEL_FORA = ['Painel de Gestão'];   // pastas do Escritório que não são trabalho de cliente
-var PAINEL_COMPARTILHAR = ['12fAiFgU-TracmvfpMvoDGJ6QVqqMOiBw', '1jqVqavdpzNcFqCORzqfJCX1LY7Nm7mGS'];  // Processos e OC
+var PAINEL_COMPARTILHAR = ['1wZTPc2o0awmByhqYJQUp8MQ3b72O7NWN'];  // pasta Escritório (decisão de 28/11: pasta principal da equipe)
 var PAINEL_FOLGA_FATAL = 2;      // dias depois do prazo fatal em que a janela do prazo ainda conta
 var PAINEL_EVENTOS = { AUDIENCIA: 1, REUNIAO: 1, ATENDIMENTO: 1, LIGACAO: 1, DILIGENCIA: 1, PERICIA: 1, JULGAMENTO: 1,
   VIAGEM: 1, EVENTOS: 1, CONSULTORIA: 1 };   // tempo = duração lançada na agenda
@@ -393,7 +393,7 @@ function painelGravarEasyjur(prazos, clientes, extras) {
   var total = 0;
   [['_prazos_easyjur', prazos], ['_clientes_easyjur', clientes], ['_equipe_easyjur', extras.equipe],
     ['_agenda_easyjur', extras.agenda], ['_receitas_easyjur', extras.receitas],
-    ['_repasses_easyjur', extras.repasses]].forEach(function (par, i) {
+    ['_repasses_easyjur', extras.repasses], ['_timesheet_easyjur', extras.timesheets]].forEach(function (par, i) {
     if (i > 1) total += (par[1] || []).length;
     var linhas = par[1] || [];
     if (!linhas.length) return;
@@ -566,6 +566,28 @@ function pMesmaPessoa(a, b) {
   return curto.every(function (w) { return longo.indexOf(w) >= 0; });
 }
 
+var P_TS = null;   // última aba Timesheet montada nesta execução (pValorHora completa o valor de cada peça)
+var P_TS_CAB = ['concluído em', 'pessoa', 'cliente', 'id_cliente', 'processo', 'tipo', 'descrição',
+  'categoria', 'minutos', 'de onde vem o tempo', 'concluído atrasado', 'lançado em', 'prazo fatal', 'id_agenda',
+  'pasta', 'começou em', 'terminou em', 'dias em que trabalhou', 'sessões (dia, horário e minutos)',
+  'valor desta peça (R$)'];
+
+function pHoraTxt(v) { return v instanceof Date ? Utilities.formatDate(v, FUSO, 'HH:mm') : String(v || '').slice(0, 5); }
+function pDiaBr(dia) { return dia.slice(8, 10) + '/' + dia.slice(5, 7) + '/' + dia.slice(0, 4); }
+
+/** Início, fim, dias e o detalhe das sessões de trabalho (ex.: 2 h num dia + 3 h noutro). */
+function pResumoSessoes(lista) {
+  if (!lista.length) return ['', '', '', ''];
+  var l = lista.slice().sort(function (a, b) { var x = a.dia + a.ini, y = b.dia + b.ini; return x < y ? -1 : x > y ? 1 : 0; });
+  var dias = {};
+  l.forEach(function (s) { dias[s.dia] = 1; });
+  var u = l[l.length - 1];
+  return [pDiaBr(l[0].dia) + (l[0].ini ? ' ' + l[0].ini : ''), pDiaBr(u.dia) + (u.fim ? ' ' + u.fim : ''),
+    Object.keys(dias).length, l.map(function (s) {
+      return pDiaBr(s.dia).slice(0, 5) + (s.ini ? ' ' + s.ini + '–' + s.fim : '') + ' (' + s.min + ' min)';
+    }).join('; ').slice(0, 1000)];
+}
+
 function pTimesheet(pastas, porId, ajustes, arqs) {
   var agenda = pLerTabela('_agenda_easyjur');
   if (!agenda.length) return;
@@ -581,6 +603,7 @@ function pTimesheet(pastas, porId, ajustes, arqs) {
     var em = String(a['email'] || '').toLowerCase();
     (sess[String(a['id_pasta_cliente'])] = sess[String(a['id_pasta_cliente'])] || []).push({
       dia: dataTexto(a['data']), min: Number(a['minutos']) || 0, arquivo: a['arquivo'],
+      ini: pHoraTxt(a['início']), fim: pHoraTxt(a['fim']),
       pessoa: em && em !== escritorio && equipe[em] ? equipe[em].nome : '', usada: false });
   });
 
@@ -605,30 +628,45 @@ function pTimesheet(pastas, porId, ajustes, arqs) {
     });
   });
 
+  // horas lançadas à mão no timesheet do EasyJur, por item da agenda
+  var ej = {};
+  pLerTabela('_timesheet_easyjur').forEach(function (t) {
+    var k = String(t['id_agenda']), n = t['responsavel'] || '';
+    (ej[k] = ej[k] || {})[n] = (ej[k][n] || 0) + (Number(t['minutos']) || 0);
+  });
+
   var linhas = [];
   itens.forEach(function (x) {
     var it = x.it, resp = it['advogado'] || '(sem responsável)', base = [String(it['conclusao']).slice(0, 10)];
-    var porPessoa = {}, medido = 0;
+    var porPessoa = {}, sessDe = {}, medido = 0;
     (x.sess || []).forEach(function (s) {
       var p = s.pessoa || resp;
       porPessoa[p] = (porPessoa[p] || 0) + s.min;
+      (sessDe[p] = sessDe[p] || []).push(s);
       medido += s.min;
     });
-    var fonte, partes;
-    if (PAINEL_EVENTOS[it['tipo']] && pDuracao(it)) { fonte = 'duração da agenda'; partes = [[resp, pDuracao(it)]]; }
-    else if (medido > 0) {
+    var fonte, partes, inf = ej[String(it['id'])];
+    if (medido > 0) {
       fonte = 'medido no Drive';
       partes = Object.keys(porPessoa).filter(function (p) { return porPessoa[p] > 0; })
-        .map(function (p) { return [p, porPessoa[p]]; });
+        .map(function (p) { return [p, porPessoa[p], pResumoSessoes(sessDe[p])]; });
+    } else if (inf) {
+      fonte = 'lançado no timesheet do EasyJur';
+      partes = Object.keys(inf).map(function (n) { return [n || resp, inf[n], ['', '', '', '']]; });
+    } else if (PAINEL_EVENTOS[it['tipo']] && pDuracao(it)) {
+      var d = String(it['data'] || base[0]).slice(0, 10);
+      fonte = 'duração da agenda';
+      partes = [[resp, pDuracao(it), pResumoSessoes([{ dia: d, ini: pHoraTxt(it['hora_inicio']),
+        fim: pHoraTxt(it['hora_fim']), min: pDuracao(it) }])]];
     } else {
       fonte = (x.sess || []).length ? 'tabela (arquivo sem histórico)' : 'tabela';
-      partes = [[resp, pMinPadrao(it, tabela)]];
+      partes = [[resp, pMinPadrao(it, tabela), ['', '', '', '']]];
     }
     partes.forEach(function (pp) {
       linhas.push([pData(base[0]), pp[0], x.nome, String(it['id_cliente'] || ''), String(it['processo'] || ''), it['tipo'],
         String(it['descricao'] || '').slice(0, 120), x.corrigir ? 'corrigir (prazo sem cliente)' : x.cat, pp[1], fonte,
         x.atrasado ? 'sim' : '', it['cadastro'] ? pData(it['cadastro']) : '', it['fatal'] ? pData(it['fatal']) : '',
-        String(it['id']), x.pasta ? x.pasta.nome : '']);
+        String(it['id']), x.pasta ? x.pasta.nome : ''].concat(pp[2], ['']));
     });
   });
   // trabalho na pasta do cliente sem prazo ou tarefa concluída por perto
@@ -638,20 +676,25 @@ function pTimesheet(pastas, porId, ajustes, arqs) {
     sess[pid].forEach(function (s) {
       if (s.usada || s.min <= 0) return;
       var k = pid + '|' + s.dia + '|' + (s.pessoa || '');
-      (porPasta[k] = porPasta[k] || { pid: pid, dia: s.dia, pessoa: s.pessoa, min: 0 }).min += s.min;
+      var g = porPasta[k] = porPasta[k] || { pid: pid, dia: s.dia, pessoa: s.pessoa, min: 0, sess: [] };
+      g.min += s.min; g.sess.push(s);
     });
   });
   Object.keys(porPasta).forEach(function (k) {
     var g = porPasta[k], pa = porId[g.pid], cl = cliDaPasta[g.pid] || [pa ? pa.nome : '', ''];
     linhas.push([pData(g.dia), g.pessoa || 'sem responsável (conta do escritório)', cl[0], cl[1], '', 'DRIVE',
       'trabalho na pasta sem prazo ou tarefa concluída no EasyJur', 'cliente', g.min, 'medido no Drive', '', '', '', '',
-      pa ? pa.nome : '']);
+      pa ? pa.nome : ''].concat(pResumoSessoes(g.sess), ['']));
   });
   linhas.sort(function (a, b) { return b[0] - a[0]; });
-  pEscrever('Timesheet', ['concluído em', 'pessoa', 'cliente', 'id_cliente', 'processo', 'tipo', 'descrição',
-    'categoria', 'minutos', 'de onde vem o tempo', 'concluído atrasado', 'lançado em', 'prazo fatal', 'id_agenda',
-    'pasta'], linhas, [[1, 'dd/MM/yyyy'], [4, '@'], [5, '@'], [12, 'dd/MM/yyyy'], [13, 'dd/MM/yyyy'], [14, '@']]);
+  P_TS = linhas;
+  pEscreverTimesheet();
   Logger.log('Timesheet: ' + linhas.length + ' linha(s) de ' + itens.length + ' item(ns) concluído(s)');
+}
+
+function pEscreverTimesheet() {
+  pEscrever('Timesheet', P_TS_CAB, P_TS, [[1, 'dd/MM/yyyy'], [4, '@'], [5, '@'], [12, 'dd/MM/yyyy'], [13, 'dd/MM/yyyy'],
+    [14, '@'], [16, '@'], [17, '@'], [20, 'R$ #,##0']]);
 }
 
 function pValorHora() {
@@ -699,6 +742,14 @@ function pValorHora() {
     x.min += m; x.itens++; x.porPessoa[pe.nome] = (x.porPessoa[pe.nome] || 0) + m;
     if (dia > x.ult) x.ult = dia;
   });
+  // valor de cada peça = o que o cliente pagou × (minutos da peça ÷ todos os minutos gastos com o cliente)
+  if (P_TS) {
+    P_TS.forEach(function (l) {
+      var x = cli[String(l[3] || '')];
+      l[19] = x && x.min && x.receita && l[8] ? Math.round(x.receita * l[8] / x.min) : '';
+    });
+    pEscreverTimesheet();
+  }
   // parte de cada pessoa no que o cliente pagou, pelas horas
   Object.keys(cli).forEach(function (k) {
     var x = cli[k];

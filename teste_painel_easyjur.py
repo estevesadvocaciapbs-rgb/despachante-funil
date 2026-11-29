@@ -31,6 +31,11 @@ class FakeEJ:
                                   "datas": {"pagamento": "2026-11-21"}, "valores": {"valor": 870}},
                                  {"id": 61, "id_fornecedor": 77, "status": "Cancelado", "valores": {"valor": 1}}]}
             return {"data": []}
+        if ferr == "list_timesheets":
+            assert x["status_timesheet"] == "C"
+            return {"data": [{"id_agenda": 7, "nome_responsavel": "Adv Teste", "tempo_timesheet": "01:30:00",
+                              "data_timesheet": "2026-11-12"},
+                             {"id_agenda": 7, "nome_responsavel": "Adv Teste", "tempo_timesheet": "00:00:00"}]}
         if ferr == "get_pessoa":
             return {"data": {"nome": "Adv Teste"}}
         if ferr == "list_agenda":

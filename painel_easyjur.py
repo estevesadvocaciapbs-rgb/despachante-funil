@@ -124,11 +124,24 @@ def repasses(ej):
     return lista
 
 
+def timesheets(ej):
+    """Horas lançadas à mão no timesheet do EasyJur (só os concluídos). Entram quando o Drive não mediu o tempo."""
+    lista = []
+    for t in _todas(ej, "list_timesheets", status_timesheet="C"):
+        h = [int(x or 0) for x in (str(t.get("tempo_timesheet") or "0:0:0").split(":") + ["0", "0"])[:3]]
+        m = h[0] * 60 + h[1] + (1 if h[2] >= 30 else 0)
+        if m <= 0 or not t.get("id_agenda"):
+            continue
+        lista.append({"id_agenda": t.get("id_agenda"), "responsavel": _texto(t.get("nome_responsavel")),
+                      "minutos": m, "data": t.get("data_timesheet") or ""})
+    return lista
+
+
 def rodada(ej, ponte=ponte_padrao, agora=None, gravar=True):
     hoje = (agora or datetime.now(timezone.utc)).astimezone(BRT).date()
     pz, cl = prazos(ej, hoje), clientes_ativos(ej)
     extras = {"equipe": equipe(ej), "agenda": agenda_concluida(ej), "receitas": receitas_pagas(ej),
-              "repasses": repasses(ej)}
+              "repasses": repasses(ej), "timesheets": timesheets(ej)}
     abertos = sum(1 for p in pz if p["status"] not in ("C", "S"))
     _log(f"{len(pz)} prazo(s) entre {hoje - timedelta(days=JANELA_DIAS):%d/%m} e "
          f"{hoje + timedelta(days=JANELA_DIAS):%d/%m} ({abertos} em aberto); {len(cl)} cliente(s) com processo ativo")

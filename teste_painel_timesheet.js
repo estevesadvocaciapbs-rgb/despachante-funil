@@ -44,7 +44,7 @@ tabela('_agenda_easyjur', [
   { id: 6, tipo: 'PRAZO', advogado: 'Sem Data', conclusao: '' }
 ]);
 const arqs = [
-  { origem: 'equipe', id_pasta_cliente: 'P1', data: '2026-11-05', minutos: 40, email: 'escritorio@exemplo.com' },
+  { origem: 'equipe', id_pasta_cliente: 'P1', data: '2026-11-05', minutos: 40, email: 'escritorio@exemplo.com', 'início': '14:00', fim: '14:40' },
   { origem: 'equipe', id_pasta_cliente: 'P1', data: '2026-11-06', minutos: 20, email: 'beatriz@exemplo.com' },
   { origem: 'equipe', id_pasta_cliente: 'P1', data: '2026-11-25', minutos: 30, email: 'escritorio@exemplo.com' },
   { origem: 'automático (WhatsApp)', id_pasta_cliente: 'P1', data: '2026-11-05', minutos: 99 }
@@ -56,13 +56,19 @@ tabela('_receitas_easyjur', [
 tabela('_repasses_easyjur', [{ grupo: 'associados', id_receita: 50, recebedor: 'ANA INVENTADA (CADASTRO ANTIGO)', valor: 900, data: '2026-11-21', status: 'Pago' },
   { grupo: 'associados', id_receita: 50, recebedor: 'Ana Lima', valor: 100, data: '2026-11-22', status: 'Aberto' }]);
 
+// recurso antigo (id 3) tem 2 h lançadas no timesheet do EasyJur: vale mais que a tabela
+tabela('_timesheet_easyjur', [{ id_agenda: '3', responsavel: 'Ana Inventada Lima', minutos: 90 },
+  { id_agenda: '3', responsavel: 'Ana Inventada Lima', minutos: 30 }]);
 ctx.pTimesheet([pasta], { P1: pasta }, {}, arqs);
 const ts = escritas['Timesheet'];
 const por = id => ts.filter(l => l[13] === String(id));
 igual(por(1).map(l => [l[1], l[8], l[9], l[10]]).sort(),
   [['Ana Inventada Lima', 40, 'medido no Drive', 'sim'], ['Beatriz Inventada Souza', 20, 'medido no Drive', 'sim']]);
 igual(por(2).map(l => [l[8], l[9]]), [[90, 'duração da agenda']]);
-igual(por(3).map(l => [l[8], l[9]]), [[240, 'tabela']]);
+igual(por(3).map(l => [l[8], l[9]]), [[120, 'lançado no timesheet do EasyJur']]);
+const anaReplica = por(1).find(l => l[1] === 'Ana Inventada Lima');
+igual(anaReplica.slice(15, 19), ['05/11/2026 14:00', '05/11/2026 14:40', 1, '05/11 14:00–14:40 (40 min)']);
+igual(por(2)[0].slice(15, 17), ['15/11/2026 09:00', '15/11/2026 10:30']);
 assert.strictEqual(por(4)[0][7], 'comercial');
 assert.strictEqual(por(5)[0][7], 'corrigir (prazo sem cliente)');
 assert.strictEqual(por(6).length, 0);
@@ -71,14 +77,16 @@ igual(solta.map(l => [l[8], l[2], l[3]]), [[30, 'Cliente Teste da Silva', '900']
 
 ctx.pValorHora();
 const vh = escritas['Valor da hora'], ana = vh.find(l => l[0] === 'Ana Inventada Lima');
-// horas da Ana no cliente: 40 + 90 + 240 = 370 min; cliente: 370 + 20 (Beatriz) + 30 (sem responsável) = 420
-assert.strictEqual(ana[5], Math.round(3000 * 370 / 420));       // honorários gerados
+// horas da Ana no cliente: 40 + 90 + 120 = 250 min; cliente: 250 + 20 (Beatriz) + 30 (sem responsável) = 300
+assert.strictEqual(ana[5], 2500);                               // honorários gerados
+// valor da réplica da Ana: 3000 × 40 / 300
+assert.strictEqual(escritas['Timesheet'].find(l => l[13] === '1' && l[1] === 'Ana Inventada Lima')[19], 400);
 assert.strictEqual(ana[7], 900);                                // repasse recebido
 const rc = escritas['Rentabilidade por cliente'][0];
 assert.strictEqual(rc[2], 3000);                                // reembolso fora
-assert.strictEqual(rc[4], 7);                                   // 420 min
-assert.strictEqual(rc[5], Math.round(3000 / 7));
-assert.strictEqual(rc[7], Math.round(2000 / 7));                // repasse em aberto também sai do líquido                // líquido do repasse ao associado
+assert.strictEqual(rc[4], 5);                                   // 300 min
+assert.strictEqual(rc[5], 600);
+assert.strictEqual(rc[7], 400);                // repasse em aberto também sai do líquido                // líquido do repasse ao associado
 
 // pasta por nome e sobrenome; empate não escolhe
 const pastas = ['Joana Maria Pereira', 'Joana Souza', 'Carlos Alberto x Banco'].map((n, i) => {
