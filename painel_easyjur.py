@@ -3,7 +3,10 @@
 Duas vezes por dia (6h40 e 19h55 de Belém) manda para a planilha "Painel de Gestão – produtividade e custos":
 - os prazos (agenda tipo PRAZO) de 7 dias atrás a 7 dias à frente: data, lançamento, status, advogado, cliente e
   descrição;
-- os clientes com processo ativo (id da pessoa, nome e nº de processos).
+- os clientes com processo ativo (id da pessoa, nome e nº de processos);
+- (28/11) para o timesheet e o valor da hora: a equipe (usuários do EasyJur), todos os itens de agenda concluídos
+  desde o início (responsável, lançamento, prazo fatal e conclusão), as receitas pagas (honorários por cliente e
+  processo) e os repasses (despesas 3.4.02 sócios e 3.4.03 associados, ligadas à receita de origem).
 
 Quem cruza os prazos com as pastas do Drive (documento novo para o prazo?) é o painel.gs, no Google, logo depois
 (7h e 20h15). Roda no cron do VPS desde 28/11 (a API do EasyJur aceita o VPS; só a tela recusa), com o GitHub
@@ -21,6 +24,8 @@ import despachante
 from conversas_dia import BRT, ponte_padrao
 
 JANELA_DIAS = 7
+FORA_TIMESHEET = {"PARTICULAR", "PRIVADO", "RELATORIO AUTOMATICO"}   # compromisso pessoal ou gerado pelo sistema
+PLANOS_REPASSE = {73: "socios", 74: "associados"}                    # 3.4.02 e 3.4.03 do plano de contas
 _QUEBRADO = re.compile(r"[ÂÃ][\u0080-¿]")  # "Ã§", "Ã£", "Ãª"...
 
 
@@ -69,15 +74,69 @@ def clientes_ativos(ej):
     return list(por_id.values())
 
 
+def equipe(ej):
+    return [{"id": u.get("id"), "nome": _texto(u.get("nome")), "email": (u.get("email") or "").strip().lower(),
+             "tipo": u.get("tipo") or ""} for u in _todas(ej, "list_users", status="S")]
+
+
+def agenda_concluida(ej):
+    """Todo item de agenda concluído (até 3.000), menos os pessoais. A descrição vai curta: só serve para achar a peça."""
+    lista = []
+    for a in _todas(ej, "list_agenda", status="C"):
+        if (a.get("tipo") or "") in FORA_TIMESHEET:
+            continue
+        lista.append({"id": a.get("id"), "tipo": a.get("tipo") or "", "id_advogado": a.get("id_advogado") or "",
+                      "advogado": _texto(a.get("advogado")), "id_advogado2": a.get("id_advogado2") or "",
+                      "id_cliente": a.get("cliente") or "", "nome_cliente": _texto(a.get("nome_cliente")),
+                      "processo": a.get("processo") or "", "cadastro": a.get("data_cadastro") or "",
+                      "data": a.get("data") or "", "fatal": a.get("data_fim") or a.get("data") or "",
+                      "conclusao": a.get("data_conclusao") or "", "hora_inicio": a.get("hora_inicio") or "",
+                      "hora_fim": a.get("hora_fim") or "", "descricao": _texto(a.get("descricao"))[:160]})
+    return lista
+
+
+def receitas_pagas(ej):
+    lista = []
+    for r in _todas(ej, "list_receitas", status="P"):
+        v, d, t = r.get("valores") or {}, r.get("datas") or {}, r.get("tipo_receita") or {}
+        lista.append({"id": r.get("id"), "id_cliente": r.get("id_cliente") or "", "id_processo": r.get("id_processo") or "",
+                      "pagamento": d.get("pagamento") or d.get("competencia") or "",
+                      "valor": v.get("valor_liquido") if v.get("valor_liquido") is not None else (v.get("valor") or 0),
+                      "plano": _texto(t.get("descricao"))})
+    return lista
+
+
+def repasses(ej):
+    """Despesas de repasse (sócios e associados). Quem recebe é o fornecedor: o nome vem do cadastro da pessoa."""
+    lista, nomes = [], {}
+    for plano, grupo in PLANOS_REPASSE.items():
+        for d in _todas(ej, "list_despesas", id_plano_contas=plano):
+            if str(d.get("status") or "").lower().startswith("cancel"):
+                continue
+            f = d.get("id_fornecedor")
+            if f and f not in nomes:
+                nomes[f] = _texto(((ej.chamar("get_pessoa", pessoa_id=int(f)) or {}).get("data") or {}).get("nome"))
+            dt, v = d.get("datas") or {}, d.get("valores") or {}
+            lista.append({"id": d.get("id"), "grupo": grupo, "id_fornecedor": f or "", "recebedor": nomes.get(f, ""),
+                          "id_receita": d.get("id_receita_comissao") or "", "id_cliente": d.get("id_cliente") or "",
+                          "id_processo": d.get("id_processo") or "", "status": d.get("status") or "",
+                          "data": dt.get("pagamento") or dt.get("competencia") or "", "valor": v.get("valor") or 0})
+    return lista
+
+
 def rodada(ej, ponte=ponte_padrao, agora=None, gravar=True):
     hoje = (agora or datetime.now(timezone.utc)).astimezone(BRT).date()
     pz, cl = prazos(ej, hoje), clientes_ativos(ej)
+    extras = {"equipe": equipe(ej), "agenda": agenda_concluida(ej), "receitas": receitas_pagas(ej),
+              "repasses": repasses(ej)}
     abertos = sum(1 for p in pz if p["status"] not in ("C", "S"))
     _log(f"{len(pz)} prazo(s) entre {hoje - timedelta(days=JANELA_DIAS):%d/%m} e "
          f"{hoje + timedelta(days=JANELA_DIAS):%d/%m} ({abertos} em aberto); {len(cl)} cliente(s) com processo ativo")
+    _log("timesheet: " + ", ".join(f"{len(v)} {k}" for k, v in extras.items()))
     if gravar:
-        r = ponte("painel_easyjur", prazos=pz, clientes=cl)
-        _log(f"gravado no painel: {r.get('prazos')} prazo(s), {r.get('clientes')} cliente(s)")
+        r = ponte("painel_easyjur", prazos=pz, clientes=cl, extras=extras)
+        _log(f"gravado no painel: {r.get('prazos')} prazo(s), {r.get('clientes')} cliente(s), "
+             f"{r.get('extras', 0)} linha(s) do timesheet")
     return pz, cl
 
 

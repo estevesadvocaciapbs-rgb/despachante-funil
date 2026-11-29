@@ -5,20 +5,29 @@
  * GitHub).
  *
  * Fontes:
- *  - Drive (aqui mesmo, nos servidores do Google): arquivos criados ou editados nas pastas dos clientes. Em arquivo
- *    do Google (Documentos, Planilhas, Apresentações) o histórico de versões dá quem editou e quando; as versões da
- *    mesma pessoa com menos de 15 min de intervalo formam uma sessão de trabalho (mínimo de 5 min por sessão).
- *    Em .docx, PDF e imagem o Drive só guarda criação e última alteração: conta como atividade, com 0 minuto.
+ *  - Drive (aqui mesmo, nos servidores do Google): arquivos criados ou editados nas pastas dos clientes. O histórico
+ *    de versões (Documentos Google e também Word/PDF salvos pelo Drive para computador) dá quem editou e quando; as
+ *    versões da mesma pessoa com menos de 30 min de intervalo formam uma sessão (mínimo de 5 min por sessão). Sem
+ *    histórico, conta só criação e última alteração, com 0 minuto.
  *  - EasyJur: o despachante (GitHub, painel_easyjur.py) manda os prazos da semana e os clientes com processo ativo
  *    pela ação "painel_easyjur" do doPost (ver ponte_planilha.gs); o EasyJur recusa o IP do VPS.
  *  - WhatsApp: a planilha "Conversas WhatsApp – banco diário" (PLANILHA_ID, da ponte_planilha.gs).
  *
  * O Google não registra o tempo em que um arquivo ficou só aberto, sem edição, em nenhuma conta; isso não entra.
+ *
+ * Timesheet (28/11/2026): "quem fez" = responsável do item no EasyJur (cada um tem login lá; no Drive o login é um
+ * só). Tempo de um prazo ou tarefa = sessões de edição na pasta do cliente entre o lançamento e a conclusão (a
+ * janela fecha 2 dias depois do prazo fatal, para prazo esquecido aberto não puxar trabalho de outro). Audiência e
+ * reunião = duração da agenda. Sem sessão medida, vale a aba "Tempo padrão" (o histórico desde 2023 entra assim).
+ * Quando alguém salva com o próprio Google (e-mail na aba Equipe), a sessão vai para essa pessoa.
+ * Valor da hora = honorários recebidos do cliente (planos 1.1) ÷ horas de todo o trabalho naquele cliente, desde o
+ * início; cada pessoa leva a parte proporcional às horas dela. Recebido por hora = repasses que a pessoa recebeu
+ * (despesas 3.4.02/3.4.03) ÷ horas dela.
  * Rodar uma vez no editor: painelConfigurar() (abas e gatilhos das 7h e 20h) e painelInicial() (últimos 30 dias).
  */
 var PAINEL_ID = '';
 var PAINEL_DIAS_DIARIO = 3;      // cada rodada refaz os 3 últimos dias (pega edição tardia sem duplicar)
-var PAINEL_GAP_MIN = 15;         // pausa que fecha uma sessão de edição
+var PAINEL_GAP_MIN = 30;         // pausa que fecha uma sessão de edição (decisão de 27/11: menos de 30 min)
 var PAINEL_MIN_SESSAO = 5;       // minutos mínimos de uma sessão (uma versão só não tem duração no Drive)
 var PAINEL_PARADO_DIAS = 7;
 var PAINEL_RAIZES = {            // pasta-raiz -> como achar o cliente no caminho
@@ -28,6 +37,21 @@ var PAINEL_RAIZES = {            // pasta-raiz -> como achar o cliente no caminh
   '1wZTPc2o0awmByhqYJQUp8MQ3b72O7NWN': 'escritorio'   // resto do Escritório (modelos, petições; sem cliente)
 };
 var PAINEL_FORA = ['Painel de Gestão'];   // pastas do Escritório que não são trabalho de cliente
+var PAINEL_COMPARTILHAR = ['12fAiFgU-TracmvfpMvoDGJ6QVqqMOiBw', '1jqVqavdpzNcFqCORzqfJCX1LY7Nm7mGS'];  // Processos e OC
+var PAINEL_FOLGA_FATAL = 2;      // dias depois do prazo fatal em que a janela do prazo ainda conta
+var PAINEL_EVENTOS = { AUDIENCIA: 1, REUNIAO: 1, ATENDIMENTO: 1, LIGACAO: 1, DILIGENCIA: 1, PERICIA: 1, JULGAMENTO: 1,
+  VIAGEM: 1, EVENTOS: 1, CONSULTORIA: 1 };   // tempo = duração lançada na agenda
+var PAINEL_COMERCIAL = { ATENDIMENTO: 1, REUNIAO: 1, LIGACAO: 1, CONSULTORIA: 1 };   // sem cliente = captação
+var PAINEL_TEMPO_PADRAO = [   // palavra na descrição (sem acento) ou TIPO do EasyJur -> minutos
+  ['peticao inicial', 240], ['inicial', 240], ['contestacao', 240], ['replica', 120], ['recurso de revista', 300],
+  ['recurso ordinario', 240], ['apelacao', 240], ['contrarraz', 180], ['contraminuta', 180], ['agravo', 180],
+  ['embargos', 120], ['alegacoes finais', 120], ['razoes finais', 120], ['calculo', 120], ['quesito', 60],
+  ['impugna', 90], ['emenda', 60], ['execucao', 120], ['cumprimento de sentenca', 120], ['recurso', 240],
+  ['manifesta', 60], ['revis', 30], ['protocol', 20],
+  ['PRAZO', 60], ['TAREFA', 30], ['AUDITORIA', 30], ['SOLICITACAO', 20], ['OUTROS', 30], ['AUDIENCIA', 90],
+  ['REUNIAO', 45], ['ATENDIMENTO', 45], ['LIGACAO', 15], ['DILIGENCIA', 120], ['PERICIA', 120], ['JULGAMENTO', 60],
+  ['CONSULTORIA', 60], ['VIAGEM', 240], ['EVENTOS', 120]
+];
 var PAINEL_COLS = ['data', 'cliente', 'área', 'origem', 'pessoa', 'email', 'ação', 'início', 'fim', 'minutos',
   'custo (R$)', 'arquivo', 'tipo', 'caminho', 'link', 'id_arquivo', 'id_pasta_cliente', 'gravado em'];
 var PAINEL_PECAS = [  // palavra no prazo -> expressão que o nome do arquivo (sem acento) deve ter
@@ -80,14 +104,38 @@ function pTodas(params) {
   return lista;
 }
 
+var P_EQ_CAB = ['email (login do Google)', 'nome', 'custo da hora (R$, opcional)', 'função', 'id EasyJur',
+  'outros e-mails do Google', 'compartilhar o Drive? (SIM)'];
+
+/** e-mail -> {nome, custo}. Coluna A e coluna F (vários, separados por vírgula). */
 function pEquipe() {
   var sh = pAba('Equipe'), mapa = {};
   if (sh.getLastRow() > 1) {
-    sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().forEach(function (l) {
-      if (l[0]) mapa[String(l[0]).trim().toLowerCase()] = { nome: String(l[1] || l[0]), custo: Number(l[2]) || 0 };
+    sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues().forEach(function (l) {
+      var p = { nome: String(l[1] || l[0]), custo: Number(l[2]) || 0 };
+      [l[0]].concat(String(l[5] || '').split(/[,;\s]+/)).forEach(function (e) {
+        e = String(e || '').trim().toLowerCase();
+        if (e) mapa[e] = p;
+      });
     });
   }
   return mapa;
+}
+
+/** Põe na aba Equipe quem é usuário ativo do EasyJur e ainda não está lá (não mexe no que já foi escrito). */
+function pEquipeSincronizar() {
+  var sh = pAba('Equipe'), us = pLerTabela('_equipe_easyjur');
+  if (!us.length) return;
+  sh.getRange(1, 1, 1, P_EQ_CAB.length).setValues([P_EQ_CAB]).setFontWeight('bold');
+  var linhas = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues() : [];
+  var temId = {}, temNome = {};
+  linhas.forEach(function (l, i) { if (l[4]) temId[String(l[4])] = i; temNome[pNormal(l[1])] = i; });
+  us.forEach(function (u) {
+    var i = temId[String(u['id'])];
+    if (i === undefined) i = temNome[pNormal(u['nome'])];
+    if (i !== undefined) { if (!linhas[i][4]) sh.getRange(i + 2, 5).setValue(String(u['id'])); return; }
+    sh.appendRow([u['email'] || '', u['nome'], '', u['tipo'] || '', String(u['id']), '', '']);
+  });
 }
 
 // ------------------------------------------------------------------ onde está o arquivo (cliente pelo caminho)
@@ -155,8 +203,8 @@ function pSessoes(revs) {
 
 function pAtividades(f, desde, automatico) {
   var criado = new Date(f.createdTime), mod = new Date(f.modifiedTime), lista = [];
-  var nativo = f.mimeType.indexOf('application/vnd.google-apps.') === 0;
-  if (nativo && !automatico) {
+  // Word e PDF também têm versões quando são salvos pelo Google Drive para computador (cada salvamento = 1 versão)
+  if (!automatico) {
     try {
       var revs = (Drive.Revisions.list(f.id, {
         fields: 'revisions(modifiedTime,lastModifyingUser(displayName,emailAddress))', pageSize: 1000
@@ -195,13 +243,16 @@ function painelVarrer(dias) {
       'owners(displayName,emailAddress),lastModifyingUser(displayName,emailAddress))',
     pageSize: 1000
   });
-  var gravado = Utilities.formatDate(new Date(), FUSO, 'yyyy-MM-dd HH:mm'), novas = [];
+  var gravado = Utilities.formatDate(new Date(), FUSO, 'yyyy-MM-dd HH:mm'), novas = [], deOutros = [];
   arquivos.forEach(function (f) {
     if (Date.now() - t0 > 300000) throw new Error('varredura passou de 5 min; rode com menos dias');
     if (f.id === PAINEL_ID || f.id === PLANILHA_ID || !(f.parents || []).length) return;
     var onde = pOnde(f.parents[0]);
     if (!onde) return;
     var automatico = onde.raiz === 'whatsapp' || /^Conversa - /.test(f.name);
+    var dono = String(((f.owners || [])[0] || {}).emailAddress || '').toLowerCase();
+    if (dono && dono !== escritorio) deOutros.push([dono, (equipe[dono] || {}).nome || '', onde.cliente, f.name,
+      f.webViewLink || '', pDia(new Date(f.modifiedTime))]);
     pAtividades(f, desde, automatico).forEach(function (a) {
       var email = String((a.u || {}).emailAddress || '').toLowerCase();
       var origem = automatico ? 'automático (WhatsApp)'
@@ -236,6 +287,8 @@ function painelVarrer(dias) {
     sh.getRange(2, 1, todas.length, largura).setValues(todas);
     sh.getRange(2, 11, todas.length, 1).setNumberFormat('R$ #,##0.00');
   }
+  pEscrever('Arquivos de outras contas', ['dono do arquivo', 'pessoa da equipe', 'cliente', 'arquivo', 'link',
+    'última alteração'], deOutros);
   Logger.log('Arquivos: ' + novas.length + ' atividade(s) desde ' + corte + ' em ' + arquivos.length +
     ' arquivo(s) alterado(s); total na aba ' + todas.length);
   return novas.length;
@@ -282,6 +335,36 @@ function pAcharPasta(texto, pastas) {
   return melhor;
 }
 
+/** Como pAcharPasta e, se não achar, por nome e sobrenome: a pasta precisa começar pelo 1º nome do cliente e ter
+ * mais 1 palavra do nome dele; com duas pastas empatadas, nenhuma (melhor sem pasta do que pasta errada). */
+function pAcharPasta2(texto, pastas) {
+  var m = pAcharPasta(texto, pastas);
+  if (m) return { p: m, como: 'automático' };
+  var w = pPalavras(texto);
+  if (w.length < 2) return null;
+  var melhor = null, nota = 0, empate = false;
+  pastas.forEach(function (p) {
+    p.partes.forEach(function (parte) {
+      if (parte[0] !== w[0]) return;
+      var comum = parte.filter(function (x) { return w.indexOf(x) >= 0; }).length;
+      if (comum < 2) return;
+      if (comum > nota) { melhor = p; nota = comum; empate = false; } else if (comum === nota && melhor !== p) empate = true;
+    });
+  });
+  return melhor && !empate ? { p: melhor, como: 'nome e sobrenome' } : null;
+}
+
+var P_ACHADAS = {};
+/** Pasta de um cliente pelo nome: aba Ajustes de pasta primeiro, depois as duas buscas automáticas. */
+function pPastaDe(nome, pastas, porId, ajustes) {
+  var k = pNormal(nome);
+  if (!k) return null;
+  if (P_ACHADAS[k] !== undefined) return P_ACHADAS[k];
+  var r = ajustes[k] && porId[ajustes[k]] ? { p: porId[ajustes[k]], como: 'ajuste manual' } : pAcharPasta2(nome, pastas);
+  P_ACHADAS[k] = r;
+  return r;
+}
+
 function pAjustes() {
   var sh = pAba('Ajustes de pasta'), mapa = {};
   if (sh.getLastRow() === 0) {
@@ -305,8 +388,13 @@ function pLerTabela(nome) {
 }
 
 /** Ação "painel_easyjur" do doPost: o despachante manda prazos e clientes ativos; fica em abas ocultas. */
-function painelGravarEasyjur(prazos, clientes) {
-  [['_prazos_easyjur', prazos], ['_clientes_easyjur', clientes]].forEach(function (par) {
+function painelGravarEasyjur(prazos, clientes, extras) {
+  extras = extras || {};
+  var total = 0;
+  [['_prazos_easyjur', prazos], ['_clientes_easyjur', clientes], ['_equipe_easyjur', extras.equipe],
+    ['_agenda_easyjur', extras.agenda], ['_receitas_easyjur', extras.receitas],
+    ['_repasses_easyjur', extras.repasses]].forEach(function (par, i) {
+    if (i > 1) total += (par[1] || []).length;
     var linhas = par[1] || [];
     if (!linhas.length) return;
     var cab = Object.keys(linhas[0]), sh = pAba(par[0]);
@@ -318,7 +406,7 @@ function painelGravarEasyjur(prazos, clientes) {
   });
   var p = PropertiesService.getScriptProperties();
   p.setProperty('PAINEL_EASYJUR_EM', Utilities.formatDate(new Date(), FUSO, 'yyyy-MM-dd HH:mm'));
-  return { ok: true, prazos: (prazos || []).length, clientes: (clientes || []).length };
+  return { ok: true, prazos: (prazos || []).length, clientes: (clientes || []).length, extras: total };
 }
 
 // ------------------------------------------------------------------ abas montadas pelo script
@@ -354,11 +442,16 @@ function painelMontar() {
 
   // clientes com processo ativo no EasyJur -> pasta
   var ativos = {};  // id da pasta -> {id_pessoa, processos}
+  var achadas = [];
   pLerTabela('_clientes_easyjur').forEach(function (c) {
-    var aj = ajustes[pNormal(c['nome'])];
-    var p = aj ? porId[aj] : pAcharPasta(c['nome'], pastas);
+    var r = pPastaDe(c['nome'], pastas, porId, ajustes), p = r && r.p;
     if (p) ativos[p.id] = { id_pessoa: c['id_pessoa'], processos: Number(c['processos']) || 0 };
+    achadas.push([c['nome'], Number(c['processos']) || 0, p ? p.nome : '', p ? p.area : '',
+      r ? r.como : 'sem pasta no Drive (o cliente ainda não tem documento salvo)', p ? p.link : '']);
   });
+  achadas.sort(function (a, b) { return (a[2] ? 1 : 0) - (b[2] ? 1 : 0) || String(a[0]).localeCompare(String(b[0])); });
+  pEscrever('Pastas dos clientes', ['cliente (EasyJur)', 'processos ativos', 'pasta no Drive', 'área', 'como foi achada',
+    'link'], achadas);
 
   // última conversa no WhatsApp por cliente (id da pessoa no EasyJur)
   var conversa = {};
@@ -397,8 +490,7 @@ function painelMontar() {
   var linhas = [];
   pLerTabela('_prazos_easyjur').forEach(function (pz) {
     var nome = pz['nome_cliente'], desc = String(pz['descricao'] || '').replace(/\s+/g, ' ').trim();
-    var aj = ajustes[pNormal(nome)];
-    var pasta = aj ? porId[aj] : (pAcharPasta(nome, pastas) || pAcharPasta(desc, pastas));
+    var achou = pPastaDe(nome, pastas, porId, ajustes), pasta = achou ? achou.p : pAcharPasta(desc, pastas);
     var texto = pNormal(desc), peca = null;
     for (var i = 0; i < PAINEL_PECAS.length; i++) if (texto.indexOf(PAINEL_PECAS[i][0]) >= 0) { peca = PAINEL_PECAS[i]; break; }
     var desde = pz['data_cadastro'] ? pData(pz['data_cadastro']) : new Date(hoje - 15 * 864e5);
@@ -422,11 +514,245 @@ function painelMontar() {
   pEscrever('Prazos da semana', ['prazo', 'status', 'advogado', 'cliente (EasyJur)', 'descrição', 'peça',
     'pasta encontrada', 'arquivos novos desde o lançamento', 'exemplos', 'alerta', 'pasta'], linhas, [[1, 'dd/MM/yyyy']]);
 
+  pEquipeSincronizar();
+  pTimesheet(pastas, porId, ajustes, arqs);
+  pValorHora();
   pResumos();
   PropertiesService.getScriptProperties().setProperty('PAINEL_MONTADO_EM',
     Utilities.formatDate(new Date(), FUSO, 'yyyy-MM-dd HH:mm'));
   Logger.log('Painel: ' + pastas.length + ' pasta(s) de cliente, ' + Object.keys(ativos).length +
     ' com processo ativo achada(s), ' + parados.length + ' parado(s), ' + linhas.length + ' prazo(s)');
+}
+
+// ------------------------------------------------------------------ timesheet e valor da hora
+
+function pTempoPadrao() {
+  var sh = pAba('Tempo padrão');
+  if (sh.getLastRow() < 2) {
+    sh.clearContents();
+    sh.getRange(1, 1, 1, 2).setValues([['palavra na descrição ou TIPO do EasyJur', 'minutos']]).setFontWeight('bold');
+    sh.getRange(2, 1, PAINEL_TEMPO_PADRAO.length, 2).setValues(PAINEL_TEMPO_PADRAO);
+    sh.getRange('D1').setValue('Vale só quando não há sessão de edição medida no Drive nem duração na agenda. ' +
+      'A primeira palavra da lista que aparecer na descrição ganha; depois, o TIPO. Pode mudar os minutos à vontade.');
+  }
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().filter(function (l) { return l[0] !== ''; })
+    .map(function (l) { return [String(l[0]), Number(l[1]) || 0]; });
+}
+
+function pMinPadrao(item, tabela) {
+  var desc = pNormal(item['descricao']), tipo = String(item['tipo'] || '');
+  for (var i = 0; i < tabela.length; i++) {
+    var k = tabela[i][0];
+    if (k !== k.toUpperCase() && desc.indexOf(pNormal(k)) >= 0) return tabela[i][1];
+  }
+  for (var j = 0; j < tabela.length; j++) if (tabela[j][0] === tipo) return tabela[j][1];
+  return 30;
+}
+
+function pDuracao(item) {
+  var a = String(item['hora_inicio'] || '').split(':'), b = String(item['hora_fim'] || '').split(':');
+  var m = (+b[0] * 60 + +(b[1] || 0)) - (+a[0] * 60 + +(a[1] || 0));
+  return m > 0 && m < 12 * 60 ? m : 0;
+}
+
+function pMaisDias(txt, n) { return pDia(new Date(pData(txt).getTime() + n * 864e5)); }
+
+/** Mesmo nome de pessoa? (1º e último nome iguais: "Lucas Martins Seoane Rodrigues" = "Lucas Rodrigues") */
+function pMesmaPessoa(a, b) {
+  var x = pPalavras(a), y = pPalavras(b);
+  return x.length && y.length && x[0] === y[0] && (x[x.length - 1] === y[y.length - 1] || x.length === 1 || y.length === 1);
+}
+
+function pTimesheet(pastas, porId, ajustes, arqs) {
+  var agenda = pLerTabela('_agenda_easyjur');
+  if (!agenda.length) return;
+  var tabela = pTempoPadrao(), equipe = pEquipe();
+  var escritorio = Session.getEffectiveUser().getEmail().toLowerCase();
+  var nomeCli = {};
+  pLerTabela('_clientes_easyjur').forEach(function (c) { nomeCli[String(c['id_pessoa'])] = c['nome']; });
+
+  // sessões de trabalho da equipe por pasta de cliente
+  var sess = {};
+  arqs.forEach(function (a) {
+    if (a['origem'] !== 'equipe' || !a['id_pasta_cliente']) return;
+    var em = String(a['email'] || '').toLowerCase();
+    (sess[String(a['id_pasta_cliente'])] = sess[String(a['id_pasta_cliente'])] || []).push({
+      dia: dataTexto(a['data']), min: Number(a['minutos']) || 0, arquivo: a['arquivo'],
+      pessoa: em && em !== escritorio && equipe[em] ? equipe[em].nome : '', usada: false });
+  });
+
+  // itens concluídos: janela, pasta e categoria
+  var itens = agenda.filter(function (it) { return /^\d{4}-/.test(String(it['conclusao'])); }).map(function (it) {
+    var nome = it['nome_cliente'] || nomeCli[String(it['id_cliente'])] || '';
+    var r = it['id_cliente'] && String(it['id_cliente']) !== '0' ? pPastaDe(nome, pastas, porId, ajustes) : null;
+    var fim = String(it['conclusao'] || '').slice(0, 10), fatal = String(it['fatal'] || '').slice(0, 10);
+    if (fatal && fim > pMaisDias(fatal, PAINEL_FOLGA_FATAL)) fim = pMaisDias(fatal, PAINEL_FOLGA_FATAL);
+    var semCli = !it['id_cliente'] || String(it['id_cliente']) === '0';
+    return { it: it, nome: nome, pasta: r ? r.p : null, ini: String(it['cadastro'] || '').slice(0, 10) || fim, fim: fim,
+      atrasado: fatal && String(it['conclusao']).slice(0, 10) > fatal,
+      cat: !semCli ? 'cliente' : PAINEL_COMERCIAL[it['tipo']] ? 'comercial' : 'interno',
+      corrigir: semCli && it['tipo'] === 'PRAZO' && /\d{7}-?\d{2}\.?\d{4}/.test(it['descricao']) };
+  });
+  // cada sessão vai para o item daquela pasta que fecha primeiro e cuja janela a contém
+  itens.slice().sort(function (a, b) { return a.fim < b.fim ? -1 : a.fim > b.fim ? 1 : 0; }).forEach(function (x) {
+    x.sess = [];
+    if (!x.pasta || PAINEL_EVENTOS[x.it['tipo']]) return;
+    (sess[x.pasta.id] || []).forEach(function (s) {
+      if (!s.usada && s.dia >= x.ini && s.dia <= x.fim) { s.usada = true; x.sess.push(s); }
+    });
+  });
+
+  var linhas = [];
+  itens.forEach(function (x) {
+    var it = x.it, resp = it['advogado'] || '(sem responsável)', base = [String(it['conclusao']).slice(0, 10)];
+    var porPessoa = {}, medido = 0;
+    (x.sess || []).forEach(function (s) {
+      var p = s.pessoa || resp;
+      porPessoa[p] = (porPessoa[p] || 0) + s.min;
+      medido += s.min;
+    });
+    var fonte, partes;
+    if (PAINEL_EVENTOS[it['tipo']] && pDuracao(it)) { fonte = 'duração da agenda'; partes = [[resp, pDuracao(it)]]; }
+    else if (medido > 0) {
+      fonte = 'medido no Drive';
+      partes = Object.keys(porPessoa).filter(function (p) { return porPessoa[p] > 0; })
+        .map(function (p) { return [p, porPessoa[p]]; });
+    } else {
+      fonte = (x.sess || []).length ? 'tabela (arquivo sem histórico)' : 'tabela';
+      partes = [[resp, pMinPadrao(it, tabela)]];
+    }
+    partes.forEach(function (pp) {
+      linhas.push([pData(base[0]), pp[0], x.nome, String(it['id_cliente'] || ''), String(it['processo'] || ''), it['tipo'],
+        String(it['descricao'] || '').slice(0, 120), x.corrigir ? 'corrigir (prazo sem cliente)' : x.cat, pp[1], fonte,
+        x.atrasado ? 'sim' : '', it['cadastro'] ? pData(it['cadastro']) : '', it['fatal'] ? pData(it['fatal']) : '',
+        String(it['id']), x.pasta ? x.pasta.nome : '']);
+    });
+  });
+  // trabalho na pasta do cliente sem prazo ou tarefa concluída por perto
+  var porPasta = {}, cliDaPasta = {};
+  itens.forEach(function (x) { if (x.pasta && x.it['id_cliente']) cliDaPasta[x.pasta.id] = [x.nome, String(x.it['id_cliente'])]; });
+  Object.keys(sess).forEach(function (pid) {
+    sess[pid].forEach(function (s) {
+      if (s.usada || s.min <= 0) return;
+      var k = pid + '|' + s.dia + '|' + (s.pessoa || '');
+      (porPasta[k] = porPasta[k] || { pid: pid, dia: s.dia, pessoa: s.pessoa, min: 0 }).min += s.min;
+    });
+  });
+  Object.keys(porPasta).forEach(function (k) {
+    var g = porPasta[k], pa = porId[g.pid], cl = cliDaPasta[g.pid] || [pa ? pa.nome : '', ''];
+    linhas.push([pData(g.dia), g.pessoa || 'sem responsável (conta do escritório)', cl[0], cl[1], '', 'DRIVE',
+      'trabalho na pasta sem prazo ou tarefa concluída no EasyJur', 'cliente', g.min, 'medido no Drive', '', '', '', '',
+      pa ? pa.nome : '']);
+  });
+  linhas.sort(function (a, b) { return b[0] - a[0]; });
+  pEscrever('Timesheet', ['concluído em', 'pessoa', 'cliente', 'id_cliente', 'processo', 'tipo', 'descrição',
+    'categoria', 'minutos', 'de onde vem o tempo', 'concluído atrasado', 'lançado em', 'prazo fatal', 'id_agenda',
+    'pasta'], linhas, [[1, 'dd/MM/yyyy'], [4, '@'], [5, '@'], [12, 'dd/MM/yyyy'], [13, 'dd/MM/yyyy'], [14, '@']]);
+  Logger.log('Timesheet: ' + linhas.length + ' linha(s) de ' + itens.length + ' item(ns) concluído(s)');
+}
+
+function pValorHora() {
+  var ts = pLerTabela('Timesheet');
+  if (!ts.length) return;
+  var hoje = pDia(new Date()), ha90 = pMaisDias(hoje, -90), ha365 = pMaisDias(hoje, -365);
+  var rec = pLerTabela('_receitas_easyjur').filter(function (r) { return /^1\.1/.test(String(r['plano'])); });
+  var rep = pLerTabela('_repasses_easyjur');
+  var porRec = {};
+  rec.forEach(function (r) { porRec[String(r['id'])] = r; });
+
+  // clientes: receita, repasses a associados, horas (todas, desde o início dos registros)
+  var cli = {};
+  function c(id, nome) {
+    id = String(id || '');
+    if (!cli[id]) cli[id] = { id: id, nome: nome || '', receita: 0, receita12: 0, repAssoc: 0, min: 0, porPessoa: {},
+      ult: '', itens: 0 };
+    if (nome && !cli[id].nome) cli[id].nome = nome;
+    return cli[id];
+  }
+  rec.forEach(function (r) {
+    if (!r['id_cliente']) return;
+    var x = c(r['id_cliente']), v = Number(r['valor']) || 0;
+    x.receita += v;
+    if (String(r['pagamento']).slice(0, 10) >= ha365) x.receita12 += v;
+  });
+  rep.forEach(function (r) {
+    if (r['grupo'] !== 'associados') return;
+    var origem = porRec[String(r['id_receita'])], id = r['id_cliente'] || (origem && origem['id_cliente']);
+    if (id) c(id).repAssoc += Number(r['valor']) || 0;
+  });
+  var pes = {};
+  function p(nome) {
+    return pes[nome] = pes[nome] || { nome: nome, min: 0, min90: 0, gerado: 0, recebido: 0, recebido12: 0, itens: 0,
+      atrasados: 0, comercial: 0, interno: 0 };
+  }
+  ts.forEach(function (t) {
+    var m = Number(t['minutos']) || 0, dia = dataTexto(t['concluído em']), pe = p(String(t['pessoa']));
+    pe.min += m; if (dia >= ha90) pe.min90 += m;
+    if (t['id_agenda']) { pe.itens++; if (t['concluído atrasado'] === 'sim') pe.atrasados++; }
+    if (t['categoria'] === 'comercial') pe.comercial += m;
+    if (t['categoria'] === 'interno') pe.interno += m;
+    if (!t['id_cliente']) return;
+    var x = c(t['id_cliente'], t['cliente']);
+    x.min += m; x.itens++; x.porPessoa[pe.nome] = (x.porPessoa[pe.nome] || 0) + m;
+    if (dia > x.ult) x.ult = dia;
+  });
+  // parte de cada pessoa no que o cliente pagou, pelas horas
+  Object.keys(cli).forEach(function (k) {
+    var x = cli[k];
+    if (!x.min || !x.receita) return;
+    Object.keys(x.porPessoa).forEach(function (n) { p(n).gerado += x.receita * x.porPessoa[n] / x.min; });
+  });
+  rep.forEach(function (r) {
+    var quem = Object.keys(pes).filter(function (n) { return pMesmaPessoa(n, r['recebedor']); })[0];
+    if (!quem) return;
+    pes[quem].recebido += Number(r['valor']) || 0;
+    if (String(r['data']).slice(0, 10) >= ha365) pes[quem].recebido12 += Number(r['valor']) || 0;
+  });
+
+  var lp = Object.keys(pes).map(function (n) {
+    var e = pes[n], h = e.min / 60;
+    return [n, Math.round(h * 10) / 10, Math.round(e.min90 / 6) / 10, e.itens, e.itens ? e.atrasados / e.itens : 0,
+      Math.round(e.gerado), h ? Math.round(e.gerado / h) : 0, Math.round(e.recebido), h ? Math.round(e.recebido / h) : 0,
+      Math.round(e.comercial / 6) / 10, Math.round(e.interno / 6) / 10];
+  }).sort(function (a, b) { return b[1] - a[1]; });
+  pEscrever('Valor da hora', ['pessoa', 'horas (desde o início)', 'horas (90 dias)', 'prazos e tarefas concluídos',
+    '% concluídos atrasados', 'honorários gerados (R$)', 'valor gerado por hora (R$)', 'repasses recebidos (R$)',
+    'recebido por hora (R$)', 'horas comerciais', 'horas internas'], lp, [[5, '0%'], [6, 'R$ #,##0'], [7, 'R$ #,##0'],
+    [8, 'R$ #,##0'], [9, 'R$ #,##0']]);
+
+  var lc = Object.keys(cli).map(function (k) { return cli[k]; }).filter(function (x) { return x.min || x.receita; })
+    .map(function (x) {
+      var h = x.min / 60, liq = x.receita - x.repAssoc;
+      var quem = Object.keys(x.porPessoa).sort(function (a, b) { return x.porPessoa[b] - x.porPessoa[a]; })
+        .map(function (n) { return n + ' ' + Math.round(x.porPessoa[n] / x.min * 100) + '%'; }).slice(0, 3).join(', ');
+      return [x.nome || '(cliente ' + x.id + ')', x.id, Math.round(x.receita), Math.round(x.receita12), Math.round(h * 10) / 10,
+        h ? Math.round(x.receita / h) : '', Math.round(x.repAssoc), h ? Math.round(liq / h) : '', x.itens, quem,
+        x.ult ? pData(x.ult) : ''];
+    }).sort(function (a, b) { return b[2] - a[2] || b[4] - a[4]; });
+  pEscrever('Rentabilidade por cliente', ['cliente', 'id_cliente', 'honorários recebidos (R$)', 'honorários 12 meses (R$)',
+    'horas trabalhadas', 'valor por hora (R$)', 'repasses a associados (R$)', 'valor por hora líquido (R$)',
+    'itens no timesheet', 'quem trabalhou', 'último trabalho'], lc, [[2, '@'], [3, 'R$ #,##0'], [4, 'R$ #,##0'],
+    [6, 'R$ #,##0'], [7, 'R$ #,##0'], [8, 'R$ #,##0'], [11, 'dd/MM/yyyy']]);
+}
+
+/** Rode só depois do ok do Dr. Lucas: dá acesso de edição às pastas Processos e OC para cada e-mail da aba Equipe
+ * marcado SIM na coluna G (o Google manda o convite por e-mail). Quem já tem acesso fica como está. */
+function painelCompartilhar() {
+  var sh = pAba('Equipe'), feitos = [];
+  if (sh.getLastRow() < 2) return;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues().forEach(function (l) {
+    var email = String(l[0] || '').trim().toLowerCase();
+    if (!email || !/^sim$/i.test(String(l[6]).trim())) return;
+    PAINEL_COMPARTILHAR.forEach(function (pasta) {
+      var ja = (Drive.Permissions.list(pasta, { fields: 'permissions(emailAddress,role)' }).permissions || [])
+        .some(function (x) { return String(x.emailAddress || '').toLowerCase() === email; });
+      if (ja) return;
+      Drive.Permissions.create({ role: 'writer', type: 'user', emailAddress: email }, pasta,
+        { sendNotificationEmail: true, emailMessage: 'Acesso às pastas dos clientes do escritório, para o painel de gestão.' });
+      feitos.push(email + ' → ' + pasta);
+    });
+  });
+  Logger.log(feitos.length ? 'Compartilhado: ' + feitos.join('; ') : 'Nada novo para compartilhar.');
 }
 
 /** Nomes dos arquivos criados ou alterados desde `desde` na pasta do cliente e subpastas (até 4 níveis). */
@@ -515,8 +841,7 @@ function painelInicial() {
 function painelConfigurar() {
   var eq = pAba('Equipe');
   if (eq.getLastRow() === 0) {
-    eq.getRange(1, 1, 1, 4).setValues([['email (login do Google)', 'nome', 'custo da hora (R$)', 'função']])
-      .setFontWeight('bold');
+    eq.getRange(1, 1, 1, P_EQ_CAB.length).setValues([P_EQ_CAB]).setFontWeight('bold');
     eq.getRange(2, 1, 1, 4).setValues([[Session.getEffectiveUser().getEmail(), 'conta do escritório (login comum)',
       '', 'enquanto a equipe usa o mesmo login']]);
   }

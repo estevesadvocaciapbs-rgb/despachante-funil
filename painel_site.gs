@@ -92,9 +92,26 @@ function dados(ficha) {
     return [sTexto(l[0]), l[1], l[3], Number(l[5]) || 0, l[6], l[7], String(sTexto(l[8], 'HH:mm')),
       String(sTexto(l[9], 'HH:mm'))];
   });
-  var equipe = sAba(pl, 'Equipe').map(function (l) { return [l[1], Number(l[2]) || 0, l[3]]; });
+  var equipe = sAba(pl, 'Equipe').map(function (l) { return [l[1], Number(l[2]) || 0, l[3], String(l[0] || ''), String(l[6] || '')]; });
+  // Timesheet (365 dias): dia, pessoa, cliente, id_cliente, tipo, descrição, categoria, minutos, fonte, atrasado, fatal
+  var corte365 = Utilities.formatDate(new Date(Date.now() - 365 * 864e5), SITE_FUSO, 'yyyy-MM-dd');
+  var timesheet = sAba(pl, 'Timesheet').filter(function (l) { return sTexto(l[0]) >= corte365; }).map(function (l) {
+    return [sTexto(l[0]), l[1], l[2], String(l[3] || ''), l[5], String(l[6] || '').slice(0, 90), l[7], Number(l[8]) || 0,
+      l[9], l[10], sTexto(l[12])];
+  });
+  // Valor da hora: pessoa, horas, horas 90d, itens, % atrasados, gerado, gerado/h, recebido, recebido/h, comerciais, internas
+  var valorHora = sAba(pl, 'Valor da hora');
+  // Rentabilidade: cliente, id, honorários, 12 meses, horas, R$/h, repasses, R$/h líquido, itens, quem, último
+  var rentab = sAba(pl, 'Rentabilidade por cliente').map(function (l) {
+    return [l[0], String(l[1]), Number(l[2]) || 0, Number(l[3]) || 0, Number(l[4]) || 0, Number(l[5]) || 0,
+      Number(l[6]) || 0, Number(l[7]) || 0, Number(l[8]) || 0, l[9], sTexto(l[10])];
+  });
+  var pastas = sAba(pl, 'Pastas dos clientes');
   return JSON.stringify({
     arquivos: arquivos, prazos: prazos, parados: parados, conversas: conversas, equipe: equipe,
+    timesheet: timesheet, valorHora: valorHora, rentab: rentab,
+    pastasAchadas: pastas.filter(function (l) { return l[2]; }).length, pastasTotal: pastas.length,
+    deOutros: sAba(pl, 'Arquivos de outras contas').length,
     clientesAtivos: sAba(pl, '_clientes_easyjur').length, atualizado: gravado,
     planilha: pl.getUrl()
   });

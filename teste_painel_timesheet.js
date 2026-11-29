@@ -1,0 +1,90 @@
+// Teste offline do timesheet e do valor da hora (ponte_planilha_painel.gs). Só dados inventados.
+// Rodar: node teste_painel_timesheet.js
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const ctx = {
+  FUSO: 'America/Belem', Logger: { log() {} },
+  Utilities: { formatDate: (d, fuso, f) => {
+    const x = new Date(d.getTime() - 3 * 3600e3).toISOString();
+    return f === 'yyyy-MM-dd' ? x.slice(0, 10) : f === 'HH:mm' ? x.slice(11, 16) : x.slice(0, 16).replace('T', ' ');
+  } },
+  Session: { getEffectiveUser: () => ({ getEmail: () => 'escritorio@exemplo.com' }) },
+  dataTexto: v => v instanceof Date ? new Date(v.getTime() - 3 * 3600e3).toISOString().slice(0, 10) : String(v).slice(0, 10)
+};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(__dirname + '/ponte_planilha_painel.gs', 'utf8'), ctx);
+
+const igual = (a, b) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b));  // arrays de outro contexto do vm
+const abas = {}, escritas = {};
+function tabela(nome, linhas) { abas[nome] = linhas; }
+ctx.pLerTabela = nome => abas[nome] || [];
+ctx.pEscrever = (nome, cab, linhas) => {
+  escritas[nome] = linhas;
+  abas[nome] = linhas.map(l => { const o = {}; cab.forEach((c, i) => o[c] = l[i]); return o; });
+};
+ctx.pTempoPadrao = () => ctx.PAINEL_TEMPO_PADRAO;
+ctx.pEquipe = () => ({ 'beatriz@exemplo.com': { nome: 'Beatriz Inventada Souza', custo: 0 } });
+
+const pasta = { id: 'P1', nome: 'Cliente Teste x Empresa', area: 'TRABALHISTA', link: 'http://p1' };
+pasta.partes = ctx.pPartes(pasta.nome);
+tabela('_clientes_easyjur', [{ id_pessoa: '900', nome: 'Cliente Teste da Silva', processos: 1 }]);
+tabela('_agenda_easyjur', [
+  // réplica lançada 01/11, fatal 10/11, concluída 20/11 (atrasada): janela vai até 12/11
+  { id: 1, tipo: 'PRAZO', advogado: 'Ana Inventada Lima', id_cliente: '900', nome_cliente: 'Cliente Teste da Silva',
+    cadastro: '2026-11-01', fatal: '2026-11-10', conclusao: '2026-11-20', descricao: 'Réplica à contestação' },
+  // audiência com duração de 1h30
+  { id: 2, tipo: 'AUDIENCIA', advogado: 'Ana Inventada Lima', id_cliente: '900', nome_cliente: 'Cliente Teste da Silva',
+    cadastro: '2026-10-01', fatal: '2026-11-15', conclusao: '2026-11-15', hora_inicio: '09:00', hora_fim: '10:30' },
+  // prazo antigo, sem Drive: tabela (recurso ordinário = 240)
+  { id: 3, tipo: 'PRAZO', advogado: 'Ana Inventada Lima', id_cliente: '900', nome_cliente: 'Cliente Teste da Silva',
+    cadastro: '2024-03-01', fatal: '2024-03-10', conclusao: '2024-03-09', descricao: 'Recurso ordinário' },
+  // reunião sem cliente = comercial; prazo sem cliente com nº de processo = corrigir
+  { id: 4, tipo: 'REUNIAO', advogado: 'Ana Inventada Lima', id_cliente: '0', cadastro: '2026-11-02', conclusao: '2026-11-02' },
+  { id: 5, tipo: 'PRAZO', advogado: 'Ana Inventada Lima', id_cliente: '', cadastro: '2026-11-02', conclusao: '2026-11-03',
+    descricao: 'Manifestação 0001234-56.2026.5.08.0131' },
+  { id: 6, tipo: 'PRAZO', advogado: 'Sem Data', conclusao: '' }
+]);
+const arqs = [
+  { origem: 'equipe', id_pasta_cliente: 'P1', data: '2026-11-05', minutos: 40, email: 'escritorio@exemplo.com' },
+  { origem: 'equipe', id_pasta_cliente: 'P1', data: '2026-11-06', minutos: 20, email: 'beatriz@exemplo.com' },
+  { origem: 'equipe', id_pasta_cliente: 'P1', data: '2026-11-25', minutos: 30, email: 'escritorio@exemplo.com' },
+  { origem: 'automático (WhatsApp)', id_pasta_cliente: 'P1', data: '2026-11-05', minutos: 99 }
+];
+tabela('_receitas_easyjur', [
+  { id: 50, id_cliente: '900', valor: 3000, pagamento: '2026-11-20', plano: '1.1.01 - Êxito' },
+  { id: 51, id_cliente: '900', valor: 500, pagamento: '2026-11-20', plano: '2.1 - Reembolso de custas' }
+]);
+tabela('_repasses_easyjur', [{ grupo: 'associados', id_receita: 50, recebedor: 'Ana Lima', valor: 900, data: '2026-11-21' }]);
+
+ctx.pTimesheet([pasta], { P1: pasta }, {}, arqs);
+const ts = escritas['Timesheet'];
+const por = id => ts.filter(l => l[13] === String(id));
+igual(por(1).map(l => [l[1], l[8], l[9], l[10]]).sort(),
+  [['Ana Inventada Lima', 40, 'medido no Drive', 'sim'], ['Beatriz Inventada Souza', 20, 'medido no Drive', 'sim']]);
+igual(por(2).map(l => [l[8], l[9]]), [[90, 'duração da agenda']]);
+igual(por(3).map(l => [l[8], l[9]]), [[240, 'tabela']]);
+assert.strictEqual(por(4)[0][7], 'comercial');
+assert.strictEqual(por(5)[0][7], 'corrigir (prazo sem cliente)');
+assert.strictEqual(por(6).length, 0);
+const solta = ts.filter(l => l[5] === 'DRIVE');
+igual(solta.map(l => [l[8], l[2], l[3]]), [[30, 'Cliente Teste da Silva', '900']]);
+
+ctx.pValorHora();
+const vh = escritas['Valor da hora'], ana = vh.find(l => l[0] === 'Ana Inventada Lima');
+// horas da Ana no cliente: 40 + 90 + 240 = 370 min; cliente: 370 + 20 (Beatriz) + 30 (sem responsável) = 420
+assert.strictEqual(ana[5], Math.round(3000 * 370 / 420));       // honorários gerados
+assert.strictEqual(ana[7], 900);                                // repasse recebido
+const rc = escritas['Rentabilidade por cliente'][0];
+assert.strictEqual(rc[2], 3000);                                // reembolso fora
+assert.strictEqual(rc[4], 7);                                   // 420 min
+assert.strictEqual(rc[5], Math.round(3000 / 7));
+assert.strictEqual(rc[7], Math.round(2100 / 7));                // líquido do repasse ao associado
+
+// pasta por nome e sobrenome; empate não escolhe
+const pastas = ['Joana Maria Pereira', 'Joana Souza', 'Carlos Alberto x Banco'].map((n, i) => {
+  const p = { id: 'x' + i, nome: n }; p.partes = ctx.pPartes(n); return p; });
+assert.strictEqual(ctx.pAcharPasta2('JOANA PEREIRA DOS SANTOS', pastas).p.id, 'x0');
+assert.strictEqual(ctx.pAcharPasta2('Carlos Alberto Nunes', pastas).p.id, 'x2');
+assert.strictEqual(ctx.pAcharPasta2('Joana Lima', pastas), null);
+assert.ok(ctx.pMesmaPessoa('Lucas Martins Seoane Rodrigues', 'LUCAS RODRIGUES'));
+assert.ok(!ctx.pMesmaPessoa('Lucas Rodrigues', 'Lucas Souza'));
+console.log('ok — timesheet e valor da hora');
