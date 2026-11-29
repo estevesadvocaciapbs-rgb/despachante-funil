@@ -188,6 +188,34 @@ assert p.criadas == [f"Processos › TRABALHISTA › Ana ({CLI})"] and len(p.con
 assert "primeiro nome" in p.conferidos[0]["motivo"]
 print("OK — sem pasta: cria (com o telefone quando só há o primeiro nome) e marca para conferir")
 
+# 6b) caso de 28/11: só o primeiro nome, mas já existe pasta com ele: usa a existente e marca para conferir
+zera()
+p = liga(Ponte([{"id": "juci", "caminho": "Processos › PREVIDENCIÁRIO › Jucilene Prado Matos",
+                 "area": "PREVIDENCIÁRIO"}]))
+pc._nomes_ej[CLI] = []
+pc._nomes_ej["1:jucilene"] = ["Jucilene Prado Matos"]
+lote(nome="Jucilene")
+roda(Z(), AGORA)
+assert p.chamadas[0]["pasta_id"] == "juci" and not p.criadas and len(p.conferidos) == 2, (p.chamadas, p.criadas)
+assert "primeiro nome" in p.conferidos[0]["motivo"]
+# "Carlos": vários clientes com esse primeiro nome no EasyJur: não usa a pasta de outro, cria a dele com o telefone
+zera()
+p = liga(Ponte([{"id": "outro", "caminho": "Processos › TRABALHISTA › Antonio Carlos Neves"}]))
+pc._nomes_ej[CLI] = []
+pc._nomes_ej["1:carlos"] = ["Carlos Souza", "Carlos Lima"]
+lote(nome="Carlos")
+roda(Z(), AGORA)
+assert p.criadas == [f"Processos › TRABALHISTA › Carlos ({CLI})"], p.criadas
+# lead sem pasta não ganha pasta em Processos
+zera()
+p = liga(Ponte([]))
+pc._nomes_ej[CLI] = []
+lote(nome="Bruna Teles Lead Rj")
+roda(Z(), AGORA)
+assert not p.chamadas and not pc.ler_estado()["fila"], p.chamadas
+assert pc.nome_limpo("Bruna Teles Lead Rj", d) == "bruna teles"
+print("OK — primeiro nome usa a pasta que já existe; lead não ganha pasta")
+
 # 7) a Za.Ia ainda não salvou todos os arquivos no Drive: tenta de novo, sem repetir os já guardados
 zera()
 p = liga(Ponte([{"id": "p1", "caminho": "Processos › TRABALHISTA › Ana Souza Lima"}],

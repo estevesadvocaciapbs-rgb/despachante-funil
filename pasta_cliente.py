@@ -57,11 +57,16 @@ _nomes_ej = {}     # telefone do cliente -> nomes no EasyJur (um plantão)
 def nome_limpo(nome, d):
     """'Wellington Souza Cliente Fernanda' -> 'wellington souza'; 'Rubemar Criminal Fernanda' -> 'rubemar'."""
     palavras = re.sub(r"[^a-z ]", " ", d.sem_acento(nome or "").lower()).split()
-    if "cliente" in palavras:
-        palavras = palavras[:palavras.index("cliente")]
+    for corte in ("cliente", "lead"):
+        if corte in palavras:
+            palavras = palavras[:palavras.index(corte)]
     while palavras and palavras[-1] in PALAVRAS_FORA:
         palavras.pop()
     return " ".join(w for w in palavras if len(w) > 1 and w not in ("dra", "dr"))
+
+
+def e_lead(nome):
+    return "lead" in re.sub(r"[^a-z ]", " ", (nome or "").lower()).split()
 
 
 def titulo(nome):
@@ -107,6 +112,32 @@ def nomes_easyjur(tel, d):
     return _nomes_ej[tel]
 
 
+def cliente_unico(primeiro, bruto, d):
+    """Nome completo do único cliente do EasyJur com este primeiro nome, ou None (nenhum, vários ou falha).
+    A busca do EasyJur liga para acento: procura com a palavra como está na Za.Ia e com o pedaço antes do acento."""
+    if len(primeiro) < 3 or not os.environ.get("EASYJUR_TOKEN"):
+        return None
+    chave = "1:" + primeiro
+    if chave not in _nomes_ej:
+        palavra = ((bruto or "").split() or [primeiro])[0]
+        buscas = [palavra] + ([re.split(r"[^A-Za-z]", palavra)[0]] if len(re.split(r"[^A-Za-z]", palavra)[0]) >= 4
+                              and not palavra.isascii() else [])
+        if not palavra.isascii() or palavra.lower() != primeiro:
+            buscas.append(primeiro)
+        pessoas = {}
+        try:
+            for b in dict.fromkeys(buscas):
+                for p in (_easyjur(d).chamar("list_pessoas", nome=b, page_size=50) or {}).get("data") or []:
+                    pessoas[p.get("id")] = p
+        except Exception as erro:
+            d.log(f"pasta do cliente: cadastro do EasyJur não lido ({type(erro).__name__})")
+            return None
+        _nomes_ej[chave] = [p["nome"] for p in pessoas.values() if "cliente" in (p.get("tipos") or [])
+                            and (nome_limpo(p.get("nome"), d).split() or [""])[0] == primeiro]
+    achados = _nomes_ej[chave]
+    return nome_limpo(achados[0], d) if len(achados) == 1 and len(nome_limpo(achados[0], d).split()) >= 2 else None
+
+
 def nomes_do_cliente(nome, tel, d):
     """Nomes (limpos) para procurar a pasta: o da Za.Ia e os do EasyJur, sem repetir."""
     saida = []
@@ -136,9 +167,22 @@ def escolher_pasta(nome, tel, area, adv_curto, d, conhecidas=None):
         if len(n.split()) >= 2:
             for c in agenda_google.procurar_pasta(n) or []:
                 achadas.setdefault(c["id"], c)
+    so_primeiro = ""
+    if not achadas and not any(len(n.split()) >= 2 for n in nomes) and nomes:
+        # Só o primeiro nome (caso de 28/11: uma cliente virou pasta nova com o telefone, ao lado das que já existiam).
+        # O EasyJur não tem telefone na maioria dos cadastros; vale o nome completo quando há UM cliente só com esse
+        # primeiro nome ("Carlos", com vários, não vale). Vai sempre para conferir.
+        completo = cliente_unico(nomes[0], nome, d)
+        if completo:
+            nomes.append(completo)
+            for c in agenda_google.procurar_pasta(completo) or []:
+                achadas.setdefault(c["id"], c)
+        so_primeiro = (f"pasta achada pelo primeiro nome (\"{titulo(nomes[0])}\"): é o único cliente do EasyJur com "
+                       f"esse nome, mas o contato não tem o nome completo na Za.Ia; confira se é a mesma pessoa"
+                       ) if achadas else ""
     cand = list(achadas.values())
     if len(cand) == 1:
-        return {"id": cand[0]["id"], "caminho": cand[0]["caminho"], "criar": False, "duvida": ""}
+        return {"id": cand[0]["id"], "caminho": cand[0]["caminho"], "criar": False, "duvida": so_primeiro}
     if cand:
         completos = {n for n in nomes if len(n.split()) >= 2}
 
@@ -148,10 +192,12 @@ def escolher_pasta(nome, tel, area, adv_curto, d, conhecidas=None):
             return 2 * mesma_area + (_normal(partes[-1], d) in completos), c.get("modificado") or ""
         cand.sort(key=nota, reverse=True)
         melhor, segunda = nota(cand[0])[0], nota(cand[1])[0]
-        duvida = "" if melhor >= 2 and melhor > segunda else (
+        duvida = "" if melhor >= 2 and melhor > segunda and not so_primeiro else (
             f"havia {len(cand)} pastas possíveis para este cliente ("
             + "; ".join(c["caminho"] for c in cand[:4]) + "); o despachante escolheu esta, confira")
         return {"id": cand[0]["id"], "caminho": cand[0]["caminho"], "criar": False, "duvida": duvida}
+    if e_lead(nome):   # lead não ganha pasta em Processos (caso de 28/11)
+        return {"pular": True, "id": "", "caminho": "", "criar": False, "duvida": ""}
     completos = [n for n in nomes if len(n.split()) >= 2]
     completo = (completos[-1] if completos else nomes[0]) if nomes else ""   # o do EasyJur vem depois do da Za.Ia
     pasta = nome_da_pasta(completo, area, adv_curto, tel, d)
@@ -299,6 +345,9 @@ def guardar_lote(job, e, agora, d, cliente_ia=None):
     esc = escolher_pasta(job["nome"], job["tel"], job["area"], job["adv"], d, e["pastas"])
     if esc is None:
         return False
+    if esc.get("pular"):
+        d.log("pasta do cliente: lote de lead sem pasta em Processos; fica em Mídias - Whatsapp")
+        return True
     r = agenda_google.guardar_arquivos(
         job["tel"], datetime.fromisoformat(job["de"]), datetime.fromisoformat(job["ate"]),
         nome_limpo(job["nome"], d), area=esc.get("area"), criar=esc["criar"], nome_pasta=esc.get("nome_pasta", ""),

@@ -209,7 +209,7 @@ function areas(area) {
 
 /**
  * Pastas de cliente cujo nome tem TODAS as palavras do nome do contato (mínimo 2 palavras), em Processos › Área ›
- * Nome ou um nível abaixo (Processos › Área › Família › Nome: caso de um cliente dentro da pasta de outro, 23/11).
+ * Nome ou um nível abaixo (Processos › Área › Família › Nome: cliente dentro da pasta de um parente, 23/11).
  * Usa a busca do Drive pela palavra mais longa e confere se a pasta está mesmo dentro de Processos.
  */
 var FORA_DA_BUSCA = ['docs de prova', 'a conferir'];
