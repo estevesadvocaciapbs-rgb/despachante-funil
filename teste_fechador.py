@@ -540,6 +540,19 @@ w.msg(d.LUCAS["tel"], "CONTACT", "teste fim", seg=-10)
 ok(f.lead_de_teste(conv, w.agora, d, {"mensagens": [brief]}) is None, "teste fim não encerrou")
 ok(not f.no_teste(iso(w.agora), d), "janela do teste não fechou")
 
+# 25. "teste 94 99999-0000": outro celular faz papel de lead novo; avisos internos só ao Dr. Lucas
+w, cli = Mundo(), Cliente()
+conv = Conversas(w)
+f._estado.update(teste_janela=None, tel_teste=None)
+w.msg(d.LUCAS["tel"], "CONTACT", "teste 94 99999-0000", seg=-900)
+ok(f.lead_de_teste(conv, w.agora, d, {"mensagens": []}) is None, "teste por número virou lead do Dr. Lucas")
+ok(f._estado["tel_teste"] and f._estado["tel_teste"][0] == "5594999990000", f"número do teste: {f._estado['tel_teste']}")
+ok(f.no_teste(iso(w.agora - timedelta(seconds=900)), d) and not f.no_teste(iso(w.agora), d),
+   "janela do teste por número errada")
+w.msg(d.LUCAS["tel"], "CONTACT", "teste fim", seg=-5)
+f.lead_de_teste(conv, w.agora, d, {"mensagens": []})
+ok(f._estado["tel_teste"] is None, "teste fim não encerrou o teste por número")
+
 # 15. textos ao cliente sem travessão
 for nome in ("PERGUNTAS", "IMPACTO", "RESPOSTAS", "DADOS_CONTRATO"):
     ok("—" not in json.dumps(getattr(f, nome), ensure_ascii=False), f"travessão em {nome}")

@@ -1175,6 +1175,7 @@ def devolver(L, motivo):
 RE_TESTE = re.compile(r"^\s*\*?teste\s+fechador\b\*?\s*(.*)$", re.I | re.S)
 RE_TESTE_LEAD = re.compile(r"^\s*\*?teste(?:\s+(?:lead|completo))?\*?\s*[.!]?\s*$", re.I)
 RE_TESTE_FIM = re.compile(r"^\s*\*?teste\s+fim\*?\s*[.!]?\s*$", re.I)
+RE_TESTE_NUMERO = re.compile(r"^\s*\*?teste\s+(?:numero\s+|n[uú]mero\s+)?(\+?[\d\s().-]{10,22})\*?\s*$", re.I)
 TESTE_MAX = timedelta(hours=24)
 
 
@@ -1196,6 +1197,7 @@ def lead_de_teste(conversas, agora, d, grupo=None):
     ou ao grupo vai a ele, marcado 🧪. Sem etiqueta. "TESTE FECHADOR FIM" encerra."""
     _, msgs = conversas.de(d.LUCAS["tel"])
     cmd, tipo = None, None
+    _estado["tel_teste"] = None
     for m in msgs:
         if m.get("sender") != "CONTACT":
             continue
@@ -1204,11 +1206,24 @@ def lead_de_teste(conversas, agora, d, grupo=None):
             cmd, tipo = m, "fim"
         elif RE_TESTE.match(s):
             cmd, tipo = m, "fechador"
+        elif RE_TESTE_NUMERO.match(s):
+            cmd, tipo = m, "numero"
         elif RE_TESTE_LEAD.match(s):
             cmd, tipo = m, "completo"
     if not cmd:
         return None
     inicio = d.ler_iso(cmd["createdAt"])
+    if tipo == "numero":
+        # "TESTE 55DDDNÚMERO" (28/11): o Dr. Lucas testa de outro celular, sem o histórico do número dele. Esse número
+        # é atendido como lead novo de verdade (Annie, briefing, etiqueta), mas o que iria à Dra. Danielle ou ao grupo
+        # vai a ele, marcado 🧪. Vale 24 h ou até "TESTE FIM"
+        _estado["teste_janela"] = (inicio, inicio)  # só o comando não acorda o Secretário
+        num = re.sub(r"\D", "", RE_TESTE_NUMERO.match(s := d.sem_acento(texto(cmd))).group(1))
+        if len(num) in (10, 11):
+            num = "55" + num
+        if agora - inicio <= TESTE_MAX:
+            _estado["tel_teste"] = (num, inicio)
+        return None
     if tipo == "fim":
         jan = _estado.get("teste_janela")
         _estado["teste_janela"] = ((jan or (inicio,))[0], inicio)
@@ -1273,6 +1288,10 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
         _log(f"teste não lido: {type(erro).__name__}")
     if teste:
         meus = [l for l in meus if l["tel"] != teste["tel"]] + [teste]
+    tt = _estado.get("tel_teste")
+    if tt:  # outro celular do Dr. Lucas fazendo papel de lead: atendimento de verdade, avisos internos só a ele
+        meus = [dict(l, teste=True, completo=True, inicio=tt[1]) if l["tel"] == tt[0] and l["quando"] >= tt[1] else l
+                for l in meus]
     if not meus:
         relatorio(zaia, conversas, leads, agora, d)
         return
