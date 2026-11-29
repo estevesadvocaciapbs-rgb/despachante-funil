@@ -248,7 +248,8 @@ def escolher_pasta(nome, tel, area, adv_curto, d, conhecidas=None, confirmado=Fa
         so_primeiro = (f"pasta achada pelo primeiro nome (\"{titulo(nomes[0])}\"): é o único cliente do EasyJur com "
                        f"esse nome, mas o contato não tem o nome completo na Za.Ia; confira se é a mesma pessoa"
                        ) if achadas else ""
-    cand = list(achadas.values())
+    # pasta com "Lead" no nome não é pasta de cliente (uma foi criada por engano em 28/11 e não se apaga nada)
+    cand = [c for c in achadas.values() if "lead" not in _normal(c["caminho"].split(" › ")[-1], d).split()]
     if len(cand) == 1:
         return {"id": cand[0]["id"], "caminho": cand[0]["caminho"], "criar": False, "duvida": so_primeiro}
     if cand:

@@ -250,6 +250,10 @@ assert not p.chamadas and len(pc.ler_estado()["fila"]) == 1, p.chamadas
 roda(Z(), AGORA + timedelta(days=29))
 assert not p.chamadas and not pc.ler_estado()["fila"], p.chamadas
 assert pc.nome_limpo("Bruna Teles Lead Rj", d) == "bruna teles"
+# a pasta "... Lead ..." criada por engano não serve para o mesmo nome sem "Lead"
+zera()
+p = liga(Ponte([{"id": "lead", "caminho": "Processos › TRABALHISTA › Bruna Teles Lead Rj"}]))
+assert pc.escolher_pasta("Bruna Teles", CLI, "TRABALHISTA", "", d, confirmado=True)["criar"]
 print("OK — primeiro nome usa a pasta que já existe; lead não ganha pasta")
 
 # 7) a Za.Ia ainda não salvou todos os arquivos no Drive: tenta de novo, sem repetir os já guardados
