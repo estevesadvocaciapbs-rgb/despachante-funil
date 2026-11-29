@@ -1,0 +1,140 @@
+"""Testes da ficha do cliente pelo contrato assinado no ZapSign (dados fictícios; 28/11/2026)."""
+import os
+from datetime import datetime, timedelta, timezone
+
+for _v in ("SUPABASE_URL", "ESTADO_DIR", "PLANTAO_LOCAL"):
+    os.environ.pop(_v, None)
+os.environ["EASYJUR_TOKEN"] = "x"
+os.environ["ZAPSIGN_TOKEN"] = "x"
+os.environ["ZAPSIGN_AMBIENTE"] = "producao"
+
+import despachante as d
+import ficha_cliente as fc
+import pasta_cliente as pc
+import zapsign
+
+AGORA = datetime(2026, 11, 29, 15, 0, tzinfo=timezone.utc)
+LOG = []
+d.log = LOG.append
+TEL = "5500000000011"
+
+
+def doc(token="t1", nome="Kit Trabalhista - Empregado/Reclamante", respostas=None, signers=None):
+    r = {"NOME_COMPLETO": "ANA SOUZA LIMA", "CPF": "000.000.001-91", "RG": "1234567", "ORGAO_EMISSOR": "SSP/PA",
+         "NACIONALIDADE": "brasileira", "ESTADO_CIVIL": "solteira", "PROFISSAO": "vendedora",
+         "ENDERECO_COMPLETO": "Rua Fictícia, 10, Centro", "CIDADE": "Parauapebas", "UF": "PA", "CEP": "68500-000",
+         "TELEFONE_CLIENTE": "(00) 00000-0011", "EMAIL_CLIENTE": "ana@exemplo.com"}
+    if respostas is not None:
+        r = respostas
+    return {"token": token, "name": nome, "status": "signed", "created_at": "2026-11-26T10:00:00",
+            "answers": [{"variable": k, "value": v} for k, v in r.items()],
+            "signers": signers if signers is not None else [
+                {"status": "signed", "name": "ANA SOUZA LIMA", "phone_country": "55", "phone_number": "00000000011",
+                 "email": "ana@exemplo.com"}]}
+
+
+class ZS:
+    def __init__(self, docs):
+        self.docs = {x["token"]: x for x in docs}
+
+    def _chamar(self, metodo, caminho, corpo=None):
+        if caminho.startswith("/docs/?page="):
+            return {"count": len(self.docs), "results": [dict(x, answers=None) for x in self.docs.values()]}
+        return self.docs[caminho.split("/")[2]]
+
+
+class EJ:
+    quebrado = False
+
+    def __init__(self, pessoas):
+        self.pessoas, self.gravados = {p["id"]: p for p in pessoas}, []
+
+    def chamar(self, f, **a):
+        if f == "list_pessoas":
+            if "telefone" in a:
+                return {"data": [{"id": p["id"], "nome": p["nome"], "tipos": p.get("tipos", [])}
+                                 for p in self.pessoas.values() if fc._so_digitos(p.get("celular")) and
+                                 a["telefone"].endswith(fc._so_digitos(p.get("celular")))]}
+            return {"data": [{"id": p["id"], "nome": p["nome"], "tipos": p.get("tipos", [])}
+                             for p in self.pessoas.values() if a["nome"].lower() in p["nome"].lower()]}
+        if f == "get_pessoa":
+            return dict(self.pessoas[a["pessoa_id"]])
+        if f == "update_pessoa":
+            self.gravados.append(a)
+            self.pessoas[a["pessoa_id"]].update({k: v for k, v in a.items() if k != "pessoa_id"})
+            return {}
+        return {}
+
+
+def prepara(docs, pessoas):
+    fc._estado["ultima"] = None
+    fc._mem.clear()
+    ej = EJ(pessoas)
+    pc._easyjur = lambda d: ej
+    z = ZS(docs)
+    zapsign._chamar = z._chamar
+    LOG.clear()
+    return ej
+
+
+# 1) cadastro só com o primeiro nome e sem nada: achado pelo nome completo? não (nome curto); pelo telefone? não há.
+#    Cadastro com o nome completo e sem telefone: achado pelo nome, só os vazios são preenchidos e vira cliente
+ej = prepara([doc()], [{"id": 7, "nome": "Ana Souza Lima", "tipos": ["lead"], "profissao": "comerciante"}])
+fc.rodada(AGORA, {}, d)
+g = ej.gravados[0]
+assert g["pessoa_id"] == 7 and g["cpf"] == "000.000.001-91" and g["rg"] == "1234567" and g["estado"] == "PA", g
+assert "profissao" not in g, "não troca o que a equipe cadastrou"
+assert g["celular"] == "(00) 00000-0011" and g["tipos"] == ["lead", "cliente"], g
+assert g["endereco"] == "Rua Fictícia, 10, Centro, Parauapebas" and "nome" not in g, g
+assert not any("Ana" in l or "000" in l for l in LOG), LOG
+# a mesma rodada seguinte não grava de novo
+fc._estado["ultima"] = None
+fc.rodada(AGORA + timedelta(hours=1), {}, d)
+assert len(ej.gravados) == 1
+print("OK — contrato completa só os campos vazios e marca como cliente")
+
+# 2) cadastro curto ("Ana") com o telefone: achado pelo telefone, o nome vira o completo do contrato
+ej = prepara([doc()], [{"id": 8, "nome": "Ana", "tipos": ["lead", "cliente"], "celular": "(00) 00000-0011"}])
+fc.rodada(AGORA, {}, d)
+g = ej.gravados[0]
+assert g["nome"] == "Ana Souza Lima" and "celular" not in g and "tipos" not in g, g
+print("OK — nome curto vira o nome completo; telefone e tipos que já existem ficam")
+
+# 3) telefone de outra pessoa (primeiro nome diferente) não liga; dois cadastros com o mesmo nome também não
+ej = prepara([doc()], [{"id": 9, "nome": "Bruno Teles", "celular": "(00) 00000-0011"}])
+fc.rodada(AGORA, {}, d)
+assert not ej.gravados
+ej = prepara([doc()], [{"id": 10, "nome": "Ana Souza Lima"}, {"id": 11, "nome": "ANA SOUZA LIMA"}])
+fc.rodada(AGORA, {}, d)
+assert not ej.gravados
+e = fc.ler_estado()
+assert "t1" in e["espera"] and "t1" not in e["feitos"]
+fc._estado["ultima"] = None
+fc.rodada(AGORA + timedelta(days=8), {}, d)
+assert "t1" in fc.ler_estado()["feitos"] and not ej.gravados
+print("OK — sem ligação segura não grava nada; desiste em 7 dias")
+
+# 4) contrato avulso (sem modelo) com o advogado também assinando: usa só o signatário cliente
+adv = {"status": "signed", "name": "Dr. Lucas", "phone_country": "55", "phone_number": d.LUCAS["tel"][2:],
+       "email": "x@esteves.adv.br"}
+cli = {"status": "signed", "name": "Ana Souza Lima", "phone_country": "55", "phone_number": "00000000011",
+       "email": "ana@exemplo.com", "cpf": "00000000191"}
+ej = prepara([doc(nome="CONTRATO HONORÁRIOS - ANA", respostas={}, signers=[adv, cli])],
+             [{"id": 12, "nome": "Ana Souza Lima"}])
+fc.rodada(AGORA, {}, d)
+g = ej.gravados[0]
+assert g["cpf"] == "000.000.001-91" and g["email"] == "ana@exemplo.com" and g["celular"] == "(00) 00000-0011", g
+# documento que não é contrato (requerimento) é ignorado
+ej = prepara([doc(nome="REQUERIMENTO INSS.pdf")], [{"id": 13, "nome": "Ana Souza Lima"}])
+fc.rodada(AGORA, {}, d)
+assert not ej.gravados
+print("OK — contrato avulso usa o signatário cliente; requerimento não conta")
+
+# 5) e-mail de outra pessoa no contrato não entra na ficha
+r = {"NOME_COMPLETO": "ANA SOUZA LIMA", "EMAIL_CLIENTE": "maria.pereira@exemplo.com"}
+ej = prepara([doc(respostas=r, signers=[dict(cli, email="maria.pereira@exemplo.com", cpf="")])],
+             [{"id": 14, "nome": "Ana Souza Lima"}])
+fc.rodada(AGORA, {}, d)
+assert "email" not in ej.gravados[0], ej.gravados
+assert fc._maiusculas("MARIA DAS DORES LIMA") == "Maria das Dores Lima"
+print("OK — nome em maiúsculas fica com as iniciais certas")

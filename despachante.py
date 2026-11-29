@@ -2516,6 +2516,11 @@ def main():
         aviso_documento.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__], tarefas)
     except Exception as erro:
         log(f"aviso de documento falhou: {type(erro).__name__}")
+    try:  # contrato assinado no ZapSign completa a ficha do cliente no EasyJur (Dr. Lucas, 28/11)
+        import ficha_cliente
+        ficha_cliente.rodada(datetime.now(timezone.utc), contagem, sys.modules[__name__])
+    except Exception as erro:
+        log(f"ficha do cliente falhou: {type(erro).__name__}")
     try:  # arquivos do cliente para Processos › Área › Nome › Docs de Prova, com a decisão do advogado (12/11)
         import pasta_cliente
         pasta_cliente.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__])

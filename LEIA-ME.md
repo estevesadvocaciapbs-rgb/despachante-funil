@@ -222,6 +222,15 @@ Desde 28/11 ninguém precisa responder nada (o código D e o `PASTA D3` acabaram
 
 Quem move é a ponte do Google (ações `procurar_pasta`, `guardar`, `listar_docs` e `conferir`; versão 2).
 
+## Ficha do cliente pelo contrato assinado (`ficha_cliente.py`, desde 28/11/2026)
+
+A cada 30 minutos o despachante lê no ZapSign (API, produção) os contratos assinados dos últimos 90 dias. Os kits
+de modelo trazem os campos preenchidos (nome completo, CPF, RG, endereço, CEP, UF, estado civil, profissão,
+nacionalidade, telefone e e-mail), e o signatário traz o telefone da assinatura. A pessoa do EasyJur é achada pelo
+telefone (com o primeiro nome igual) ou pelo nome completo, uma só. Só os campos vazios são preenchidos, o nome
+curto vira o completo e a pessoa ganha o tipo "cliente". E-mail só entra se tiver o nome ou um sobrenome do cliente.
+Sem cadastro achado, tenta por 7 dias. Sem IA; o log não leva nome, CPF nem telefone.
+
 ## Secretaria sem IA (`secretaria.py`)
 
 Roda dentro do mesmo plantão, a cada 2 minutos, e substitui duas rotinas com IA:
