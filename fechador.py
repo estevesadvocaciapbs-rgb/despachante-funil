@@ -39,6 +39,8 @@ HORAS_ENVIO = range(8, 21)  # lembretes só das 8h às 20h59
 HORA_RELATORIO = 18
 
 # ---------------------------------------------------------------- frases-marca (a etapa sai delas)
+ESCOLHA = "Como você prefere seguir"  # 1ª mensagem: WhatsApp ou reunião (pedido do Dr. Lucas, 28/11)
+INTRO_REUNIAO = "antes de marcar, só umas perguntas rápidas"
 INTRO = "vou te fazer algumas perguntas rápidas, uma de cada vez"
 RECAP = "deixa eu organizar o que você me contou"
 ENTREGUE = "Já passei tudo para a Dra. Danielle"
@@ -80,6 +82,15 @@ PERGUNTAS = [
     ("urgencia", "Tem alguma coisa marcada para os próximos dias, como assinar documento, homologação ou reunião "
                  "com o RH?"),
 ]
+# Quem escolhe reunião responde só o básico, para o briefing do advogado (o que já respondeu não se repete)
+BASICAS = ("situacao", "admissao", "funcao", "provas")
+TERMOS_REUNIAO = ("A reunião reserva um horário da agenda da Dra. Danielle só para o seu caso. Normalmente os "
+                  "advogados cobram pela consulta, mas aqui a primeira reunião não tem custo para você. Só um combinado "
+                  "importante. Se marcar e não comparecer, a próxima reunião passa a ser cobrada. Se surgir algum "
+                  "imprevisto, me avise antes que eu remarco.")
+RE_ESCOLHE_ZAP = re.compile(r"^\s*(1|um|opcao 1)\b|por aqui|whats|zap|aqui mesmo|pelo chat|por mensagem|por escrito")
+RE_ESCOLHE_REUNIAO = re.compile(r"^\s*(2|dois|opcao 2)\b|reuni|marcar|agendar|video|ligac|pessoalmente|"
+                                r"falar com (a|o)? ?(advogad|doutor|dra)")
 IMPACTO = {"ativo": "Há quanto tempo você vem aguentando essa situação, e como isso tem afetado você no dia a dia?",
            "saiu": "Desde que saiu, como você tem se virado com as contas?",
            "": "E como isso tem afetado você no dia a dia, no dinheiro de casa ou na saúde?"}
@@ -185,8 +196,9 @@ def ultima_com(msgs, trecho):
 
 
 def etapa(msgs):
-    """Etapa do lead, tirada da última frase-marca do escritório: None, coleta, recap, parecer, proposta, dados, fim."""
-    ordem = [(INTRO, "coleta"), (RECAP, "recap"), (ENTREGUE, "parecer"), (PROPOSTA, "proposta"), (DADOS, "dados")]
+    """Etapa do lead, tirada da última frase-marca do escritório: None, escolha, basicas, coleta, recap, parecer,
+    proposta, dados, fim."""
+    ordem = [(ESCOLHA, "escolha"), (INTRO_REUNIAO, "basicas"), (INTRO, "coleta"), (RECAP, "recap"), (ENTREGUE, "parecer"), (PROPOSTA, "proposta"), (DADOS, "dados")]
     atual = None
     for m in msgs:
         if not do_escritorio(m):
@@ -203,7 +215,8 @@ def etapa(msgs):
 
 def pediu_reuniao(msgs):
     m = ultima_com(msgs, REUNIAO)
-    return bool(m and INTRO in " ".join(texto(x) for x in msgs if do_escritorio(x)))
+    falas = " ".join(texto(x) for x in msgs if do_escritorio(x))
+    return bool(m and any(marca in falas for marca in (INTRO, INTRO_REUNIAO, ESCOLHA)))
 
 
 def perguntadas(msgs, lista):
@@ -230,7 +243,8 @@ CAMPOS = ["carteira", "admissao", "situacao", "saida", "funcao", "salario", "emp
           "testemunhas", "impacto", "objetivo", "outro_advogado", "urgencia",
           "nome_completo", "cpf", "estado_civil", "profissao", "endereco", "email"]
 INTENCOES = ["responde", "robo", "quer_humano", "falar_advogado", "pergunta_outra", "urgente", "desistiu",
-             "aceitou", "pensar", "medo_empresa", "se_perder", "valor", "recusou"]
+             "aceitou", "pensar", "medo_empresa", "se_perder", "valor", "recusou", "escolheu_whatsapp",
+             "escolheu_reuniao"]
 ESQUEMA = {
     "type": "object",
     "properties": {**{c: {"type": "string"} for c in CAMPOS},
@@ -264,6 +278,8 @@ intencao, sobre as ÚLTIMAS mensagens da pessoa (depois da última mensagem do e
 - pergunta_outra: fez uma pergunta que não responde ao que foi perguntado (prazo, valor da causa, como funciona).
 - urgente: contou algo marcado para os próximos dias (assinar acordo, homologação, demissão iminente).
 - desistiu: disse que não quer mais seguir.
+- depois da pergunta "Como você prefere seguir" (WhatsApp ou reunião): escolheu_whatsapp (seguir por aqui, \
+pelo chat) ou escolheu_reuniao (marcar reunião, conversar com a advogada).
 - depois de uma proposta de contrato: aceitou, pensar, medo_empresa (medo de a empresa saber), se_perder (e se \
 perder, custos), valor (perguntou outro valor ou desconto), recusou.
 pergunta_do_cliente: a pergunta que a pessoa fez, se houver, em uma linha; senão "".
@@ -341,9 +357,9 @@ def sem_frases_barradas(txt, d):
 
 
 # ---------------------------------------------------------------- regras em código
-def faltando(campos, msgs, situacao, tese, agora, d):
-    """Próxima pergunta (chave, texto) da coleta, ou None quando acabou."""
-    lista = lista_coleta(situacao, tese)
+def faltando(campos, msgs, situacao, tese, agora, d, so=None):
+    """Próxima pergunta (chave, texto) da coleta, ou None quando acabou. `so`: só estas chaves (caminho reunião)."""
+    lista = [p for p in lista_coleta(situacao, tese) if so is None or p[0] in so]
     feitas = perguntadas(msgs, lista + [("impacto", v) for v in IMPACTO.values()])
     saiu = situacao not in ("", "ativo", "afastado", "nao_sabe")
     for chave, perg in lista:
@@ -515,12 +531,69 @@ class Lead:
 
 # ---------------------------------------------------------------- etapas
 def iniciar(L):
+    """1ª mensagem: a pessoa escolhe seguir pelo WhatsApp (perguntas e análise por aqui) ou marcar reunião
+    (pedido do Dr. Lucas em 28/11: muita gente não quer responder tanta pergunta, e a reunião tem muita falta)."""
     L.etiqueta(True)
-    _, perg = PERGUNTAS[0]
-    abre = f"{L.nome}, para" if L.nome else "Para"
-    L.annie(f"{abre} a Dra. Danielle já analisar o seu caso, {INTRO}. {perg}")
+    abre = f"{L.nome}, a" if L.nome else "A"
+    L.annie(f"{abre} Dra. Danielle consegue analisar o seu caso por aqui mesmo, pelo WhatsApp, e te dizer se ele tem "
+            "base para uma rescisão indireta ou para uma ação trabalhista. Se preferir, você também pode marcar uma "
+            f"reunião com ela. {ESCOLHA}?\n1. Por aqui mesmo, pelo WhatsApp\n2. Marcar uma reunião")
     _estado["iniciados"].add(L.tel)
-    L.evento("começou as perguntas")
+    L.evento("ofereceu WhatsApp ou reunião")
+
+
+def escolha(L):
+    """Resposta à escolha. Na dúvida segue pelo WhatsApp, que é onde a pessoa já está conversando."""
+    ult = [texto(m) for m in L.msgs[L.msgs.index(ultima_com(L.msgs, ESCOLHA)) + 1:] if not do_escritorio(m)]
+    t = L.d.sem_acento(" ".join(ult)).lower()
+    r = L.ler("escolha entre seguir pelo WhatsApp ou marcar reunião")
+    if RE_ESCOLHE_REUNIAO.search(t) and not RE_ESCOLHE_ZAP.search(t):
+        quer = "reuniao"
+    elif RE_ESCOLHE_ZAP.search(t):
+        quer = "whatsapp"
+    elif r["intencao"] in ("escolheu_reuniao", "falar_advogado"):
+        quer = "reuniao"
+    else:
+        if intencao_geral(L, r) in ("fim", "robo"):
+            return
+        quer = "whatsapp"
+    situacao = r.get("situacao", "")
+    if quer == "reuniao":
+        prox = faltando(r, L.msgs, situacao, L.tese, L.agora, L.d, so=BASICAS)
+        if not prox:
+            reuniao(L, "escolheu reunião", abertura="Combinado")
+            return
+        abre = f"Combinado, {L.nome}! Para" if L.nome else "Combinado! Para"
+        L.annie(f"{abre} a Dra. Danielle já chegar sabendo do seu caso, {INTRO_REUNIAO}. {prox[1]}")
+        L.evento("escolheu reunião (perguntas básicas)")
+        return
+    prox = faltando(r, L.msgs, situacao, L.tese, L.agora, L.d)
+    if not prox:  # a triagem da Annie já trouxe tudo: vai direto ao resumo
+        recapitular(L, r)
+        return
+    abre = f"Combinado, {L.nome}! Para" if L.nome else "Combinado! Para"
+    L.annie(f"{abre} a Dra. Danielle analisar o seu caso, {INTRO}. {prox[1]}")
+    L.evento("escolheu WhatsApp (começou as perguntas)")
+
+
+def basicas(L):
+    """Caminho reunião: só as perguntas básicas que faltam, depois a regra da reunião e os horários."""
+    r = L.ler("perguntas básicas antes de marcar a reunião")
+    g = intencao_geral(L, r)
+    if g == "fim":
+        return
+    lista = [p for p in lista_coleta(r.get("situacao", ""), L.tese) if p[0] in BASICAS]
+    if g == "robo" or r["intencao"] == "pergunta_outra":
+        pre = fora(L.nome) + " " if r["intencao"] == "pergunta_outra" else ""
+        ult = ultima_pergunta(L.msgs, lista)
+        if ult:
+            L.annie(pre + ult[1])
+            return
+    prox = faltando(r, L.msgs, r.get("situacao", ""), L.tese, L.agora, L.d, so=BASICAS)
+    if prox:
+        L.annie(prox[1])
+        return
+    reuniao(L, "escolheu reunião", abertura="Obrigada")
 
 
 def intencao_geral(L, r):
@@ -558,12 +631,13 @@ def urgencia_avisada(L):
     return L.tel in _estado.get("urgentes", set())
 
 
-def reuniao(L, motivo, pela_advogada=False):
+def reuniao(L, motivo, pela_advogada=False, abertura="Claro"):
+    """Toda reunião sai com a regra da falta antes dos horários (no-show alto, pedido do Dr. Lucas em 28/11)."""
     if pela_advogada:
         L.annie(f"{L.nome + ', a' if L.nome else 'A'} Dra. Danielle quer conversar com você antes de seguir, para "
-                f"entender melhor alguns pontos. {REUNIAO}.")
+                f"entender melhor alguns pontos. {TERMOS_REUNIAO} {REUNIAO}.")
     else:
-        L.annie(f"Claro{', ' + L.nome if L.nome else ''}! {REUNIAO}.")
+        L.annie(f"{abertura}{', ' + L.nome if L.nome else ''}! {TERMOS_REUNIAO} {REUNIAO}.")
     L.etiqueta(False)
     _estado.setdefault("reuniao", set()).add(L.tel)
     if L.teste:
@@ -610,6 +684,10 @@ def coleta(L):
     if prox:
         L.annie(prox[1])
         return
+    recapitular(L, r)
+
+
+def recapitular(L, r):
     resumo = (r.get("resumo_para_cliente") or "").strip()
     if revisar(resumo, L.d):  # revisor: frase com promessa, valor, Pix, processo, CPF ou telefone não sai
         L.evento(f"revisor tirou da recapitulação: {', '.join(revisar(resumo, L.d))}")
@@ -968,8 +1046,8 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
                 privados["grupo"] = [m for m in (grupo or {}).get("mensagens", []) if m.get("sender") != "AGENT"]
                 aguardando(L, privados)
             elif resposta_pronta(msgs, agora, d):
-                {"coleta": coleta, "recap": lambda x: parecer(x, privados), "proposta": objecoes,
-                 "dados": dados}[e](L)
+                {"escolha": escolha, "basicas": basicas, "coleta": coleta,
+                 "recap": lambda x: parecer(x, privados), "proposta": objecoes, "dados": dados}[e](L)
                 contagem["fechador"] = contagem.get("fechador", 0) + 1
             else:
                 lembretes(L)
@@ -990,7 +1068,8 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
 
 
 # ---------------------------------------------------------------- relatório diário ao Dr. Lucas
-NOMES_ETAPA = {None: "aguardando o início", "coleta": "respondendo às perguntas", "recap": "confirmando o resumo",
+NOMES_ETAPA = {None: "aguardando o início", "escolha": "escolhendo WhatsApp ou reunião",
+               "basicas": "perguntas básicas antes da reunião", "coleta": "respondendo às perguntas", "recap": "confirmando o resumo",
                "parecer": "com a Dra. Danielle para decidir", "proposta": "recebeu a proposta",
                "dados": "mandando os dados do contrato", "fim": "concluído"}
 

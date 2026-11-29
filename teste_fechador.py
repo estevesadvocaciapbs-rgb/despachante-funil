@@ -121,6 +121,11 @@ rodada(1)
 ok(not w.etiquetas, "começou antes de a Annie terminar")
 rodada(2)
 ok(f.ETIQUETA in w.etiquetas, "não pôs a etiqueta FECHAMENTO")
+ok(f.ESCOLHA in ultima() and "1. Por aqui mesmo" in ultima() and "2. Marcar uma reunião" in ultima(),
+   "não ofereceu WhatsApp ou reunião: " + ultima())
+ok(f.etapa(conv.de(TEL)[1]) == "escolha", "etapa não é escolha")
+lead_diz("1")
+rodada(2)
 ok(f.INTRO in ultima() and "carteira foi assinada" in ultima(), "primeira pergunta errada: " + ultima())
 ok(f.etapa(conv.de(TEL)[1]) == "coleta", "etapa não é coleta")
 
@@ -275,7 +280,7 @@ f._estado.update(falhas={}, devolvidos=set(), iniciados=set(), eventos=[], erros
 w.msg(TEL, "AGENT", "*Annie*:\nobrigada", seg=-300)
 rodada(3)
 cli.campos.update({k: "x" for k in f.CAMPOS}, situacao="ativo", saida="", outro_advogado="nao", urgencia="nao")
-lead_diz("sim")
+lead_diz("pode ser por aqui")
 rodada(2)
 ok(f.RECAP in ultima(), "não recapitulou com tudo preenchido: " + ultima())
 lead_diz("certo")
@@ -300,7 +305,7 @@ def rodada_t(minutos=0, privados=None):
 
 
 rodada_t(1)
-ok(f.INTRO in ultima(LU), "teste não começou: " + ultima(LU))
+ok(f.ESCOLHA in ultima(LU), "teste não começou: " + ultima(LU))
 ok(not w.etiquetas, "teste pôs etiqueta no Dr. Lucas")
 import porteiro  # noqa: E402
 resp = {"sender": "CONTACT", "content": "sim, assinada", "createdAt": iso(w.agora + timedelta(seconds=30))}
@@ -325,6 +330,64 @@ w.msg(LU, "CONTACT", "TESTE FECHADOR FIM", seg=5)
 n = len(w.env)
 rodada_t(2)
 ok(len(w.env) == n, "teste continuou depois do FIM")
+
+# 18. caminho reunião: só as perguntas básicas que faltam, a regra da falta e os horários
+w6, cli6 = Mundo(), Cliente()
+w, cli, conv = w6, cli6, Conversas(w6)
+f._estado.update(falhas={}, devolvidos=set(), iniciados=set(), eventos=[], erros=0, privados={}, reuniao=set())
+w.msg(TEL, "AGENT", "*Annie*:\nobrigada", seg=-300)
+rodada(3)
+cli.campos.update(admissao="03/2024")  # a triagem já trouxe a admissão: não pergunta de novo
+lead_diz("prefiro marcar uma reunião")
+rodada(2)
+ok(f.INTRO_REUNIAO in ultima() and "ainda está trabalhando" in ultima(), "reunião sem a 1ª básica: " + ultima())
+ok(f.etapa(conv.de(TEL)[1]) == "basicas", "etapa não é basicas")
+basicas_feitas = []
+for txt, campos in [("ainda trabalho", {"situacao": "ativo"}),
+                    ("auxiliar, 1800", {"funcao": "auxiliar", "salario": "1800"}),
+                    ("tenho o extrato", {"provas": "extrato"})]:
+    basicas_feitas.append(ultima())
+    lead_diz(txt, **campos)
+    rodada(2)
+ok(not any("mês e ano" in x for x in basicas_feitas), "perguntou a admissão que já sabia")
+ok(len(set(basicas_feitas)) == 3, "repetiu pergunta básica")
+ok("primeira reunião não tem custo" in ultima() and "próxima reunião passa a ser cobrada" in ultima()
+   and f.REUNIAO in ultima(), "sem a regra da falta antes dos horários: " + ultima())
+ok(f.etapa(conv.de(TEL)[1]) == "fim" and f.ETIQUETA not in w.etiquetas, "reunião não fechou o fechador")
+ok(f.libera_oferta(LEAD, conv.de(TEL)[1], {"mensagens": []}), "reunião escolhida não libera a oferta")
+f._estado["reuniao"] = set()
+ok(f.libera_oferta(LEAD, conv.de(TEL)[1], {"mensagens": []}), "oferta presa depois de reiniciar o plantão")
+ok("—" not in ultima() and "—" not in f.TERMOS_REUNIAO, "travessão na regra da reunião")
+
+# 19. escolhe reunião com o básico já respondido: vai direto à regra e aos horários
+w7, cli7 = Mundo(), Cliente()
+w, cli, conv = w7, cli7, Conversas(w7)
+f._estado.update(falhas={}, devolvidos=set(), iniciados=set(), eventos=[], erros=0, privados={})
+w.msg(TEL, "AGENT", "*Annie*:\nobrigada", seg=-300)
+rodada(3)
+cli.campos.update(situacao="ativo", admissao="03/2024", funcao="auxiliar", salario="1800", provas="extrato")
+lead_diz("2")
+rodada(2)
+ok(f.TERMOS_REUNIAO in ultima() and f.REUNIAO in ultima(), "básico completo não foi direto aos horários: " + ultima())
+# na dúvida (resposta que não escolhe), segue pelo WhatsApp
+w8, cli8 = Mundo(), Cliente()
+w, cli, conv = w8, cli8, Conversas(w8)
+f._estado.update(falhas={}, devolvidos=set(), iniciados=set(), eventos=[], erros=0, privados={})
+w.msg(TEL, "AGENT", "*Annie*:\nobrigada", seg=-300)
+rodada(3)
+lead_diz("meu patrão não paga o FGTS faz tempo")
+rodada(2)
+ok(f.INTRO in ultima(), "resposta sem escolha não seguiu pelo WhatsApp: " + ultima())
+cli.intencao = "escolheu_reuniao"
+w9, cli9 = Mundo(), Cliente()
+w, cli, conv = w9, cli9, Conversas(w9)
+cli.intencao = "escolheu_reuniao"
+f._estado.update(falhas={}, devolvidos=set(), iniciados=set(), eventos=[], erros=0, privados={})
+w.msg(TEL, "AGENT", "*Annie*:\nobrigada", seg=-300)
+rodada(3)
+lead_diz("acho melhor conversar com ela")
+rodada(2)
+ok(f.INTRO_REUNIAO in ultima(), "a IA leu reunião mas seguiu pelo WhatsApp: " + ultima())
 
 # 15. textos ao cliente sem travessão
 for nome in ("PERGUNTAS", "IMPACTO", "RESPOSTAS", "DADOS_CONTRATO"):
