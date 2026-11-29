@@ -137,12 +137,18 @@ def timesheets(ej):
     return lista
 
 
-def andamentos(ej, clientes, hoje):
+FATIAS_ANDAMENTOS = 6   # clientes divididos em 6 fatias; cada rodada de madrugada conta uma (~18 clientes, ~36 chamadas)
+
+
+def andamentos(ej, clientes, hoje, fatia=None):
     """Quantas movimentações os processos de cada cliente ativo têm (no total e nos últimos 12 meses).
-    Só lê o total da listagem (page_size=1): 2 chamadas por cliente."""
+    Só lê o total da listagem (page_size=1): 2 chamadas por cliente. Com `fatia`, só os clientes daquela fatia
+    (o teto de 80 chamadas por hora não deixa contar todos de uma vez); a planilha junta as fatias."""
     de, ate = (hoje - timedelta(days=365)).isoformat(), hoje.isoformat()
     lista = []
     for c in clientes:
+        if fatia is not None and int(c["id_pessoa"]) % FATIAS_ANDAMENTOS != fatia:
+            continue
         tot = lambda **f: int(((ej.chamar("list_andamentos", id_cliente=str(c["id_pessoa"]), page=1, page_size=1, **f)
                                 or {}).get("meta") or {}).get("total") or 0)
         lista.append({"id_pessoa": c["id_pessoa"], "andamentos": tot(),
@@ -154,7 +160,7 @@ def rodada(ej, ponte=ponte_padrao, agora=None, gravar=True):
     hoje = (agora or datetime.now(timezone.utc)).astimezone(BRT).date()
     pz, cl = prazos(ej, hoje), clientes_ativos(ej)
     extras = {"equipe": equipe(ej), "agenda": agenda_concluida(ej), "receitas": receitas_pagas(ej),
-              "repasses": repasses(ej), "timesheets": timesheets(ej), "andamentos": andamentos(ej, cl, hoje)}
+              "repasses": repasses(ej), "timesheets": timesheets(ej)}
     abertos = sum(1 for p in pz if p["status"] not in ("C", "S"))
     _log(f"{len(pz)} prazo(s) entre {hoje - timedelta(days=JANELA_DIAS):%d/%m} e "
          f"{hoje + timedelta(days=JANELA_DIAS):%d/%m} ({abertos} em aberto); {len(cl)} cliente(s) com processo ativo")
@@ -172,6 +178,15 @@ def main(argv):
         _log("planilha ainda não configurada; nada a fazer")
         return
     ej = despachante.MCP(despachante.EASYJUR_URL, os.environ.get("EASYJUR_TOKEN"), "EasyJur")
+    if "--andamentos" in argv:   # cron de madrugada (1h, 2h e 3h de Belém): uma fatia por rodada
+        agora = datetime.now(BRT)
+        fatia = (agora.date().toordinal() * 3 + agora.hour % 3) % FATIAS_ANDAMENTOS
+        lista = andamentos(ej, clientes_ativos(ej), agora.date(), fatia)
+        _log(f"movimentações: fatia {fatia}, {len(lista)} cliente(s)")
+        if not simular:
+            ponte_padrao("painel_easyjur", prazos=[], clientes=[], extras={"andamentos": lista})
+        _log(f"chamadas ao EasyJur: {despachante.ESTADO_EJ['chamadas']}")
+        return
     try:
         rodada(ej, gravar=not simular)
     except Exception as e:

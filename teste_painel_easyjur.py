@@ -86,3 +86,9 @@ with contextlib.redirect_stdout(io.StringIO()):
     pe.rodada(FakeEJ(), ponte=ponte, agora=AGORA, gravar=False)
 assert not gravado
 print("ok — painel EasyJur")
+
+# movimentações por fatia: só os clientes da fatia, 2 chamadas cada
+ej2 = FakeEJ()
+lista = pe.andamentos(ej2, [{"id_pessoa": "12"}, {"id_pessoa": "13"}], datetime(2026, 11, 28).date(), fatia=0)
+assert lista == [{"id_pessoa": "12", "andamentos": 40, "andamentos_12m": 7}], lista
+print("ok — movimentações por fatia")

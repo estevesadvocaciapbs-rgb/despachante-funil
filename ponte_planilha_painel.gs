@@ -397,6 +397,12 @@ function painelGravarEasyjur(prazos, clientes, extras) {
     if (i > 1) total += (par[1] || []).length;
     var linhas = par[1] || [];
     if (!linhas.length) return;
+    if (par[0] === '_andamentos_easyjur') {   // chega uma fatia por vez: junta com o que já está gravado
+      var por = {};
+      pLerTabela(par[0]).forEach(function (o) { por[String(o['id_pessoa'])] = o; });
+      linhas.forEach(function (o) { por[String(o['id_pessoa'])] = o; });
+      linhas = Object.keys(por).map(function (k) { return por[k]; });
+    }
     var cab = Object.keys(linhas[0]), sh = pAba(par[0]);
     sh.clearContents();
     sh.getRange(1, 1, 1, cab.length).setValues([cab]);
