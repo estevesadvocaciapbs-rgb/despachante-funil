@@ -138,3 +138,25 @@ fc.rodada(AGORA, {}, d)
 assert "email" not in ej.gravados[0], ej.gravados
 assert fc._maiusculas("MARIA DAS DORES LIMA") == "Maria das Dores Lima"
 print("OK — nome em maiúsculas fica com as iniciais certas")
+
+# 6) CEP fora do formato é arrumado; estado civil longo demais fica de fora; campo recusado sai e o resto é gravado
+r = {"NOME_COMPLETO": "ANA SOUZA LIMA", "CEP": "68.500 000", "ESTADO_CIVIL": "solteira, mas em união estável há anos",
+     "PROFISSAO": "vendedora"}
+ej = prepara([doc(respostas=r)], [{"id": 15, "nome": "Ana Souza Lima"}])
+fc.rodada(AGORA, {}, d)
+g = ej.gravados[0]
+assert g["cep"] == "68500-000" and "estado_civil" not in g and g["profissao"] == "vendedora", g
+
+
+class EJRecusa(EJ):
+    def chamar(self, f, **a):
+        if f == "update_pessoa" and "rg" in a:
+            raise RuntimeError("HTTP error 422 - {'errors': [{'field': 'rg', 'message': 'inválido'}]}")
+        return EJ.chamar(self, f, **a)
+
+
+ej = EJRecusa([{"id": 16, "nome": "Ana Souza Lima"}])
+pc._easyjur = lambda d: ej
+feito = fc.gravar(16, {"rg": "x", "profissao": "vendedora"}, d)
+assert feito == {"profissao": "vendedora"} and ej.gravados == [{"pessoa_id": 16, "profissao": "vendedora"}]
+print("OK — CEP arrumado, campo longo de fora e campo recusado não trava o resto")

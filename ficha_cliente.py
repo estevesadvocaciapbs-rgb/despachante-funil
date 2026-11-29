@@ -24,6 +24,7 @@ _estado = {"ultima": None}
 _mem = {}
 
 # campo do modelo do ZapSign -> campo da ficha do EasyJur
+LIMITES = {"estado_civil": 20, "rg": 30, "rg_orgao": 30, "nacionalidade": 200, "profissao": 200, "estado": 2}
 CAMPOS = {"RG": "rg", "ORGAO_EMISSOR": "rg_orgao", "NACIONALIDADE": "nacionalidade", "ESTADO_CIVIL": "estado_civil",
           "PROFISSAO": "profissao", "UF": "estado", "CEP": "cep", "EMAIL_CLIENTE": "email"}
 
@@ -74,6 +75,13 @@ def dados_do_contrato(doc, d):
     cpf = _cpf(r.get("CPF") or s.get("cpf"))
     if cpf:
         campos["cpf"] = cpf
+    cep = _so_digitos(campos.get("cep"))
+    campos.pop("cep", None)
+    if len(cep) == 8:
+        campos["cep"] = f"{cep[:5]}-{cep[5:]}"
+    for campo, maximo in LIMITES.items():
+        if campos.get(campo) and len(campos[campo]) > maximo:
+            campos.pop(campo)        # texto livre maior que o campo do EasyJur: melhor vazio que cortado
     endereco = r.get("ENDERECO_COMPLETO", "")
     cidade = r.get("CIDADE", "")
     if endereco and cidade and d.sem_acento(cidade).lower() not in d.sem_acento(endereco).lower():
@@ -145,19 +153,23 @@ def mudancas(pessoa, dados, d):
 
 
 def gravar(pessoa_id, m, d):
-    """update_pessoa (parcial). Se o EasyJur recusar o CPF (formato), grava o resto sem ele."""
+    """update_pessoa (parcial). Campo que o EasyJur recusa (formato, tamanho) sai e o resto é gravado."""
     import pasta_cliente as pc
     ej = pc._easyjur(d)
-    try:
-        ej.chamar("update_pessoa", pessoa_id=int(pessoa_id), **m)
-        return m
-    except Exception:
-        if "cpf" not in m:
-            raise
-        sem = {k: v for k, v in m.items() if k != "cpf"}
-        if sem:
-            ej.chamar("update_pessoa", pessoa_id=int(pessoa_id), **sem)
-        return sem
+    m = dict(m)
+    for _ in range(5):
+        if not m:
+            return m
+        try:
+            ej.chamar("update_pessoa", pessoa_id=int(pessoa_id), **m)
+            return m
+        except Exception as erro:
+            recusados = [c for c in re.findall(r"'field': '(\w+)'", str(erro)) if c in m]
+            if not recusados:
+                raise
+            for c in recusados:
+                m.pop(c)
+    raise RuntimeError("EasyJur recusou campos demais")
 
 
 # ---------------------------------------------------------------- estado (só códigos dos documentos)
