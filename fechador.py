@@ -47,7 +47,7 @@ ENTREGUE = "Já passei tudo para a Dra. Danielle"
 PROPOSTA = "O contrato é assinado pelo celular"
 DADOS = "Para o contrato eu preciso de alguns dados"
 PREPARANDO = "Já estou preparando o seu contrato"
-REUNIAO = "Já te mando os horários"
+REUNIAO = "te mando os horários"  # as falas dizem "Já te mando..." ou "...e já te mando..."
 DESCARTE = "hoje eu não vejo uma ação trabalhista"
 HUMANO = "Vou chamar uma pessoa da equipe"
 ENCERRA = "Se mudar de ideia, é só me chamar"
@@ -84,7 +84,7 @@ PERGUNTAS = [
 ]
 # Quem escolhe reunião responde só o básico, para o briefing do advogado (o que já respondeu não se repete)
 BASICAS = ("situacao", "admissao", "funcao", "provas")
-TERMOS_REUNIAO = ("A reunião reserva um horário da agenda da Dra. Danielle só para o seu caso. Normalmente os "
+TERMOS_REUNIAO = ("A reunião reserva um horário da agenda de um dos nossos advogados só para o seu caso. Normalmente os "
                   "advogados cobram pela consulta, mas aqui a primeira reunião não tem custo para você. Só um combinado "
                   "importante. Se marcar e não comparecer, a próxima reunião passa a ser cobrada. Se surgir algum "
                   "imprevisto, me avise antes que eu remarco.")
@@ -537,7 +537,7 @@ def iniciar(L):
     abre = f"{L.nome}, a" if L.nome else "A"
     L.annie(f"{abre} Dra. Danielle consegue analisar o seu caso por aqui mesmo, pelo WhatsApp, e te dizer se ele tem "
             "base para uma rescisão indireta ou para uma ação trabalhista. Se preferir, você também pode marcar uma "
-            f"reunião com ela. {ESCOLHA}?\n1. Por aqui mesmo, pelo WhatsApp\n2. Marcar uma reunião")
+            f"reunião com um dos nossos advogados. {ESCOLHA}?\n1. Por aqui mesmo, pelo WhatsApp\n2. Marcar uma reunião")
     _estado["iniciados"].add(L.tel)
     L.evento("ofereceu WhatsApp ou reunião")
 
@@ -564,7 +564,7 @@ def escolha(L):
             reuniao(L, "escolheu reunião", abertura="Combinado")
             return
         abre = f"Combinado, {L.nome}! Para" if L.nome else "Combinado! Para"
-        L.annie(f"{abre} a Dra. Danielle já chegar sabendo do seu caso, {INTRO_REUNIAO}. {prox[1]}")
+        L.annie(f"{abre} o advogado já chegar sabendo do seu caso, {INTRO_REUNIAO}. {prox[1]}")
         L.evento("escolheu reunião (perguntas básicas)")
         return
     prox = faltando(r, L.msgs, situacao, L.tese, L.agora, L.d)
@@ -635,9 +635,10 @@ def reuniao(L, motivo, pela_advogada=False, abertura="Claro"):
     """Toda reunião sai com a regra da falta antes dos horários (no-show alto, pedido do Dr. Lucas em 28/11)."""
     if pela_advogada:
         L.annie(f"{L.nome + ', a' if L.nome else 'A'} Dra. Danielle quer conversar com você antes de seguir, para "
-                f"entender melhor alguns pontos. {TERMOS_REUNIAO} {REUNIAO}.")
+                f"entender melhor alguns pontos. {TERMOS_REUNIAO} Já {REUNIAO}.")
     else:
-        L.annie(f"{abertura}{', ' + L.nome if L.nome else ''}! {TERMOS_REUNIAO} {REUNIAO}.")
+        L.annie(f"{abertura}{', ' + L.nome if L.nome else ''}! {TERMOS_REUNIAO} Vou ver quais advogados estão "
+                f"disponíveis e já {REUNIAO}.")
     L.etiqueta(False)
     _estado.setdefault("reuniao", set()).add(L.tel)
     if L.teste:
