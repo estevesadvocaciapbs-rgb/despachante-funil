@@ -1,13 +1,18 @@
 """Fechador: perguntas complementares, viabilidade e proposta pelo chat do lead trabalhista (Dr. Lucas, 28/11/2026).
 
 A Annie faz a triagem curta, como sempre. Quando o briefing de um lead trabalhista chega, o fechador:
-  1. põe a etiqueta 🤖 FECHAMENTO (bloqueia a IA da Za.Ia) e faz as perguntas que faltam, UMA por mensagem,
-     assinadas como Annie: dados do contrato (S), raio-X e provas da tese (P), impacto (I), o ideal para a pessoa (N),
-     outro advogado e urgência;
-  2. recapitula, manda o parecer do analista (Haiku) à Dra. Danielle no privado com OK / REUNIAO / NAO + código;
-  3. OK → proposta assinada só pela Dra. Danielle, respostas às objeções, dados do contrato e ficha para o ZapSign;
-     REUNIAO → devolve à oferta de horários que já existe; NAO → encerramento cordial assinado por ela.
-No fim de cada caminho a etiqueta sai e a Annie volta à conversa.
+  1. põe a etiqueta 🤖 FECHAMENTO (bloqueia a IA da Za.Ia) e faz as 4 perguntas básicas que faltam (situação,
+     admissão, função e salário, provas), UMA por mensagem, assinadas como Annie;
+  2. oferece a escolha: seguir pelo WhatsApp ou marcar reunião com um dos advogados disponíveis (reunião → regra da
+     falta: a primeira é sem custo, quem falta paga a próxima; depois a oferta de horários que já existe);
+  3. WhatsApp → perguntas que faltam (raio-X e provas da tese, impacto, o ideal, outro advogado, urgência), recapitula
+     e roda o analista (Haiku) com as provas que ganham a tese (relatório do DJEN, provas_teses.json);
+  4. nota 7+ com ação judicial e sem alerta de risco → proposta na hora, assinada pela Annie; assinado o contrato
+     ("CONTRATO ASSINADO" no grupo), o cliente sabe que o advogado vai analisar sem custo e o motivo do fechamento vai
+     ao grupo com OK / NAO + código; NAO → contrato cancelado, cliente avisado, pedido de cancelamento ao Dr. Lucas;
+  5. os demais casos vão à Dra. Danielle como antes: OK → proposta assinada por ela; REUNIAO → horários; NAO →
+     encerramento cordial.
+No fim de cada caminho a etiqueta sai e a Annie volta à conversa. Até 28/12 o Dr. Lucas recebe cópia de cada motivo.
 
 Sem estado guardado: a etapa de cada lead sai das próprias mensagens (frases-marca abaixo), então o plantão pode
 recomeçar a qualquer hora. As perguntas e respostas são fixas no código; a IA (Haiku) só lê a resposta livre da
@@ -39,8 +44,17 @@ HORAS_ENVIO = range(8, 21)  # lembretes só das 8h às 20h59
 HORA_RELATORIO = 18
 
 # ---------------------------------------------------------------- frases-marca (a etapa sai delas)
-ESCOLHA = "Como você prefere seguir"  # 1ª mensagem: WhatsApp ou reunião (pedido do Dr. Lucas, 28/11)
-INTRO_REUNIAO = "antes de marcar, só umas perguntas rápidas"
+# Início (pedido do Dr. Lucas, 28/11 à noite): primeiro as perguntas básicas, depois a escolha WhatsApp ou reunião
+INTRO_BASICAS = "vou te fazer só umas perguntas rápidas"
+ESCOLHA = "Como você prefere seguir"
+# Depois da assinatura (proposta que saiu sozinha pelo analista): o advogado da área confirma OK ou descarta NAO
+ANALISE = "o advogado responsável vai analisar tudo com cuidado"
+SEGUE = "Em breve a equipe te chama por aqui com os próximos passos"
+CANCELADO = "o seu contrato fica cancelado, sem custo nenhum"
+MARCA_MOTIVO = "🧾 *POR QUE FECHOU V"
+MARCA_ASSINADO = "CONTRATO ASSINADO"  # aviso que já chega ao grupo Firma 2026 quando o ZapSign é assinado
+NOTA_AUTO = 7  # proposta sai sem esperar a advogada: ACAO_JUDICIAL, nota 7 ou mais e nenhum alerta de risco
+MOTIVO_AO_LUCAS_ATE = datetime(2026, 12, 29, 3, 0, tzinfo=timezone.utc)  # cópia ao Dr. Lucas no teste de ~30 dias
 INTRO = "vou te fazer algumas perguntas rápidas, uma de cada vez"
 RECAP = "deixa eu organizar o que você me contou"
 ENTREGUE = "Já passei tudo para a Dra. Danielle"
@@ -57,7 +71,7 @@ LEMBRA_2 = "Ainda quer que a Dra. Danielle analise o seu caso"
 LEMBRA_ADV = "caso já está com a Dra. Danielle"
 FORA = "a Dra. Danielle te explica direitinho"
 ROBO = "Sou a Annie, da equipe do escritório"
-FINAIS = (PREPARANDO, REUNIAO, DESCARTE, HUMANO, ENCERRA, PAUSA)
+FINAIS = (PREPARANDO, REUNIAO, DESCARTE, HUMANO, ENCERRA, PAUSA, SEGUE, CANCELADO)
 MARCA_PARECER = "🧠 *VIABILIDADE V"
 MARCA_DEVOLVIDO = "🤖 *FECHADOR DEVOLVEU"
 MARCA_RELATORIO = "🤖 *FECHADOR — RELATÓRIO"
@@ -198,7 +212,7 @@ def ultima_com(msgs, trecho):
 def etapa(msgs):
     """Etapa do lead, tirada da última frase-marca do escritório: None, escolha, basicas, coleta, recap, parecer,
     proposta, dados, fim."""
-    ordem = [(ESCOLHA, "escolha"), (INTRO_REUNIAO, "basicas"), (INTRO, "coleta"), (RECAP, "recap"), (ENTREGUE, "parecer"), (PROPOSTA, "proposta"), (DADOS, "dados")]
+    ordem = [(INTRO_BASICAS, "basicas"), (ESCOLHA, "escolha"), (INTRO, "coleta"), (ANALISE, "analise"), (RECAP, "recap"), (ENTREGUE, "parecer"), (PROPOSTA, "proposta"), (DADOS, "dados")]
     atual = None
     for m in msgs:
         if not do_escritorio(m):
@@ -216,7 +230,7 @@ def etapa(msgs):
 def pediu_reuniao(msgs):
     m = ultima_com(msgs, REUNIAO)
     falas = " ".join(texto(x) for x in msgs if do_escritorio(x))
-    return bool(m and any(marca in falas for marca in (INTRO, INTRO_REUNIAO, ESCOLHA)))
+    return bool(m and any(marca in falas for marca in (INTRO, INTRO_BASICAS, ESCOLHA)))
 
 
 def perguntadas(msgs, lista):
@@ -531,14 +545,45 @@ class Lead:
 
 # ---------------------------------------------------------------- etapas
 def iniciar(L):
-    """1ª mensagem: a pessoa escolhe seguir pelo WhatsApp (perguntas e análise por aqui) ou marcar reunião
-    (pedido do Dr. Lucas em 28/11: muita gente não quer responder tanta pergunta, e a reunião tem muita falta)."""
+    """Começa pelas perguntas básicas que ainda faltam (até 4) e só depois oferece WhatsApp ou reunião (pedidos do
+    Dr. Lucas em 28/11: muita gente não quer responder tanta pergunta, e o advogado tem de chegar sabendo do caso)."""
     L.etiqueta(True)
-    abre = f"{L.nome}, a" if L.nome else "A"
-    L.annie(f"{abre} Dra. Danielle consegue analisar o seu caso por aqui mesmo, pelo WhatsApp, e te dizer se ele tem "
-            "base para uma rescisão indireta ou para uma ação trabalhista. Se preferir, você também pode marcar uma "
-            f"reunião com um dos nossos advogados. {ESCOLHA}?\n1. Por aqui mesmo, pelo WhatsApp\n2. Marcar uma reunião")
     _estado["iniciados"].add(L.tel)
+    r = L.ler("início do atendimento")
+    prox = faltando(r, L.msgs, r.get("situacao", ""), L.tese, L.agora, L.d, so=BASICAS)
+    if not prox:  # a triagem da Annie já trouxe o básico
+        oferecer_escolha(L, "Obrigada")
+        return
+    abre = f"{L.nome}, para" if L.nome else "Para"
+    L.annie(f"{abre} eu entender melhor o seu caso, {INTRO_BASICAS}. {prox[1]}")
+    L.evento("começou as perguntas básicas")
+
+
+def basicas(L):
+    """Perguntas básicas que faltam; no fim, a escolha WhatsApp ou reunião."""
+    r = L.ler("perguntas básicas do início")
+    g = intencao_geral(L, r)
+    if g == "fim":
+        return
+    lista = [p for p in lista_coleta(r.get("situacao", ""), L.tese) if p[0] in BASICAS]
+    if g == "robo" or r["intencao"] == "pergunta_outra":
+        pre = fora(L.nome) + " " if r["intencao"] == "pergunta_outra" else ""
+        ult = ultima_pergunta(L.msgs, lista)
+        if ult:
+            L.annie(pre + ult[1])
+            return
+    prox = faltando(r, L.msgs, r.get("situacao", ""), L.tese, L.agora, L.d, so=BASICAS)
+    if prox:
+        L.annie(prox[1])
+        return
+    oferecer_escolha(L, "Obrigada")
+
+
+def oferecer_escolha(L, abertura):
+    L.annie(f"{abertura}{', ' + L.nome if L.nome else ''}! A gente consegue analisar o seu caso por aqui mesmo, pelo "
+            "WhatsApp, e te dizer se ele tem base para uma rescisão indireta ou para uma ação trabalhista. Se preferir, "
+            f"você também pode marcar uma reunião com um dos nossos advogados. {ESCOLHA}?\n"
+            "1. Por aqui mesmo, pelo WhatsApp\n2. Marcar uma reunião")
     L.evento("ofereceu WhatsApp ou reunião")
 
 
@@ -557,43 +602,16 @@ def escolha(L):
         if intencao_geral(L, r) in ("fim", "robo"):
             return
         quer = "whatsapp"
-    situacao = r.get("situacao", "")
     if quer == "reuniao":
-        prox = faltando(r, L.msgs, situacao, L.tese, L.agora, L.d, so=BASICAS)
-        if not prox:
-            reuniao(L, "escolheu reunião", abertura="Combinado")
-            return
-        abre = f"Combinado, {L.nome}! Para" if L.nome else "Combinado! Para"
-        L.annie(f"{abre} o advogado já chegar sabendo do seu caso, {INTRO_REUNIAO}. {prox[1]}")
-        L.evento("escolheu reunião (perguntas básicas)")
+        reuniao(L, "escolheu reunião", abertura="Combinado")
         return
-    prox = faltando(r, L.msgs, situacao, L.tese, L.agora, L.d)
-    if not prox:  # a triagem da Annie já trouxe tudo: vai direto ao resumo
+    prox = faltando(r, L.msgs, r.get("situacao", ""), L.tese, L.agora, L.d)
+    if not prox:  # já tem tudo: vai direto ao resumo
         recapitular(L, r)
         return
     abre = f"Combinado, {L.nome}! Para" if L.nome else "Combinado! Para"
-    L.annie(f"{abre} a Dra. Danielle analisar o seu caso, {INTRO}. {prox[1]}")
-    L.evento("escolheu WhatsApp (começou as perguntas)")
-
-
-def basicas(L):
-    """Caminho reunião: só as perguntas básicas que faltam, depois a regra da reunião e os horários."""
-    r = L.ler("perguntas básicas antes de marcar a reunião")
-    g = intencao_geral(L, r)
-    if g == "fim":
-        return
-    lista = [p for p in lista_coleta(r.get("situacao", ""), L.tese) if p[0] in BASICAS]
-    if g == "robo" or r["intencao"] == "pergunta_outra":
-        pre = fora(L.nome) + " " if r["intencao"] == "pergunta_outra" else ""
-        ult = ultima_pergunta(L.msgs, lista)
-        if ult:
-            L.annie(pre + ult[1])
-            return
-    prox = faltando(r, L.msgs, r.get("situacao", ""), L.tese, L.agora, L.d, so=BASICAS)
-    if prox:
-        L.annie(prox[1])
-        return
-    reuniao(L, "escolheu reunião", abertura="Obrigada")
+    L.annie(f"{abre} analisar o seu caso, {INTRO}. {prox[1]}")
+    L.evento("escolheu WhatsApp (seguiu as perguntas)")
 
 
 def intencao_geral(L, r):
@@ -705,15 +723,25 @@ def parecer(L, privados):
     if g == "fim":
         return
     import analista
-    p = analista.analisar(L.transcricao(), L.lead.get("texto", ""), L.cliente)
+    p = analista.analisar(L.transcricao(), L.lead.get("texto", ""), L.cliente, provas=provas_da_tese(L.tese))
     cod = codigo(L.tel)
     avisos = filtros(r, L.tese, L.agora)
+    if automatico(p, avisos):
+        # o analista decide sozinho (28/11): proposta já, o advogado da área confirma depois da assinatura
+        if L.agora < MOTIVO_AO_LUCAS_ATE or L.teste:  # período de teste: o Dr. Lucas vê o motivo de cada um
+            L.privado(L.d.LUCAS, texto_motivo(L, p, r, avisos, "proposta enviada sozinha agora"))
+        propor(L, p=p)
+        return
     linhas = [f"{MARCA_PARECER}{cod} — {L.lead.get('nome', '')} ({L.tel})*",
               f"Trabalhista · {L.tese} · nota {p['nota']}/10 · {analista.DECISOES.get(p['decisao'], p['decisao'])}"]
     if p.get("teses"):
         linhas.append("*Sustenta:* " + " · ".join(p["teses"][:4]))
     if p.get("ponto_fragil"):
         linhas.append(f"*Frágil:* {p['ponto_fragil']}")
+    if p.get("documentos_tem"):
+        linhas.append(f"*Provas que diz ter:* {p['documentos_tem']}")
+    if p.get("documentos_faltam"):
+        linhas.append(f"*Falta para ajuizar:* {p['documentos_faltam']}")
     linhas += avisos
     linhas.append(f"*Ficha:* {ficha(r)}")
     if r.get("impacto"):
@@ -763,15 +791,68 @@ def aguardando(L, privados):
             L.evento("caso novo: pergunta enquanto aguarda a advogada")
 
 
-def propor(L):
+def provas_da_tese(tese):
+    """O que o relatório do DJEN (28/11) achou de documentos e provas que ganham a tese, em texto para o analista."""
+    if "provas" not in _estado:
+        caminho = os.path.join(os.path.dirname(os.path.abspath(__file__)), "provas_teses.json")
+        try:
+            with open(caminho, encoding="utf-8") as fh:
+                _estado["provas"] = json.load(fh)
+        except (OSError, ValueError):
+            _estado["provas"] = {}
+    t = _estado["provas"].get({"outros": "rescisao_indireta"}.get(tese, tese))
+    if not t:
+        return ""
+    partes = [f"Tese: {t['tese']}"]
+    for titulo, chave in (("Documentos para ajuizar", "documentos_para_ajuizar"),
+                          ("Provas que levaram à procedência", "provas_que_ganharam"),
+                          ("O que derrubou o pedido", "o_que_derrubou"), ("Para a triagem", "para_a_triagem")):
+        if t.get(chave):
+            partes.append(titulo + ":\n" + "\n".join(f"- {i}" for i in t[chave]))
+    return "\n".join(partes)
+
+
+def automatico(p, avisos):
+    """A proposta sai sem esperar a advogada só com caso forte e nenhum alerta de risco (⭐ prioritário não trava)."""
+    try:
+        nota = int(p.get("nota") or 0)
+    except (TypeError, ValueError):
+        nota = 0
+    risco = [a for a in avisos if not a.startswith("⭐")]
+    return p.get("decisao") == "ACAO_JUDICIAL" and nota >= NOTA_AUTO and not risco
+
+
+def texto_motivo(L, p, r, avisos, quando):
+    """Justificativa do fechamento: vai ao Dr. Lucas no teste e ao grupo quando o contrato é assinado."""
+    import analista
+    cod = codigo(L.tel)
+    linhas = [f"{MARCA_MOTIVO}{cod} — {L.lead.get('nome', '')} ({L.tel})*",
+              f"Trabalhista · {L.tese} · nota {p.get('nota')}/10 · "
+              f"{analista.DECISOES.get(p.get('decisao'), p.get('decisao'))} · {quando}"]
+    if p.get("teses"):
+        linhas.append("*Sustenta:* " + " · ".join(p["teses"][:4]))
+    if p.get("documentos_tem"):
+        linhas.append(f"*Provas e documentos que o cliente diz ter:* {p['documentos_tem']}")
+    if p.get("documentos_faltam"):
+        linhas.append(f"*Falta para ajuizar:* {p['documentos_faltam']}")
+    if p.get("ponto_fragil"):
+        linhas.append(f"*Frágil:* {p['ponto_fragil']}")
+    linhas += avisos
+    linhas.append(f"*Ficha:* {ficha(r)}")
+    return "\n".join(linhas)
+
+
+def propor(L, p=None):
+    """Proposta pelo chat. p (parecer do analista): saiu sozinha, assinada pela Annie, e o advogado da área confirma
+    depois da assinatura. Sem p: veio do OK da advogada e sai assinada por ela."""
     import analista
     m_par = None
     for msgs in (_estado.get("privados") or {}).values():
         for m in msgs:
             if MARCA_PARECER + codigo(L.tel) in texto(m):
                 m_par = m
-    teses = ""
-    if m_par:
+    teses = " · ".join((p or {}).get("teses") or [])
+    if m_par and not p:
         achado = re.search(r"\*Sustenta:\*\s*(.+)", texto(m_par))
         teses = achado.group(1) if achado else ""
     cod = codigo(L.tel)
@@ -795,8 +876,20 @@ def propor(L):
         L.privado(L.d.LUCAS, f"{MARCA_SEGURADA} {cod}: {L.lead.get('nome', '')} ({L.tel})*\n"
                              f"O texto da IA trouxe {', '.join(achou)} duas vezes, então não mandei ao cliente.\n"
                              f"Fundamento: {t['fundamento']}\nProva: {t['prova_chave']}\nObjetivo: {t['objetivo']}\n"
-                             "A Dra. Danielle já deu OK. Mande a proposta à mão ou peça para eu ajustar.")
+                             + ("A proposta ia sair sozinha (analista). " if p else "A Dra. Danielle já deu OK. ")
+                             + "Mande a proposta à mão ou peça para eu ajustar.")
         L.evento("proposta segurada pelo revisor (foi ao Dr. Lucas)")
+        return
+    if p:  # saiu sozinha: assinada pela Annie, sem dizer que um advogado já leu (texto aprovado em 28/11)
+        txt = (f"{L.nome + ', pelo' if L.nome else 'Pelo'} que você me contou, o seu caso tem base, principalmente por "
+               f"{t['fundamento'].rstrip('.')}. O que mais vai pesar é {t['prova_chave'].rstrip('.')}, então guarde "
+               "tudo o que tiver sobre isso.\n"
+               f"Você me disse que o ideal é {t['objetivo'].rstrip('.')}. É nisso que a gente vai trabalhar.\n"
+               "Você não paga nada para começar. Os honorários são de 30% sobre o que você receber no final, só se "
+               "tiver resultado.\nDepois que você assinar, o advogado responsável analisa tudo com cuidado e confirma "
+               f"com você os próximos passos. {PROPOSTA}, em poucos minutos. Posso preparar o seu?")
+        L.annie(txt.replace("—", ",").replace("–", ","))
+        L.evento(f"proposta enviada sozinha (analista, nota {p.get('nota')})")
         return
     txt = (f"Oi{', ' + L.nome if L.nome else ''}. Li com atenção tudo o que você contou para a Annie.\n"
            f"Pelo que você relatou, o seu caso tem fundamento, principalmente por {t['fundamento'].rstrip('.')}. "
@@ -808,6 +901,75 @@ def propor(L):
     if not L.danielle(txt):
         L.evento("proposta em confirmação (a Za.Ia demorou; não reenviado)")
     L.evento("proposta enviada (OK da Dra. Danielle)")
+
+
+def assinou(L, grupo):
+    """O aviso ✅ CONTRATO ASSINADO deste telefone chegou ao grupo depois que o fechador pediu os dados.
+    No teste, o Dr. Lucas simula com TESTE ASSINADO no privado."""
+    m_prep = ultima_com(L.msgs, PREPARANDO)
+    if not m_prep:
+        return False
+    if L.teste:
+        return any(not do_escritorio(m) and re.search(r"teste\s+assinado", L.d.sem_acento(texto(m)).lower())
+                   and m["createdAt"] > m_prep["createdAt"] for m in L.msgs)
+    return any(MARCA_ASSINADO in texto(m) and f"({L.tel})" in texto(m) and m["createdAt"] > m_prep["createdAt"]
+               for m in (grupo or {}).get("mensagens", []))
+
+
+def pos_assinatura(L, grupo, privados):
+    """Contrato assinado: motivo do fechamento no grupo; se a proposta saiu sozinha, aviso ao cliente e pedido de
+    OK / NAO ao advogado da área (Dra. Danielle no trabalhista)."""
+    cod = codigo(L.tel)
+    if L.tel in _estado.setdefault("motivados", set()):
+        return
+    pela_annie = not texto(ultima_com(L.msgs, PROPOSTA) or {}).startswith(ASSINA_DANI)
+    if any(MARCA_MOTIVO + cod in texto(m) and "assinado" in texto(m) for m in (grupo or {}).get("mensagens", [])):
+        _estado["motivados"].add(L.tel)
+        return
+    import analista
+    r = L.ler("contrato assinado")
+    if pela_annie:
+        p = analista.analisar(L.transcricao(), L.lead.get("texto", ""), L.cliente, provas=provas_da_tese(L.tese))
+        motivo = texto_motivo(L, p, r, filtros(r, L.tese, L.agora), "contrato assinado, proposta do analista")
+        motivo += (f"\n👉 {L.d.DANIELLE['curto']}, confira o caso e responda aqui ou no privado *OK {cod}* (segue) ou "
+                   f"*NAO {cod}* (a Annie avisa o cliente que o escritório não vai seguir, sem custo, e o contrato é "
+                   "cancelado).")
+        L.annie(f"{L.nome + ', recebi' if L.nome else 'Recebi'} o seu contrato assinado, obrigada pela confiança! "
+                f"Agora {ANALISE}. Se ele entender que não vale a pena seguir com a ação, o escritório te avisa por "
+                "aqui e você não tem custo nenhum. Pode ser que ele te peça algum documento por aqui.")
+    else:
+        p = {"nota": "-", "decisao": "ACAO_JUDICIAL"}
+        motivo = texto_motivo(L, p, r, [], f"contrato assinado com o OK da {L.d.DANIELLE['curto']} (parecer V{cod})")
+    L.grupo(motivo)
+    if (L.agora < MOTIVO_AO_LUCAS_ATE) and not L.teste:
+        L.privado(L.d.LUCAS, motivo)
+    _estado["motivados"].add(L.tel)
+    L.evento("contrato assinado: motivo no grupo" + (", advogado vai confirmar" if pela_annie else ""))
+
+
+def analise(L, privados):
+    """Depois da assinatura: OK segue; NAO descarta com aviso cordial e pede o cancelamento do contrato."""
+    m_an = ultima_com(L.msgs, ANALISE)
+    acao = decisao_do_advogado(privados, codigo(L.tel), L.d.ler_iso(m_an["createdAt"]), L.d)
+    if acao == "OK":
+        L.annie(f"{L.nome + ', o' if L.nome else 'O'} advogado já analisou o seu caso e a gente vai seguir com a "
+                f"ação. {SEGUE}.")
+        L.etiqueta(False)
+        L.evento("advogado confirmou depois da assinatura (OK)")
+    elif acao == "NAO":
+        L.annie(f"{L.nome + ', o' if L.nome else 'O'} advogado analisou com cuidado tudo o que você contou e, pelo "
+                "que foi relatado, não vê hoje uma ação trabalhista que valha a pena para você. Por isso o escritório "
+                f"não vai seguir com o processo e {CANCELADO}. Se alguma coisa mudar ou surgir alguma prova nova, pode "
+                "me chamar por aqui. Obrigada pela confiança.")
+        L.etiqueta(False)
+        L.privado(L.d.LUCAS, f"🗑️ *CANCELAR CONTRATO — {L.lead.get('nome', '')} ({L.tel})*\nO advogado respondeu "
+                             f"NAO {codigo(L.tel)} depois da assinatura e o cliente já foi avisado. 👉 Cancelar o "
+                             "documento no ZapSign e a oportunidade no EasyJur.")
+        L.evento("advogado descartou depois da assinatura (NAO); cancelamento pedido ao Dr. Lucas")
+    elif resposta_pronta(L.msgs, L.agora, L.d):
+        r = L.ler("aguardando a análise do advogado depois da assinatura")
+        if intencao_geral(L, r) is None and r["intencao"] == "pergunta_outra":
+            L.annie(fora(L.nome))
 
 
 def descartar(L):
@@ -1038,9 +1200,17 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
                     iniciar(L)
                     contagem["fechador"] = contagem.get("fechador", 0) + 1
             elif e == "fim":
-                if L.teste:
+                if assinou(L, grupo):  # contrato assinado depois do fechador: motivo no grupo e, se preciso, OK/NAO
+                    pos_assinatura(L, grupo, privados)
+                    contagem["fechador"] = contagem.get("fechador", 0) + 1
+                elif L.teste:
                     _estado["teste_janela"] = (lead["quando"], d.ler_iso(msgs[-1]["createdAt"]))
                 continue
+            elif e == "analise":
+                if not any(k != "grupo" for k in privados):
+                    privados.update({a["tel"]: conversas.de(a["tel"])[1] for a in (d.DANIELLE, d.LUCAS)})
+                privados["grupo"] = [m for m in (grupo or {}).get("mensagens", []) if m.get("sender") != "AGENT"]
+                analise(L, privados)
             elif e == "parecer":
                 if not any(k != "grupo" for k in privados):
                     privados.update({a["tel"]: conversas.de(a["tel"])[1] for a in (d.DANIELLE, d.LUCAS)})
@@ -1070,7 +1240,7 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
 
 # ---------------------------------------------------------------- relatório diário ao Dr. Lucas
 NOMES_ETAPA = {None: "aguardando o início", "escolha": "escolhendo WhatsApp ou reunião",
-               "basicas": "perguntas básicas antes da reunião", "coleta": "respondendo às perguntas", "recap": "confirmando o resumo",
+               "basicas": "respondendo às perguntas básicas", "analise": "contrato assinado, advogado confirmando", "coleta": "respondendo às perguntas", "recap": "confirmando o resumo",
                "parecer": "com a Dra. Danielle para decidir", "proposta": "recebeu a proposta",
                "dados": "mandando os dados do contrato", "fim": "concluído"}
 
@@ -1079,7 +1249,8 @@ def resultado_final(msgs):
     for m in reversed(msgs):
         t = texto(m)
         if do_escritorio(m):
-            for marca, nome in ((PREPARANDO, "aceitou, contrato para gerar"), (REUNIAO, "foi para reunião"),
+            for marca, nome in ((SEGUE, "assinou e o advogado confirmou"), (CANCELADO, "assinou e o advogado descartou"),
+                                (PREPARANDO, "aceitou, contrato para gerar"), (REUNIAO, "foi para reunião"),
                                 (DESCARTE, "encerrado pela advogada"), (HUMANO, "pediu uma pessoa"),
                                 (ENCERRA, "desistiu")):
                 if marca in t:

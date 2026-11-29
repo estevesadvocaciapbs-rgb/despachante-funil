@@ -41,12 +41,14 @@ ESQUEMA = {
         "risco": {"type": "integer"},
         "teses": {"type": "array", "items": {"type": "string"}},
         "ponto_fragil": {"type": "string"},
+        "documentos_tem": {"type": "string"},
+        "documentos_faltam": {"type": "string"},
         "perguntas_faltantes": {"type": "array", "items": {"type": "string"}},
         "recomendacao": {"type": "string"},
         "mensagem_ao_cliente": {"type": "string"},
     },
     "required": ["decisao", "nota", "prova", "solidez", "valor", "risco", "teses", "ponto_fragil",
-                 "perguntas_faltantes", "recomendacao", "mensagem_ao_cliente"],
+                 "documentos_tem", "documentos_faltam", "perguntas_faltantes", "recomendacao", "mensagem_ao_cliente"],
     "additionalProperties": False,
 }
 
@@ -60,6 +62,10 @@ Como trabalhar:
 - Aplique primeiro o filtro de entrada, depois o Raio-X e a nota pelos quatro eixos (prova 0-3, solidez 0-3, \
 valor 0-2, risco 0-2; nota = soma).
 - teses: de 0 a 4, da mais forte para a mais fraca, cada uma em uma linha curta.
+- Quando vier o bloco PROVAS QUE GANHAM ESTA TESE (pesquisa de decisões de 2026 no DJEN), use-o no eixo prova: \
+sobe quando o cliente diz ter os documentos e as provas que levaram à procedência, cai quando o caso se parece com o \
+que derrubou o pedido. documentos_tem: o que o cliente disse ter, em poucas palavras ("" se nada). \
+documentos_faltam: os documentos para ajuizar dessa lista que ele ainda não disse ter, em uma linha ("" sem o bloco).
 - recomendacao: 2 a 3 linhas para a advogada, incluindo o que dizer ao cliente no fechamento.
 - mensagem_ao_cliente: só para SEM_ACAO e NAO_INTERESSA, um texto curto, acolhedor e honesto que a Annie poderia \
 mandar (sem prometer nada, sem citar artigo, sem dizer "não interessa ao escritório"); nos outros casos, "".
@@ -105,8 +111,9 @@ def transcricao(msgs, d):
     return "\n".join(linhas)
 
 
-def analisar(conversa, briefing, cliente=None):
-    """Chama o Claude e devolve o parecer (dict no ESQUEMA). cliente: para testes."""
+def analisar(conversa, briefing, cliente=None, provas=None):
+    """Chama o Claude e devolve o parecer (dict no ESQUEMA). provas: o que ganha a tese (fechador, relatório do DJEN
+    de 28/11). cliente: para testes."""
     if cliente is None:
         import anthropic
         cliente = anthropic.Anthropic(max_retries=3)
@@ -117,7 +124,8 @@ def analisar(conversa, briefing, cliente=None):
         system=[{"type": "text", "text": INSTRUCOES + os.environ["CRITERIOS_TRIAGEM"],
                  "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": (
-            f"RESUMO DA TRIAGEM (briefing da Annie):\n{briefing}\n\nCONVERSA COMPLETA:\n{conversa}")}],
+            f"RESUMO DA TRIAGEM (briefing da Annie):\n{briefing}\n\nCONVERSA COMPLETA:\n{conversa}"
+            + (f"\n\nPROVAS QUE GANHAM ESTA TESE:\n{provas}" if provas else ""))}],
     )
     if resp.stop_reason == "refusal":
         raise RuntimeError("o modelo recusou a análise")

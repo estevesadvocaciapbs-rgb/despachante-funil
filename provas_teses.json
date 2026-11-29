@@ -1,0 +1,247 @@
+{
+ "rescisao_indireta": {
+  "tese": "Rescisão indireta",
+  "documentos_para_ajuizar": [
+   "Carteira de trabalho, contracheques e extrato analítico do FGTS (para mostrar depósitos faltando ou atrasados)",
+   "Extratos bancários que provem atraso ou falta de pagamento de salário",
+   "Termo de rescisão, aviso de dispensa ou carta de demissão, se houver (a carta de próprio punho pesa contra o pedido)",
+   "Comprovante de que parou de trabalhar e comunicou a empresa por escrito",
+   "Documentos pessoais, comprovante de endereço e procuração"
+  ],
+  "provas_que_ganharam": [
+   "Quando ficou comprovado que a empresa não regularizou os depósitos do FGTS por falta de comprovação dos depósitos → a falta de regularização, por si só, bastaria para reconhecer a rescisão indireta",
+   "Quando ficou comprovado que o empregado trabalhou sem registro e sem FGTS por documentos (extrato da conta vinculada) → falta grave reconhecida no vínculo de emprego, sem carteira assinada",
+   "Quando ficou comprovado que o ambiente era insalubre sem EPI adequado por perícia técnica → a perícia reforçou a falta patronal no ambiente de trabalho (art. 483, \"a\", da CLT, conforme o trecho)",
+   "Quando ficou comprovado que a empresa deixou de pagar o adicional de insalubridade (por perícia e documentos nos autos) → rescisão indireta declarada e justa causa por abandono afastada, com efeitos de dispensa sem justa causa",
+   "Quando ficou comprovado o atraso de salários por prova documental e mensagens com os sócios → a mora salarial somou-se ao FGTS irregular como falta patronal",
+   "Quando ficou comprovado por prova documental e testemunhal que houve agressões de conotação sexual toleradas pelos gestores → rescisão indireta reconhecida",
+   "Quando a empresa não se defendeu (revelia e confissão) e os fatos da inicial ficaram valendo → rescisão indireta reconhecida em tutela antecipada e ratificada na sentença, com liberação do FGTS e seguro-desemprego",
+   "Quando a empresa não comprovou o depósito do FGTS (prova documental) → rescisão indireta reconhecida"
+  ],
+  "o_que_derrubou": [
+   "Quando NÃO houve prova da falta patronal e o ônus era do trabalhador → pedido improcedente",
+   "Quando NÃO houve vício na carta de demissão assinada de próprio punho, com aviso prévio cumprido → pedido de conversão do pedido de demissão em rescisão indireta negado",
+   "Quando NÃO houve confissão do preposto nem testemunha → pedido de rescisão indireta por ofensa à honra negado",
+   "Quando NÃO houve prova da falta de depósito do FGTS, só alegação → pedido negado e demissão voluntária reconhecida",
+   "Quando o fato alegado aconteceu depois da data em que o trabalhador parou de trabalhar → pedido negado mesmo com confissão ficta da empresa"
+  ],
+  "para_a_triagem": [
+   "Perguntar ao lead: se tem extrato do FGTS (aplicativo do FGTS) mostrando meses sem depósito, contracheques com salário atrasado, prints de WhatsApp cobrando ou reclamando com o patrão, e nomes de colegas que viram o que aconteceu",
+   "Ponto de atenção: pedir demissão por escrito antes de provar a falta da empresa derruba o pedido; e o trabalhador precisa provar o que alega (só relatar não basta)"
+  ]
+ },
+ "assedio": {
+  "tese": "Assédio moral e sexual no trabalho",
+  "documentos_para_ajuizar": [
+   "Prints, áudios, e-mails e mensagens com ofensas, ameaças, cobranças abusivas ou propostas de cunho sexual",
+   "Registro de denúncia feita na empresa (canal de denúncia, RH, sindicância interna) e resposta recebida",
+   "Atestados, receitas e laudos médicos ou psicológicos, se o assédio causou adoecimento. O DJEN lembra que doença ocupacional exige prova pericial médica própria",
+   "Rol de testemunhas que presenciaram os fatos (a prova oral é o meio principal)",
+   "Documentos pessoais, comprovante de endereço e procuração"
+  ],
+  "provas_que_ganharam": [
+   "Quando ficaram comprovadas por testemunhas, não contraditadas, as humilhações e o tratamento diferente feito pela gerente → prova oral considerada esclarecedora para o assédio moral",
+   "Quando ficou comprovado, por confissão da preposta e testemunha, que a empresa recebeu denúncia de assédio sexual → condenação em danos morais por assédio sexual",
+   "Quando ficou comprovado, por relato da vítima e de testemunha, que uma colega agredia e ameaçava (assédio horizontal) → empresa responde pelos atos dos empregados e pela omissão",
+   "Quando ficou comprovado por testemunha que planilhas de comissões e salários eram projetadas em reunião para comparar o pessoal → quebra de sigilo e exposição indevida reconhecidas",
+   "Quando ficou comprovado por gravação, boletim de ocorrência e denúncias à empresa o assédio sexual → provas deram robustez às alegações da trabalhadora",
+   "Quando ficou comprovado por testemunha que o chefe tratava o empregado com grosseria e o chamava de incapaz perante outros → conduta ultrapassou o poder de direção e foi tratada como assédio",
+   "Quando ficou comprovado por duas testemunhas que a pressão levou ao pedido de demissão delas → assédio moral organizacional reconhecido",
+   "Quando ficou comprovado por confissão da empresa de sindicância interna e testemunha o assédio sexual → assédio sexual configurado"
+  ],
+  "o_que_derrubou": [
+   "Quando NÃO houve descrição de atos concretos pela testemunha, só \"pressão psicológica\" → pedido de danos morais negado",
+   "Quando as testemunhas só falaram de cobrança de metas, sem humilhação → cobrança normal da atividade, sem assédio",
+   "Quando o próprio trabalhador confessou em depoimento que nunca foi humilhado → assédio não configurado",
+   "Quando NÃO houve nenhuma prova oral ou documental das ofensas → pedido improcedente",
+   "Quando as testemunhas só relataram situações gerais do setor, sem ato dirigido ao trabalhador → pedido improcedente"
+  ],
+  "para_a_triagem": [
+   "Perguntar ao lead: se tem prints, áudios ou e-mails das ofensas ou ameaças, se avisou o RH ou fez denúncia na empresa, se fez boletim de ocorrência, e quais colegas viram o que aconteceu e topariam depor",
+   "Ponto de atenção: cobrança de metas geral ou testemunha que só diz \"o ambiente era ruim\" não basta; precisa de fato concreto, com data e pessoa, dirigido ao trabalhador"
+  ]
+ },
+ "gestante": {
+  "tese": "Estabilidade da gestante",
+  "documentos_para_ajuizar": [
+   "Carteira de trabalho e termo de rescisão (TRCT) ou pedido de demissão, para fixar a data de término do contrato",
+   "Ultrassonografia ou laudo médico com data legível e carimbo, mostrando a idade gestacional em relação ao contrato",
+   "Certidão de nascimento do filho, quando já houve o parto",
+   "Atestados médicos de gravidez de risco, se houver",
+   "Documento de demissão a pedido, para checar se teve assistência do sindicato ou do Ministério do Trabalho",
+   "Mensagens de WhatsApp ou e-mail em que a empresa foi avisada da gravidez e carta médica, se pediu troca de função ou horário"
+  ],
+  "provas_que_ganharam": [
+   "Quando a gravidez coincidiu com o contrato por ultrassonografia datada e a demissão a pedido não teve assistência sindical → estabilidade reconhecida e pedido de demissão declarado nulo",
+   "Quando ficou comprovada a gravidez no curso do contrato de experiência por laudo de ultrassonografia obstétrica → procedente a indenização substitutiva do período de estabilidade (12 salários); o TRCT pago não foi deduzido",
+   "Quando a concepção ocorreu durante o contrato, provada por certidão de nascimento e exames médicos, e o pedido de demissão não teve assistência do sindicato → pedido de demissão anulado, convertido em dispensa sem justa causa, com indenização do período estabilitário",
+   "Quando o ultrassom datado (7 semanas e 6 dias em 30.01.2026) mostrou concepção antes do desligamento de 02.02.2026 → indenização substitutiva reconhecida, com prazo final a apurar pela certidão de nascimento",
+   "Quando a preposta confessou em audiência que a empresa sabia da gravidez antes do desligamento → concepção durante o contrato e estabilidade reconhecida",
+   "Quando o nascimento foi provado por certidão e o fim do contrato foi fixado por confissão ficta da empresa → concepção na vigência do contrato; empresa condenada aos salários até 5 meses após o parto, aviso prévio e 13º proporcional"
+  ],
+  "o_que_derrubou": [
+   "Quando NÃO houve conhecimento da gravidez na data do pedido de demissão (a própria reclamante confessou que só descobriu depois) → pedido de demissão válido; estabilidade e indenização julgadas improcedentes. A reclamante também não avisou a empresa depois de descobrir",
+   "Quando NÃO houve ultrassom com data e carimbo médico → indenização negada por falta de prova da gravidez na data do fim do contrato",
+   "Quando NÃO houve documento que mostrasse a gravidez no aviso prévio, só uma mensagem da própria autora → a autora não se desincumbiu do ônus de provar; pedido negado",
+   "Quando NÃO houve carta médica nem testemunha sobre o pedido de mudança de horário → sem prova de recusa da empresa; pedido ligado à gravidez negado"
+  ],
+  "para_a_triagem": [
+   "Perguntar ao lead: tem exame de ultrassom ou laudo com data e carimbo? Tem a certidão de nascimento do bebê? A empresa foi avisada da gravidez (mensagem, e-mail, atestado entregue)? Pediu demissão ou foi mandada embora, e o sindicato acompanhou a assinatura? Tem atestados de pré-natal ou de gravidez de risco?",
+   "Ponto de atenção mais frequente: gravidez sem prova datada (ultrassom sem data ou só mensagem) e pedido de demissão em que a trabalhadora confessa que não sabia da gravidez e nunca avisou a empresa depois"
+  ]
+ },
+ "saude": {
+  "tese": "Dispensa discriminatória por doença",
+  "documentos_para_ajuizar": [
+   "Atestados, laudos, receitas e exames mostrando a doença antes da dispensa",
+   "Prova de que a empresa sabia da doença (atestados entregues, mensagens ao RH ou à chefia, comunicado de afastamento)",
+   "Comunicação de dispensa, aviso prévio, TRCT e exame demissional (para mostrar a data da dispensa perto do retorno ou alta)",
+   "Pedido de perícia médica para ligar a doença ao trabalho, se for o caso",
+   "Carteira de trabalho, contracheques, documentos pessoais e procuração"
+  ],
+  "provas_que_ganharam": [
+   "Quando ficou comprovado que a dispensa veio logo depois do retorno do afastamento médico, por prova documental e testemunhal → dispensa tratada como discriminatória; a prova testemunhal da empresa não afastou a presunção",
+   "Quando ficou comprovada por laudo pericial a doença ocupacional na coluna e ombros, com dispensa durante o tratamento → estabilidade de 12 meses, reintegração e dispensa tida como discriminatória",
+   "Quando ficou comprovado que a empresa conhecia a doença e a justificativa foi insuficiente, mesmo sem prova direta → conjunto de provas sustentou a conclusão de dispensa sem motivo legítimo",
+   "Quando ficou comprovado, por documentos e depoimentos, que a dispensa foi um dia após o retorno do infarto, sem prova de \"redução de quadro\" → dispensa declarada discriminatória, com indenização em dobro e danos morais",
+   "Quando ficou comprovado que a empresa sabia da dependência química, por depoimento da preposta e de testemunha da clínica → presunção da Súmula 443 não afastada; dispensa discriminatória mantida pelo acórdão",
+   "Quando a doença era psiquiátrica (estigmatizante) e a empresa só alegou reestruturação → ônus passou para a empresa provar motivo legítimo (Súmula 443 do TST, conforme o trecho)"
+  ],
+  "o_que_derrubou": [
+   "Quando NÃO havia prova de dispensa por causa da saúde e o médico do trabalho considerou a trabalhadora apta → pedido de dispensa discriminatória negado",
+   "Quando a doença (hipertensão) não é estigmatizante e a empresa manteve o vínculo por mais de um ano → sem presunção de discriminação",
+   "Quando a cirurgia só foi marcada depois da dispensa, logo a empresa não sabia do afastamento → dispensa discriminatória por saúde negada (a retaliação por ter sido testemunha foi tratada à parte)",
+   "Quando só havia proximidade entre tratamento e dispensa e a empresa provou outro motivo anterior → pedido negado",
+   "Quando NÃO houve prova de que a empresa sabia da doença no momento da dispensa → presunção da Súmula 443 não incidiu e o pedido foi negado"
+  ],
+  "para_a_triagem": [
+   "Perguntar ao lead: qual doença e desde quando, se entregou atestados ou avisou a empresa (e como, por escrito ou mensagem), se estava afastado ou voltou de afastamento pouco antes de ser dispensado, e o que a empresa disse como motivo",
+   "Ponto de atenção: sem prova de que a empresa sabia da doença e sem doença que gere preconceito (ou estabilidade), cabe ao trabalhador provar o motivo discriminatório, e isso derrubou a maioria dos pedidos"
+  ]
+ },
+ "acidente": {
+  "tese": "Acidente de trabalho, doença ocupacional e estabilidade acidentária",
+  "documentos_para_ajuizar": [
+   "CAT (Comunicação de Acidente de Trabalho), se a empresa emitiu; se não emitiu, relato do ocorrido",
+   "Documento do INSS que mostre o benefício de auxílio por incapacidade temporária acidentária (B91) e o período de afastamento",
+   "Atestados, exames, prontuário e laudos médicos com diagnóstico e data",
+   "Último contracheque, para fixar a base de cálculo",
+   "Fotos, vídeos, relatório de investigação do acidente e nome de quem presenciou ou conhece a rotina de trabalho"
+  ],
+  "provas_que_ganharam": [
+   "Quando a perícia do INSS (incapacidade total e temporária desde o dia do colapso no trabalho) foi somada à prova testemunhal sobre a organização do trabalho → a organização do trabalho foi reconhecida como concausa; indenização por danos morais de doença ocupacional (burnout e AVC)",
+   "Quando as testemunhas descreveram pressão constante, sobrecarga e ambiente hostil → doença ocupacional (burnout) e assédio moral organizacional reconhecidos, valorando a prova oral junto com os documentos, sem se prender ao laudo",
+   "Quando a própria empresa confessou o acidente em juízo, mesmo sem benefício B91 → indenização substitutiva da estabilidade acidentária mantida",
+   "Quando o laudo pericial reconheceu nexo de concausalidade entre a doença e o trabalho → estabilidade reconhecida, mesmo sem benefício B91, por doença ocupacional constatada depois da dispensa",
+   "Quando o INSS concedeu auxílio acidentário B91 (04/04/2024 a 17/12/2025), juntado aos autos → lucros cessantes deferidos pelo afastamento, ainda que o laudo não tenha fixado nexo direto",
+   "Quando a empresa não provou ter adotado os cuidados de segurança e o laudo pericial apontou perda funcional de 18% → dever de indenizar; dano material pela perda funcional"
+  ],
+  "o_que_derrubou": [
+   "Quando NÃO houve testemunha nem documento da queda alegada (o relato ao perito do INSS em 2016 também não citava o acidente) → indenização negada: ônus do reclamante não cumprido",
+   "Quando NÃO houve demonstração técnica de que o trabalho contribuiu para o AVC (sem perícia nem CAT) → AVC tratado como evento multifatorial comum; acidente e concausa não reconhecidos",
+   "Quando NÃO houve nexo da doença com o trabalho, nem benefício B91 ou afastamento acima de 15 dias → sem doença ocupacional e sem estabilidade provisória",
+   "Quando NÃO houve afastamento acima de 15 dias com auxílio-doença acidentário → mesmo com acidente incontroverso, a estabilidade foi negada"
+  ],
+  "para_a_triagem": [
+   "Perguntar ao lead: a empresa emitiu CAT? Você ficou afastado pelo INSS e quanto tempo, e o benefício foi o acidentário (B91)? Tem laudo, atestado e exame com o diagnóstico? Alguém viu o acidente ou conhece a rotina que adoeceu você (colega, chefe)? Tem foto, vídeo ou mensagem do ocorrido? Foi demitido depois da volta?",
+   "Ponto de atenção mais frequente: falta de prova do vínculo entre o trabalho e o acidente ou a doença (sem testemunha, documento ou laudo), e afastamento curto sem B91, que não gera estabilidade"
+  ]
+ },
+ "acumulo": {
+  "tese": "Acúmulo e desvio de função",
+  "documentos_para_ajuizar": [
+   "CTPS e contracheques, para mostrar a função registrada e o salário pago",
+   "Contrato de trabalho e eventual descrição de cargo ou ordem de serviço, pois a empresa usa esses papéis para provar que a tarefa já fazia parte do cargo",
+   "Plano de cargos e salários ou quadro de carreira da empresa, quando existir; a falta dele pesou contra a trabalhadora",
+   "Crachá funcional, treinamentos e certificados da função que diz exercer",
+   "Consulta ao CAGED para datar quando o colega ou a testemunha começou na função",
+   "Fotos e vídeos com data e local identificáveis, e áudios com identificação de quem fala; sem isso foram descartados",
+   "Nome e contato das testemunhas que viram a rotina",
+   "Prints de mensagens do chefe ou do grupo de trabalho com as ordens (prática; cheque essa informação quanto à validade como prova)"
+  ],
+  "provas_que_ganharam": [],
+  "o_que_derrubou": [],
+  "para_a_triagem": []
+ },
+ "sem_registro": {
+  "tese": "Reconhecimento de vínculo sem carteira assinada",
+  "documentos_para_ajuizar": [
+   "Comprovantes de pagamento recebido (Pix, transferências, extrato bancário, recibos): mostram habitualidade e onerosidade",
+   "Contratos, faturas e notas fiscais, mesmo de \"prestador\" ou PJ, quando mostram valor fixo",
+   "Prints de grupos de WhatsApp com escala, ordens e controle de horário",
+   "CTPS, para mostrar o que foi ou não anotado e o período em branco",
+   "Ficha de registro de empregado, escalas, demonstrativos de rotas ou ordens recebidas, se o trabalhador tiver",
+   "Nome de colegas que viram a rotina, para testemunhar"
+  ],
+  "provas_que_ganharam": [],
+  "o_que_derrubou": [],
+  "para_a_triagem": []
+ },
+ "insalubridade": {
+  "tese": "Insalubridade e periculosidade",
+  "documentos_para_ajuizar": [
+   "PPP e, se a empresa entregar, LTCAT e PCMSO, que dizem a que agentes o trabalhador esteve exposto",
+   "Contracheques, para ver se algum adicional era pago",
+   "Ficha de entrega de EPI ou de uniforme térmico, se tiver",
+   "Descrição das tarefas, fotos do local e nome de colegas que fazem o mesmo serviço . Em periculosidade de motorista, dados do veículo e dos tanques",
+   "Insalubridade e periculosidade não se somam: o trabalhador escolhe a mais vantajosa"
+  ],
+  "provas_que_ganharam": [
+   "Quando ficou comprovado (periculosidade) por testemunha que o motorista dirigia caminhão com dois tanques de mais de 200 litros → o TRT reformou a sentença e deferiu 30% de periculosidade com reflexos",
+   "Quando ficou comprovado (periculosidade) por perícia técnica ambiental que o técnico acompanhava equipamentos de alta tensão com habitualidade → periculosidade deferida de 06/02/2019 a 11/09/2020, mantida pelo TRT",
+   "Quando ficou comprovado (periculosidade) por laudo judicial a exposição a óleo diesel a partir do 6º mês do contrato → adicional mantido; a fala do reclamante em audiência (8 meses em terra firme) não bastou para afastar o laudo",
+   "Quando ficou comprovado (insalubridade) por perícia exposição habitual ao frio sem EPI adequado, e a empresa não provou a entrega do vestuário térmico → insalubridade em grau médio reconhecida e PPP atualizado determinado",
+   "Quando ficou comprovado (insalubridade) por laudo pericial o contato com agentes químicos durante todo o contrato → insalubridade em grau máximo reconhecida; laudo prevalece quando não há prova em sentido contrário",
+   "Quando ficou comprovado (insalubridade) por testemunhas e laudo o contato diário com pacientes de hepatite B, C e HIV, sem prova de EPI eficaz → insalubridade em grau máximo (40%) por todo o contrato, com reflexos"
+  ],
+  "o_que_derrubou": [
+   "Quando NÃO houve prova contra o laudo do perito (que viu EPIs adequados e nenhum agente acima do limite) → insalubridade negada",
+   "Quando NÃO houve prova de contato permanente com pacientes em isolamento (Covid) para os enfermeiros de outros setores → grau máximo negado; o reclamante ainda deixou passar os prazos para pedir prova oral",
+   "Quando NÃO houve medição de frio abaixo do limite que o laudo exige → insalubridade negada; a reclamante não apresentou prova para derrubar o laudo",
+   "Quando NÃO houve trabalho habitual em condição de perigo (periculosidade) → pedido improcedente; nos meses de substituição os adicionais já tinham sido pagos"
+  ],
+  "para_a_triagem": [
+   "Perguntar ao lead: com o que você trabalha no dia a dia (calor, barulho, produto químico, frio, lixo ou pacientes, combustível, eletricidade) e quantas horas por dia? Recebe adicional de insalubridade ou periculosidade no contracheque? A empresa entregou EPI e você assinou ficha? Tem PPP, fotos do local ou colegas que fazem o mesmo serviço?",
+   "Ponto de atenção mais frequente: o laudo do perito do juiz decide o caso e o trabalhador não leva prova contra ele (EPI entregue, exposição só eventual, medição abaixo do limite)"
+  ]
+ },
+ "jornada": {
+  "tese": "Jornada de trabalho",
+  "documentos_para_ajuizar": [
+   "CTPS e contracheques de todo o contrato, para ver horas extras pagas, adicional noturno e o padrão de pagamento",
+   "Cartões de ponto ou espelhos de ponto, se o trabalhador tiver cópia; a empresa que os apresenta com horários variáveis ganha presunção de veracidade e quem os impugna precisa provar o erro",
+   "Convenção ou acordo coletivo da categoria, para checar compensação, banco de horas e intervalo da norma",
+   "Prints de mensagens, e-mails, aplicativo, GPS ou rota que mostrem trabalho fora do horário registrado",
+   "Anotações próprias do trabalhador com horários e dias",
+   "Nome de colegas que fizeram o mesmo horário, para testemunhar",
+   "Pedir à empresa, na ação, os controles de ponto de todo o período (prática; cheque essa informação)"
+  ],
+  "provas_que_ganharam": [],
+  "o_que_derrubou": [],
+  "para_a_triagem": []
+ },
+ "pejotizacao": {
+  "tese": "Pejotização",
+  "documentos_para_ajuizar": [
+   "Contrato de prestação de serviços e aditivos com a PJ/MEI, se existirem (a empresa os juntou em TRT3 Barbacena)",
+   "Notas fiscais, extratos e comprovantes do pagamento mensal fixo (prática; o valor fixo foi indício em TRT3 Pouso Alegre)",
+   "CNPJ/MEI e prova de quem exigiu e pagou a abertura (decisivo em TRT15 e TRT2, abaixo)",
+   "Prints de WhatsApp, e-mails e grupos de trabalho com ordens, escala e cobrança de horário (prática; grupo corporativo apareceu em TRT3 BH 21ª VT)",
+   "CTPS, documentos pessoais, rol de testemunhas do mesmo setor e prova emprestada de processo semelhante (prática quanto à lista)"
+  ],
+  "provas_que_ganharam": [
+   "Quando ficou comprovado que a empresa exigiu a PJ como condição para trabalhar, por confissão da preposta → vínculo reconhecido",
+   "Quando ficou comprovado que a empresa criou e pagou a PJ, por depoimento de testemunha → vínculo reconhecido pela 10ª Turma do TRT2",
+   "Quando a empresa admitiu o serviço via PJ (ônus dela) e a prova oral emprestada de outro processo mostrou emprego → vínculo reconhecido",
+   "Quando o sócio da ré e as testemunhas confirmaram que a rotina não mudou após a troca de CLT para PJ → vínculo reconhecido",
+   "Quando havia contrato civil e comprovante de MEI, mas prova documental e oral mostraram que o MEI foi imposto → pejotização fraudulenta reconhecida e contrato civil afastado",
+   "Quando o preposto confessou que todos trabalhavam como PJ e sob ordens de chefia → subordinação e vínculo reconhecidos"
+  ],
+  "o_que_derrubou": [
+   "Quando NÃO houve prova de vício ou simulação diante de contrato civil escrito válido → pedido improcedente, porque o ônus era do autor",
+   "Quando NÃO houve prova de fraude porque o autor conhecia a atividade autônoma e as testemunhas se contradisseram → vínculo negado",
+   "Quando NÃO houve prova de vício de consentimento de trabalhador de renda alta (R$ 12.000 a 13.400) que aceitou o MEI → contrato civil mantido"
+  ],
+  "para_a_triagem": []
+ }
+}
