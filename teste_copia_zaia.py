@@ -72,9 +72,9 @@ class ZaiaFalsa:
                         {"id": "col-2", "nome": "Concluída", "slug": "concluida", "ordem": 1, "totalTarefas": 1}]
         self.tarefas = [{"id": f"claude-tarefa-{i}", "title": f"Tarefa {i}", "description": None,
                          "priority": "HIGH", "dueDate": None, "completedAt": None,
-                         "createdAt": f"2026-11-{1 + i % 27:02d}T10:00:00.000Z", "assigneeId": "claude-usuario-1",
+                         "createdAt": f"2026-11-{1 + i % 27:02d}T10:00:00.000Z", "assigneeId": f"claude-usuario-{1 + i % 2}",
                          "column": {"id": "col-1", "name": "A fazer", "slug": "a_fazer"},
-                         "assignee": {"id": "claude-usuario-1", "name": "Equipe"}, "contatoId": "claude-contato-10",
+                         "assignee": {"id": f"claude-usuario-{1 + i % 2}", "name": "Equipe"}, "contatoId": "claude-contato-10",
                          "contatoCrmId": None} for i in range(120)]
         self.tarefas.append({"id": "claude-tarefa-x", "title": "Enviar contrato", "description":
                              f"CPF {CPF} da cliente", "priority": "MEDIUM", "dueDate": None,
@@ -85,7 +85,7 @@ class ZaiaFalsa:
                           "builtIn": False, "ordem": i, "totalPassos": 2} for i in range(3)]
         self.conhecimento = [{"tipo": "faq", "id": "faq-1", "pergunta": "Atendem online?", "resposta": "Sim",
                               "categoria": "Atendimento", "tags": ["a"]},
-                             {"tipo": "erro", "id": "erro-1", "pergunta": "x", "resposta": f"nunca peça {CPF_FMT}",
+                             {"tipo": "erro", "pergunta": "x", "resposta": f"nunca peça {CPF_FMT}",
                               "categoria": None, "tags": [], "ruleType": "CORRECAO"}]
         self.conversas = [
             {"id": "claude-conversa-1", "status": "OPEN", "channel": "WHATSAPP",
@@ -123,7 +123,8 @@ class ZaiaFalsa:
             self.limite_vezes -= 1
             raise RuntimeError("Za.Ia: HTTP 429 — Limite de requisições excedido")
         if f == "listar_membros":
-            return {"membros": [{"id": "claude-usuario-1", "nome": "Equipe", "email": "e@x.test", "papel": "OWNER"}]}
+            return {"membros": [{"id": "claude-usuario-1", "nome": "Equipe", "email": "e@x.test", "papel": "OWNER"},
+                                {"id": "claude-usuario-2", "nome": "Equipe 2", "email": "f@x.test", "papel": "MEMBER"}]}
         if f == "listar_etiquetas":
             return {"etiquetas": self.etiquetas}
         if f == "listar_contatos":
@@ -142,7 +143,11 @@ class ZaiaFalsa:
         if f == "listar_colunas_kanban":
             return {"colunas": self.colunas}
         if f == "listar_tarefas":
-            r = self._pag(self.tarefas, a, "tarefas", total=False)
+            # como a Za.Ia: ignora offset, filtra só por coluna e responsável, "total" é o tamanho da página
+            lista = [t for t in self.tarefas
+                     if (not a.get("slugColuna") or (t["column"] or {}).get("slug") == a["slugColuna"])
+                     and (not a.get("responsavelId") or t["assigneeId"] == a["responsavelId"])]
+            r = {"tarefas": lista[:min(a.get("limit", 20), 100)]}
             r["total"] = len(r["tarefas"])
             return r
         if f == "listar_roteiros":
@@ -254,7 +259,8 @@ assert z["contatos"] == 208 and z["tarefas"] == 121 and z["cards"] == 2 and z["r
 assert b["mensagens"] == 4 and b["conversas_em_dia"] == 2
 assert set(zaia.chamadas) <= cz.LEITURAS
 assert zaia.chamadas.count("listar_contatos") == 3       # 100 + 100 + 8
-assert zaia.chamadas.count("listar_tarefas") == 2        # 100 + 21 (offset aceito)
+assert zaia.chamadas.count("listar_tarefas") == 4        # a_fazer (cheia) + 2 responsáveis + concluida
+assert any(k[0].startswith("sem-id-") for k in banco.t["zaia_conhecimento"])   # exemplo sem id ganha id estável
 # pessoas: telefone normalizado com o 9, Não contatar vira optout, CLIENT vira cliente, sem telefone fica sem pessoa
 p = banco.t["pessoas"]
 assert p[(TEL1,)]["optout"] is True and p[(TEL1,)].get("optout_em")
@@ -445,5 +451,22 @@ assert "Contatos: Za.Ia 207, banco 207 (confere)" in texto and "Nada foi alterad
 assert "—" not in texto and "–" not in texto
 for s in SENSIVEIS:
     assert s not in texto
+
+# ---------------------------------------------------------------- 11. conversa com "resposta vazia" é pulada
+class ZaiaVazia(ZaiaFalsa):
+    def chamar_cru(self, f, **a):
+        if f == "ler_conversa" and a["conversaId"] == "claude-conversa-1":
+            self.chamadas.append(f)
+            raise RuntimeError("Za.Ia.ler_conversa: erro na chamada — resposta vazia")
+        return super().chamar_cru(f, **a)
+
+
+zv, bv = ZaiaVazia(), BancoFalso()
+regv, _, _ = rodada(zv, bv)
+assert regv["completa"], regv["erro"]
+assert regv["zaia"]["conversas_com_erro"] == 1 and regv["zaia"]["conversas_lidas"] == 1
+assert regv["zaia"]["conversas_faltando"] == 0
+assert bv.t["zaia_conversas"][("claude-conversa-1",)].get("msgs_ate") is None     # relida na próxima rodada
+assert bv.t["zaia_conversas"][("claude-conversa-2",)].get("msgs_ate")
 
 print("teste_copia_zaia: tudo certo")

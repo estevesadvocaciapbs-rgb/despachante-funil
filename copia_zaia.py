@@ -478,7 +478,7 @@ class Copia:
                       "zaia_id")
         self._marcar_sumidos("zaia_colunas_tarefa", len(colunas), len(colunas))
         total = sum(int(c.get("totalTarefas") or 0) for c in colunas)
-        itens, _ = self.l.paginar("listar_tarefas", "tarefas")
+        itens = self._listar_tarefas(colunas)
         mapa = self._mapa_contatos()
         linhas = []
         for t in itens:
@@ -501,6 +501,24 @@ class Copia:
         self.zaia["tarefas"] = total
         self.zaia["tarefas_listadas"] = len(itens)
         self.banco_n["tarefas"] = self.b.contar("zaia_tarefas", {"sumiu_em": ("is", "null")})
+
+    def _listar_tarefas(self, colunas):
+        """listar_tarefas ignora offset (devolve sempre as mesmas 100) e só filtra por coluna e responsável:
+        lê coluna por coluna e, na coluna que encher a página, responsável por responsável."""
+        vistos = {}
+        def juntar(r):
+            for t in (r or {}).get("tarefas") or []:
+                vistos.setdefault(t["id"], t)
+            return len((r or {}).get("tarefas") or [])
+        membros = None
+        for c in colunas:
+            if juntar(self.l.ler("listar_tarefas", limit=PAGINA, slugColuna=c.get("slug"))) < PAGINA:
+                continue
+            if membros is None:
+                membros = (self.l.ler("listar_membros") or {}).get("membros") or []
+            for m in membros:
+                juntar(self.l.ler("listar_tarefas", limit=PAGINA, slugColuna=c.get("slug"), responsavelId=m["id"]))
+        return list(vistos.values())
 
     def roteiros(self):
         """O roteiro completo só é relido se for novo, se o resumo mudou ou aos domingos (poupa ~33 leituras/dia)."""
@@ -533,7 +551,7 @@ class Copia:
         linhas = []
         for k in itens:
             dados, _ = mascarar_json(k)
-            linhas.append({"zaia_id": k["id"], "tipo": k.get("tipo") or "?", "pergunta": dados.get("pergunta"),
+            linhas.append({"zaia_id": k.get("id") or _id_conhecimento(k), "tipo": k.get("tipo") or "?", "pergunta": dados.get("pergunta"),
                            "resposta": dados.get("resposta"), "categoria": k.get("categoria"),
                            "tags": k.get("tags"), "regra": k.get("ruleType"), "dados": dados,
                            "sumiu_em": None, "copiado_em": self.inicio})
@@ -572,19 +590,30 @@ class Copia:
             if mudou or (g.get("cpf_pendente") and self.chave_cpf):
                 pendentes.append(linha)
         self.zaia["conversas_para_ler"] = len(pendentes)
-        lidas, n_msgs, tipos = 0, 0, Counter()
+        lidas, n_msgs, tipos, com_erro, seguidas = 0, 0, Counter(), 0, 0
         try:
             for linha in pendentes:
-                n, tp = self._mensagens(linha)
+                try:
+                    n, tp = self._mensagens(linha)
+                except RuntimeError:
+                    # a Za.Ia às vezes devolve "resposta vazia" para uma conversa: pula e tenta de novo amanhã;
+                    # 5 seguidas é a Za.Ia ou o banco fora do ar, aí para
+                    com_erro += 1
+                    seguidas += 1
+                    if seguidas >= 5:
+                        raise
+                    continue
+                seguidas = 0
                 lidas += 1
                 n_msgs += n
                 tipos.update(tp)
         finally:
+            self.zaia["conversas_com_erro"] = com_erro
             self._gravar_cpfs()
             self.zaia["conversas_lidas"] = lidas
             self.zaia["mensagens_lidas"] = n_msgs
             self.zaia["tipos_de_mensagem"] = dict(tipos)
-            self.zaia["conversas_faltando"] = len(pendentes) - lidas
+            self.zaia["conversas_faltando"] = len(pendentes) - lidas - com_erro
             self.banco_n["mensagens"] = self.b.contar("zaia_mensagens")
             self.banco_n["conversas_em_dia"] = self.b.contar("zaia_conversas", {"msgs_ate": ("not.is", "null")})
 
@@ -652,6 +681,13 @@ class Copia:
         return registro
 
 
+def _id_conhecimento(k):
+    """Exemplos (amei/erro) vêm sem id: id estável pelo tipo, data e mensagem."""
+    base = json.dumps([k.get("tipo"), k.get("criadoEm"), k.get("mensagemUsuario"), k.get("pergunta")],
+                      ensure_ascii=False, sort_keys=True)
+    return f"sem-id-{hashlib.sha1(base.encode('utf-8')).hexdigest()[:16]}"
+
+
 def _instante(v):
     if not v:
         return None
@@ -676,6 +712,8 @@ def relatorio(registro):
             linhas.append(f"{nome}: Za.Ia {z.get(chave, '?')}, banco {b.get(chave, '?')} ({ok})")
     if "mensagens" in b:
         linhas.append(f"Mensagens no banco: {b['mensagens']} (de {b.get('conversas_em_dia', '?')} conversas copiadas)")
+    if z.get("conversas_com_erro"):
+        linhas.append(f"Conversas que a Za.Ia não entregou: {z['conversas_com_erro']} (a cópia tenta de novo amanhã)")
     if "pessoas" in b:
         linhas.append(f"Pessoas (um cadastro por telefone): {b['pessoas']}")
     if "eventos_de_card" in b:
