@@ -166,8 +166,8 @@ RESPOSTAS = {  # objeções depois da proposta (seção E2, decisões do Dr. Luc
     "robo": ROBO + ", e estou aqui para agilizar o seu atendimento. Se preferir falar com uma pessoa da equipe, eu "
                    "chamo agora.",
     # "você é advogada?" (Dr. Lucas, 30/11): desconversa sem dizer que é nem que não é. Nunca afirmar que é advogada
-    "advogada": "Eu sou a responsável pelo seu atendimento e pela triagem inicial do seu caso aqui no escritório. A "
-                "análise jurídica e a ação ficam com os nossos advogados, que acompanham tudo de perto.",
+    "advogada": "Sou a responsável pelo seu atendimento e pela triagem inicial do seu caso aqui no escritório, e sou "
+                "qualificada para fazer a análise inicial do seu caso.",
 }
 
 
