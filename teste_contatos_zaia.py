@@ -58,7 +58,9 @@ assert cz.o_que_deseja([msg("CONTACT", "Boa tarde, alguma novidade do meu proces
     "pergunta pelo andamento do processo"
 assert cz.o_que_deseja([msg("CONTACT", "preciso remarcar a reunião de amanhã", 10)], [])[0] == \
     "quer remarcar ou cancelar a reunião"
-assert cz.o_que_deseja([msg("CONTACT", "Oi, boa tarde Dra!", 10)], [])[0] == "só cumprimentou, ainda não disse o assunto"
+assert cz.o_que_deseja([msg("CONTACT", "Oi, boa tarde Dra!", 10)], [])[0] == "só cumprimentou ou confirmou, sem pedido novo"
+assert cz.o_que_deseja([msg("CONTACT", "Tá bom", 10)], [])[0] == "só cumprimentou ou confirmou, sem pedido novo"
+assert cz.o_que_deseja([msg("CONTACT", "Não estou conseguindo acessar a sala", 10)], [])[0] ==     "não consegue entrar na reunião online"
 assert cz.o_que_deseja([msg("CONTACT", "", 10, "PTT"), msg("CONTACT", "", 9, "PTT")], [])[0] == "mandou 2 áudio(s)"
 assert cz.o_que_deseja([msg("CONTACT", "", 10, "IMAGE")], [])[0] == "mandou 1 arquivo(s)"
 
@@ -103,7 +105,7 @@ equipe = cz.despachante.LUCAS["tel"]
 zaia = ZaiaFalsa([
     conversa(1, "Ciro Lead", "5594911112222", [msg("CONTACT", "Fui demitido e não recebi a rescisão", 50),
                                                 msg("AGENT", "*Annie*:\nEntendi", 49)]),
-    conversa(2, "Bia Cliente", "5594933334444", [msg("CONTACT", "Alguma novidade do meu processo?", 70)], 200),
+    conversa(2, "Bia Cliente ㅤ", "5594933334444", [msg("CONTACT", "Alguma novidade do meu processo?", 70)], 200),
     conversa(3, "Dr. Lucas", equipe, [msg("CONTACT", "teste", 10)]),
     conversa(4, "Só Annie", "5594955556666", [msg("AGENT", "*Annie*:\nLembrete", 10)]),
     conversa(5, "Antigo", "5594977778888", [msg("CONTACT", "oi", 200)]),  # antes da janela

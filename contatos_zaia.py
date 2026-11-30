@@ -61,6 +61,8 @@ RE_SENSIVEL = re.compile(
     r"depress\w*|ansiedade|psiqui\w*|gravid\w*|gestante|aborto|estupro|abuso|religi\w*|sexual\w*|"
     r"laudo|diagnostic\w*|doenca|cirurgia|internad\w*|remedio|medicament\w*)\b")
 INTENCOES = [  # (palavras na mensagem da pessoa, o que ela deseja); a primeira que bate vale
+    (r"\b(acessar|entrar|abrir|abre|entra)\b.{0,30}\b(sala|link|reuniao|chamada|meet|video)|"
+     r"\b(link|sala) (nao|da reuniao)", "não consegue entrar na reunião online"),
     (r"\b(desmarc|remarc|cancel)\w*", "quer remarcar ou cancelar a reunião"),
     (r"\b(reuniao|agendar|agendamento|marcar (um )?(horario|atendimento)|consulta)\b", "quer marcar atendimento"),
     (r"\b(boleto|parcela|pagamento|pagar|honorario|mensalidade|comprovante)\w*", "assunto de pagamento"),
@@ -74,7 +76,8 @@ INTENCOES = [  # (palavras na mensagem da pessoa, o que ela deseja); a primeira 
 ]
 CUMPRIMENTOS = {"oi", "oii", "oiii", "ola", "bom", "boa", "dia", "tarde", "noite", "tudo", "bem", "bom", "dr", "dra",
                 "doutor", "doutora", "annie", "ok", "obrigado", "obrigada", "blz", "beleza", "sim", "nao", "e", "ai",
-                "voce", "td", "tranquilo", "certo", "entendi"}
+                "voce", "td", "tranquilo", "certo", "entendi", "ta", "esta", "combinado", "perfeito", "otimo",
+                "agradeco", "muito", "obg", "vlw", "valeu", "aguardo", "fico", "no", "aguardando", "show", "joia"}
 
 
 def so_cumprimento(txt):
@@ -100,7 +103,7 @@ def pedido_da_annie(msgs_janela):
             continue
         achado = RE_PEDIDO.search(m.get("content") or "")
         if achado:
-            frase = re.split(r"(?<=[.!?])\s", achado.group(1).strip(), 1)[0]
+            frase = re.split(r"(?<=[.!?])\s", achado.group(1).strip(), maxsplit=1)[0]
             return frase
     return None
 
@@ -124,7 +127,7 @@ def o_que_deseja(do_contato, msgs_janela):
             return f"mandou {audios} áudio(s)", False
         if midias:
             return f"mandou {midias} arquivo(s)", False
-        return "só cumprimentou, ainda não disse o assunto", False
+        return "só cumprimentou ou confirmou, sem pedido novo", False
     maior = max(uteis, key=len)
     if RE_SENSIVEL.search(sa(maior)):
         return "relato com dado sensível, detalhes na Za.Ia", False
@@ -229,6 +232,9 @@ def clientes_da_planilha():
 
 # ---------------------------------------------------------------- rodada
 
+INVISIVEIS = "^[\\W_\u3164\u2800\u200b]+|[\\W_\u3164\u2800\u200b]+$"  # pontas do nome (espaço "invisível" do WhatsApp)
+
+
 def fora_da_lista():
     return despachante.EQUIPE | {a["tel"] for a in despachante.ADVOGADOS} | {despachante.TEL_ERROS, TEL_DIVA}
 
@@ -255,7 +261,7 @@ def contatos(zaia, ini, fim, agora, clientes, briefings):
         if not do_contato:
             conta["sem mensagem da pessoa"] += 1
             continue
-        nome = ((a.get("contact") or {}).get("name") or a.get("name") or "").strip() or "Sem nome"
+        nome = re.sub(INVISIVEIS, "", (a.get("contact") or {}).get("name") or a.get("name") or "") or "Sem nome"
         try:
             etiquetas = etiquetas_do_contato(zaia, tel)
         except Exception:
