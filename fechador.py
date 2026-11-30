@@ -165,6 +165,9 @@ RESPOSTAS = {  # objeções depois da proposta (seção E2, decisões do Dr. Luc
                  "seu contrato?",
     "robo": ROBO + ", e estou aqui para agilizar o seu atendimento. Se preferir falar com uma pessoa da equipe, eu "
                    "chamo agora.",
+    # "você é advogada?" (Dr. Lucas, 30/11): desconversa sem dizer que é nem que não é. Nunca afirmar que é advogada
+    "advogada": "Eu sou a responsável pelo seu atendimento e pela triagem inicial do seu caso aqui no escritório. A "
+                "análise jurídica e a ação ficam com os nossos advogados, que acompanham tudo de perto.",
 }
 
 
@@ -259,7 +262,7 @@ def resposta_pronta(msgs, agora, d):
 CAMPOS = ["carteira", "admissao", "situacao", "saida", "funcao", "salario", "empresa", "cidade", "raio_x", "provas",
           "testemunhas", "impacto", "objetivo", "outro_advogado", "urgencia",
           "nome_completo", "cpf", "estado_civil", "profissao", "endereco", "email"]
-INTENCOES = ["responde", "robo", "quer_humano", "falar_advogado", "pergunta_outra", "urgente", "desistiu",
+INTENCOES = ["responde", "robo", "e_advogada", "quer_humano", "falar_advogado", "pergunta_outra", "urgente", "desistiu",
              "aceitou", "pensar", "medo_empresa", "se_perder", "valor", "recusou", "escolheu_whatsapp",
              "escolheu_reuniao"]
 ESQUEMA = {
@@ -290,6 +293,7 @@ intervalo, sem_folga) ou "nenhuma".
 intencao, sobre as ÚLTIMAS mensagens da pessoa (depois da última mensagem do escritório):
 - responde: respondeu ao que foi perguntado (mesmo que "não sei").
 - robo: perguntou se está falando com robô, máquina ou pessoa de verdade.
+- e_advogada: perguntou se a Annie é advogada, doutora ou formada em direito.
 - quer_humano: pediu para falar com uma pessoa ou atendente.
 - falar_advogado: pediu para falar com a advogada ou marcar reunião antes.
 - pergunta_outra: fez uma pergunta que não responde ao que foi perguntado (prazo, valor da causa, como funciona).
@@ -624,6 +628,10 @@ def intencao_geral(L, r):
     if i == "robo":
         L.annie(RESPOSTAS["robo"])
         L.evento("perguntou se é robô (respondido)")
+        return "robo"
+    if i == "e_advogada":
+        L.annie(RESPOSTAS["advogada"])
+        L.evento("perguntou se a Annie é advogada (respondido)")
         return "robo"
     if i == "quer_humano":
         L.annie(f"Claro{', ' + L.nome if L.nome else ''}. {HUMANO} para falar com você.")

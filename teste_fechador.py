@@ -553,6 +553,19 @@ w.msg(d.LUCAS["tel"], "CONTACT", "teste fim", seg=-5)
 f.lead_de_teste(conv, w.agora, d, {"mensagens": []})
 ok(f._estado["tel_teste"] is None, "teste fim não encerrou o teste por número")
 
+# 26. "você é advogada?": desconversa sem afirmar nem negar e segue de onde parou
+novo_mundo(situacao="ativo")
+n = len(w.env)
+cli.intencao = "e_advogada"
+lead_diz("você é advogada?")
+rodada(2)
+msgs = conv.de(TEL)[1]
+ok(any(f.RESPOSTAS["advogada"] in m["content"] for m in msgs[-2:]), "não desconversou sobre ser advogada")
+ok(f.INTRO_BASICAS in ultima() or "mês e ano" in ultima(), "não repetiu a pergunta depois: " + ultima())
+ok("sou advogada" not in f.RESPOSTAS["advogada"].lower(), "a Annie afirmou ser advogada")
+ok("—" not in f.RESPOSTAS["advogada"] and ":" not in f.RESPOSTAS["advogada"], "travessão ou dois-pontos na resposta")
+cli.intencao = "responde"
+
 # 15. textos ao cliente sem travessão
 for nome in ("PERGUNTAS", "IMPACTO", "RESPOSTAS", "DADOS_CONTRATO"):
     ok("—" not in json.dumps(getattr(f, nome), ensure_ascii=False), f"travessão em {nome}")
