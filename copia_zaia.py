@@ -725,6 +725,9 @@ def relatorio(registro):
             linhas.append(f"{nome}: Za.Ia {z.get(chave, '?')}, banco {b.get(chave, '?')} ({ok})")
     if "mensagens" in b:
         linhas.append(f"Mensagens no banco: {b['mensagens']} (de {b.get('conversas_em_dia', '?')} conversas copiadas)")
+    if "tarefas" in z and z.get("tarefas") != b.get("tarefas"):
+        linhas.append("Tarefas: a Za.Ia só deixa ler 100 por pessoa em cada coluna; as que passam disso não vêm "
+                      "(as novas entram a cada dia)")
     if z.get("conversas_com_erro"):
         linhas.append(f"Conversas que a Za.Ia não entregou: {z['conversas_com_erro']} (a cópia tenta de novo amanhã)")
     if "pessoas" in b:
