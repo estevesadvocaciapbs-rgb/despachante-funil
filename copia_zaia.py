@@ -38,6 +38,7 @@ LEITURAS = frozenset({
     "listar_membros", "listar_etiquetas", "listar_contatos", "listar_databases_crm", "listar_contatos_crm",
     "ler_historico_card", "listar_colunas_kanban", "listar_tarefas", "listar_roteiros", "ler_roteiro",
     "listar_conhecimento", "listar_conversas", "ler_conversa", "listar_conversas_por_contato",
+    "exportar_conversa",
 })
 POR_CONTATO_POR_RODADA = 25   # contatos sem conversa conferidos um a um por rodada (a lista geral deixa escapar)
 POR_MINUTO = 8                 # a Za.Ia aceita 60/min no total e o plantão precisa da folga (pedido de 28/11)
@@ -636,7 +637,14 @@ class Copia:
             self.banco_n["conversas_em_dia"] = self.b.contar("zaia_conversas", {"msgs_ate": ("not.is", "null")})
 
     def _mensagens(self, conversa):
-        r = self.l.ler("ler_conversa", conversaId=conversa["zaia_id"]) or {}
+        try:
+            r = self.l.ler("ler_conversa", conversaId=conversa["zaia_id"]) or {}
+        except RuntimeError as erro:
+            # conversa muito longa (1.000+ mensagens): ler_conversa devolve "resposta vazia", a exportação em JSON
+            # traz o histórico inteiro com os mesmos campos (sem mediaUrl)
+            if "vazia" not in str(erro).lower():
+                raise
+            r = self.l.ler("exportar_conversa", conversaId=conversa["zaia_id"], formato="json") or {}
         msgs = r.get("messages") or []
         linhas, pendente, tipos = [], False, Counter()
         for m in msgs:

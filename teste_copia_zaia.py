@@ -164,6 +164,11 @@ class ZaiaFalsa:
                                   if c["contact"]["id"] == a["contatoId"]]}
         if f == "ler_conversa":
             return {"id": a["conversaId"], "messages": self.mensagens[a["conversaId"]]}
+        if f == "exportar_conversa":
+            assert a["formato"] == "json"
+            return {"id": a["conversaId"], "status": "OPEN", "channel": "WHATSAPP", "contact": {},
+                    "messages": [{k: v for k, v in m.items() if k != "mediaUrl"} | {"origem": None, "senderName": None}
+                                 for m in self.mensagens[a["conversaId"]]]}
         raise AssertionError(f"ferramenta inesperada {f}")
 
 
@@ -467,7 +472,23 @@ class ZaiaVazia(ZaiaFalsa):
         return super().chamar_cru(f, **a)
 
 
+class ZaiaVaziaSemExportar(ZaiaVazia):
+    def chamar_cru(self, f, **a):
+        if f == "exportar_conversa":
+            self.chamadas.append(f)
+            raise RuntimeError("Za.Ia.exportar_conversa: erro na chamada — resposta vazia")
+        return super().chamar_cru(f, **a)
+
+
+# a exportação em JSON cobre a conversa longa
 zv, bv = ZaiaVazia(), BancoFalso()
+regv, _, _ = rodada(zv, bv)
+assert regv["completa"] and regv["zaia"]["conversas_com_erro"] == 0 and regv["zaia"]["conversas_lidas"] == 2
+assert zv.chamadas.count("exportar_conversa") == 1
+assert ("claude-conversa-1", "W2") in bv.t["zaia_mensagens"]
+assert CPF not in json.dumps(list(bv.t["zaia_mensagens"].values()), ensure_ascii=False)
+# nem a exportação veio: pula e tenta amanhã
+zv, bv = ZaiaVaziaSemExportar(), BancoFalso()
 regv, _, _ = rodada(zv, bv)
 assert regv["completa"], regv["erro"]
 assert regv["zaia"]["conversas_com_erro"] == 1 and regv["zaia"]["conversas_lidas"] == 1
