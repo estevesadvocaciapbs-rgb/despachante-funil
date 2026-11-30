@@ -310,6 +310,32 @@ Não usa IA e só usa as ferramentas oficiais da Za.Ia (`listar_conversas` e `le
 - **Log:** só contagens. Falha avisa o Dr. Lucas no privado, uma vez por dia.
 - Teste: `python teste_conversas_dia.py`.
 
+## Contatos da Za.Ia a cada 2 horas (`contatos_zaia.py`, desde 30/11/2026)
+
+Pedido do Dr. Lucas: de 2 em 2 horas, dizer no grupo **Firma 2026** quem escreveu na Za.Ia e o que deseja, para a
+equipe dar andamento. Roda no VPS pelo cron (`vps/crontab-rotinas.txt`), **dias úteis, às 8h, 10h, 12h, 14h, 16h, 18h
+e 20h**. A rodada das 8h de segunda cobre o fim de semana. Sem contato novo, não manda nada. Sem IA.
+
+- **Quem entra:** quem mandou mensagem desde a rodada anterior. Ficam de fora a equipe, os advogados, a Dra. Diva,
+  grupos e conversas em que só a Annie ou a equipe escreveram.
+- **Uma linha por pessoa:** nome, cliente, lead, contato antigo ou parte contrária, área, final do telefone (só 4
+  dígitos), o que deseja e como está ("sem resposta há 40 min", "respondido por Thalyta", "Annie já ofereceu
+  horários", "reunião marcada", "briefing já no grupo"). Leads primeiro.
+- **O que deseja:** o resumo que a Annie já escreve ("o pedido é ..."); se não houver, palavras-chave (andamento,
+  reunião, pagamento, documentos, contrato, audiência); se nada bater, um trecho curto da mensagem sem números
+  longos, e-mails e links. Trecho com dado sensível (saúde, CPF, senha, conta) vira "detalhes na Za.Ia".
+- **Cliente:** etiqueta Cliente na Za.Ia ou telefone no cache de clientes da planilha "Conversas do dia" (não gasta
+  EasyJur). **Lead:** conversa aberta há até 60 dias. **Área:** nome do contato, etiquetas e palavras das mensagens.
+- **Briefing:** quem já teve o briefing publicado pela Za.Ia no grupo aparece com "briefing já no grupo", sem repetir o caso.
+- **Freio:** este processo lê no máximo 12 vezes por minuto (o plantão usa 40; a Za.Ia aceita 60).
+- **Estado:** só o horário da última rodada, em `~/despachante/estado/contatos_rodada.json` no VPS (fora do clone).
+  Se o envio falhar, o horário não avança e a próxima rodada cobre o período (até 72 h). Falha avisa o Dr. Lucas no
+  privado, uma vez por dia.
+- **Simular:** `~/despachante/rotina.sh contatos-zaia contatos_zaia.py --simular` grava a prévia em
+  `~/despachante/estado/contatos_previa.txt`, sem enviar. `--desde 2026-11-30T08:00` escolhe o início.
+- **Sem reserva no GitHub:** o estado e o texto ficam só no VPS (repositório público).
+- Teste: `python teste_contatos_zaia.py`.
+
 ## Painel de Gestão (`painel_easyjur.py` + `ponte_planilha_painel.gs`, desde 27/11/2026)
 
 Planilha "Painel de Gestão – produtividade e custos" (pasta Escritório › Painel de Gestão, conta do escritório).

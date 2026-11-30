@@ -6,7 +6,7 @@ BASE=/home/escritorio/despachante
 cd "$(dirname "$0")"
 cp plantao.sh "$BASE/plantao.sh"; cp rotina.sh "$BASE/rotina.sh"; chmod 700 "$BASE/plantao.sh" "$BASE/rotina.sh"
 {
-  crontab -l 2>/dev/null | grep -v "despachante/plantao.sh\|despachante/rotina.sh\|^# Rotinas do despachante\|^# .*(.*Belém\|^# Funil da semana\|^# Parcelas do mês\|^# Painel de Gestão\|^# Story do dia\|^# Cópia da Za.Ia\|^# Plantão do despachante" || true
+  crontab -l 2>/dev/null | grep -v "despachante/plantao.sh\|despachante/rotina.sh\|^# Rotinas do despachante\|^# .*(.*Belém\|^# Funil da semana\|^# Parcelas do mês\|^# Painel de Gestão\|^# Story do dia\|^# Cópia da Za.Ia\|^# Contatos da Za.Ia\|^# Plantão do despachante" || true
   echo "# Plantão do despachante (rodada a cada 60 s; o flock garante um só)"
   echo "@reboot sleep 45; $BASE/plantao.sh"
   echo "*/5 * * * * $BASE/plantao.sh"

@@ -20,3 +20,5 @@
 0 22 * * * /home/escritorio/despachante/rotina.sh story-do-dia story_do_dia.py
 # Cópia da Za.Ia para o Supabase (3h10 de Belém; só leitura, 8 leituras/min, até 25 min; continua no dia seguinte)
 10 6 * * * /home/escritorio/despachante/rotina.sh copia-zaia copia_zaia.py
+# Contatos da Za.Ia ao grupo Firma 2026 (dias úteis, 8h às 20h de 2 em 2 horas; sem contato novo, não envia)
+0 11,13,15,17,19,21,23 * * 1-5 /home/escritorio/despachante/rotina.sh contatos-zaia contatos_zaia.py
