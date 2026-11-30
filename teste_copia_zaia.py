@@ -97,6 +97,7 @@ class ZaiaFalsa:
              "createdAt": "2026-11-02T10:00:00.000Z", "contact": {"id": "claude-contato-99", "name": "Arquivado",
                                                                   "phone": "5591900000099"}},
         ]
+        self.escondidas = []      # conversas que a lista geral não mostra (só aparecem por contato)
         self.mensagens = {
             "claude-conversa-1": [
                 {"id": "W3", "sender": "AGENT", "content": "Obrigada!", "contentType": "CHAT",
@@ -156,8 +157,11 @@ class ZaiaFalsa:
             return {"slug": a["slug"], "descricao": "d", "passos": [{"id": "p1", "ordem": 1, "instrucao": "i"}]}
         if f == "listar_conhecimento":
             return dict(self._pag(self.conhecimento, a, "itens"), fonte="todas")
-        if f == "listar_conversas":
-            return self._pag(self.conversas, a, "conversas")
+        if f == "listar_conversas":       # o total conta também as que a lista não mostra
+            return dict(self._pag(self.conversas, a, "conversas"), total=len(self.conversas) + len(self.escondidas))
+        if f == "listar_conversas_por_contato":
+            return {"conversas": [c for c in self.conversas + self.escondidas
+                                  if c["contact"]["id"] == a["contatoId"]]}
         if f == "ler_conversa":
             return {"id": a["conversaId"], "messages": self.mensagens[a["conversaId"]]}
         raise AssertionError(f"ferramenta inesperada {f}")
@@ -493,5 +497,25 @@ lm2 = ListaQueMexe()
 lt2 = cz.Leitor(lambda: lm2, dormir=rel.dormir, relogio=rel)
 itens, total = lt2.paginar("listar_conversas", "conversas", repassar=2)
 assert len(itens) == 250 and lm2.chamadas == 4                  # 3 páginas + 1 da volta extra
+
+# ---------------------------------------------------------------- 13. conversa que a lista geral esconde: achada pelo contato
+zh, bh = ZaiaFalsa(), BancoFalso()
+zh.escondidas = [{"id": "claude-conversa-9", "status": "OPEN", "channel": "WHATSAPP",
+                  "lastMessageAt": "2026-11-26T10:00:00.000Z", "updatedAt": "2026-11-26T10:00:00.000Z",
+                  "createdAt": "2026-11-26T09:00:00.000Z"}]
+zh.escondidas[0]["contact"] = {"id": "claude-contato-2"}
+zh.mensagens["claude-conversa-9"] = [{"id": "Z1", "sender": "CONTACT", "content": "oi", "contentType": "CHAT",
+                                      "createdAt": "2026-11-26T10:00:00.000Z"}]
+regh, _, _ = rodada(zh, bh)
+assert regh["completa"], regh["erro"]
+assert regh["zaia"]["conversas_achadas_por_contato"] == 1
+assert regh["zaia"]["contatos_conferidos"] == cz.POR_CONTATO_POR_RODADA        # limite por rodada
+assert bh.t["zaia_conversas"][("claude-conversa-9",)]["pessoa_tel"]
+zh.chamadas.clear()
+regh2, _, _ = rodada(zh, bh, instante="2026-11-29T06:10:00")
+assert ("claude-conversa-9", "Z1") in bh.t["zaia_mensagens"]                    # mensagens na rodada seguinte
+regh3, _, _ = rodada(zh, bh, instante="2026-11-30T06:10:00")
+vistos = bh.ler_estado("copia_zaia/sem_conversa")
+assert "claude-contato-2" in vistos and len(vistos) <= 3 * cz.POR_CONTATO_POR_RODADA
 
 print("teste_copia_zaia: tudo certo")

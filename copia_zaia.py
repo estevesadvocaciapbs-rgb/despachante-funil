@@ -37,8 +37,9 @@ import telefones
 LEITURAS = frozenset({
     "listar_membros", "listar_etiquetas", "listar_contatos", "listar_databases_crm", "listar_contatos_crm",
     "ler_historico_card", "listar_colunas_kanban", "listar_tarefas", "listar_roteiros", "ler_roteiro",
-    "listar_conhecimento", "listar_conversas", "ler_conversa",
+    "listar_conhecimento", "listar_conversas", "ler_conversa", "listar_conversas_por_contato",
 })
+POR_CONTATO_POR_RODADA = 25   # contatos sem conversa conferidos um a um por rodada (a lista geral deixa escapar)
 POR_MINUTO = 8                 # a Za.Ia aceita 60/min no total e o plantão precisa da folga (pedido de 28/11)
 INTERVALO_S = 60 / POR_MINUTO
 PAUSAS_LIMITE_S = (60, 120, 240)
@@ -591,8 +592,12 @@ class Copia:
         self.zaia["conversas"] = total if total is not None else len(itens)
         self.banco_n["conversas"] = self.b.contar("zaia_conversas", {"sumiu_em": ("is", "null")})
 
-        guardadas = {r["zaia_id"]: r for r in self.b.ler("zaia_conversas", "zaia_id,msgs_ate,cpf_pendente")}
-        pendentes = []
+        guardadas = {r["zaia_id"]: r for r in self.b.ler(
+            "zaia_conversas", "zaia_id,msgs_ate,cpf_pendente,pessoa_tel,ultima_msg_em,atualizado_zaia,sumiu_em")}
+        listadas = {linha["zaia_id"] for linha in linhas}
+        # as que a lista geral não trouxe (achadas pelo contato) e ainda não têm mensagens copiadas
+        pendentes = [g for z, g in guardadas.items()
+                     if z not in listadas and not g.get("msgs_ate") and not g.get("sumiu_em")]
         for linha in linhas:
             g = guardadas.get(linha["zaia_id"]) or {}
             # pela última mensagem, não pelo updatedAt: ler a conversa pelo MCP muda o updatedAt na Za.Ia,
@@ -660,8 +665,43 @@ class Copia:
                           "cpf_pendente": pendente})
         return len(linhas), tipos
 
+    def conversas_por_contato(self):
+        """A lista geral de conversas deixa algumas de fora sempre (não só por mudança durante a leitura).
+        Confere, contato por contato, quem não tem nenhuma conversa no banco: até POR_CONTATO_POR_RODADA por
+        rodada, e quem não tinha conversa só é conferido de novo depois de 7 dias.
+        As mensagens das conversas achadas vêm na rodada seguinte (msgs_ate vazio)."""
+        com = {r["contato_id"] for r in self.b.ler("zaia_conversas", "contato_id")}
+        contatos = [r["zaia_id"] for r in self.b.ler("zaia_contatos", "zaia_id", {"sumiu_em": ("is", "null")})]
+        chave = "copia_zaia/sem_conversa"
+        vistos = self.b.ler_estado(chave, {}) or {}
+        hoje = self.agora()
+        recente = lambda c: c in vistos and (hoje - _instante(vistos[c])).days < 7
+        fila = [c for c in contatos if c not in com and not recente(c)][:POR_CONTATO_POR_RODADA]
+        mapa = self._mapa_contatos()
+        achadas, conferidos = [], 0
+        try:
+            for c in fila:
+                r = self.l.ler("listar_conversas_por_contato", contatoId=c) or {}
+                conferidos += 1
+                vistos[c] = self.inicio
+                for x in (r.get("conversas") if isinstance(r, dict) else r) or []:
+                    achadas.append({"zaia_id": x["id"], "contato_id": c, "pessoa_tel": mapa.get(c),
+                                    "status": x.get("status"), "canal": x.get("channel"),
+                                    "criado_zaia": x.get("createdAt"), "ultima_msg_em": x.get("lastMessageAt"),
+                                    "atualizado_zaia": x.get("updatedAt"), "sumiu_em": None,
+                                    "copiado_em": self.inicio})
+        finally:
+            if achadas:
+                self.b.gravar("zaia_conversas", list({a["zaia_id"]: a for a in achadas}.values()), "zaia_id")
+            vivos = set(contatos)
+            self.b.gravar_estado(chave, {c: d for c, d in vistos.items() if c in vivos})
+            self.zaia["contatos_conferidos"] = conferidos
+            self.zaia["conversas_achadas_por_contato"] = len(achadas)
+            self.banco_n["conversas"] = self.b.contar("zaia_conversas", {"sumiu_em": ("is", "null")})
+
     # ---- rodada
-    PARTES = ("membros", "etiquetas", "contatos", "crm", "tarefas", "roteiros", "conhecimento", "conversas")
+    PARTES = ("membros", "etiquetas", "contatos", "crm", "tarefas", "roteiros", "conhecimento", "conversas",
+              "conversas_por_contato")
 
     def rodar(self, partes=None):
         parar = None
