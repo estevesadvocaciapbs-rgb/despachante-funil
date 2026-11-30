@@ -304,6 +304,8 @@ assert zaia.chamadas.count("ler_historico_card") == 0                        # n
 
 # conversa nova mensagem + card alterado: só eles são relidos
 zaia.conversas[1]["updatedAt"] = "2026-11-29T12:00:00.000Z"
+zaia.conversas[1]["lastMessageAt"] = "2026-11-29T12:00:00.000Z"
+zaia.conversas[0]["updatedAt"] = "2026-11-29T13:00:00.000Z"      # só o updatedAt (ler pelo MCP muda): não relê
 zaia.mensagens["claude-conversa-2"].insert(0, {"id": "V2", "sender": "CONTACT", "content": "oi",
                                                "contentType": "CHAT", "createdAt": "2026-11-29T12:00:00.000Z"})
 zaia.cards[1]["propertyValues"][0]["optionIds"] = ["op-fechado"]
@@ -468,5 +470,28 @@ assert regv["zaia"]["conversas_com_erro"] == 1 and regv["zaia"]["conversas_lidas
 assert regv["zaia"]["conversas_faltando"] == 0
 assert bv.t["zaia_conversas"][("claude-conversa-1",)].get("msgs_ate") is None     # relida na próxima rodada
 assert bv.t["zaia_conversas"][("claude-conversa-2",)].get("msgs_ate")
+
+# ---------------------------------------------------------------- 12. lista que muda durante a leitura: volta extra
+class ListaQueMexe:
+    def __init__(self):
+        self.lista, self.chamadas = [{"id": f"c{i}"} for i in range(250)], 0
+
+    def chamar_cru(self, f, **a):
+        self.chamadas += 1
+        r = {"conversas": self.lista[a["offset"]:a["offset"] + a["limit"]], "total": len(self.lista)}
+        if self.chamadas == 1:                    # c150 recebe mensagem e sobe para o topo depois da 1a página
+            self.lista.insert(0, self.lista.pop(150))
+        return r
+
+
+lm = ListaQueMexe()
+rel = Relogio()
+lt = cz.Leitor(lambda: lm, dormir=rel.dormir, relogio=rel)
+itens, total = lt.paginar("listar_conversas", "conversas")
+assert len(itens) == 249 and total == 250                       # sem volta extra, uma escapa
+lm2 = ListaQueMexe()
+lt2 = cz.Leitor(lambda: lm2, dormir=rel.dormir, relogio=rel)
+itens, total = lt2.paginar("listar_conversas", "conversas", repassar=2)
+assert len(itens) == 250 and lm2.chamadas == 4                  # 3 páginas + 1 da volta extra
 
 print("teste_copia_zaia: tudo certo")

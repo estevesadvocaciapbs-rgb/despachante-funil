@@ -110,19 +110,28 @@ class Leitor:
                 if falhas > 1:
                     raise
 
-    def paginar(self, ferramenta, chave, limite=PAGINA, **args):
-        """Lê todas as páginas (limit/offset). Devolve (itens sem repetir id, total que a Za.Ia informou)."""
-        itens, vistos, offset, total = [], set(), 0, None
-        while True:
-            r = self.ler(ferramenta, limit=limite, offset=offset, **args) or {}
-            pagina = r.get(chave) or []
-            total = r.get("total", total)
-            novos = [x for x in pagina if x.get("id") not in vistos]
-            vistos.update(x.get("id") for x in novos)
-            itens += novos
-            if len(pagina) < limite or not novos or offset > 50000:
-                return itens, total
-            offset += limite
+    def paginar(self, ferramenta, chave, limite=PAGINA, repassar=0, **args):
+        """Lê todas as páginas (limit/offset). Devolve (itens sem repetir id, total que a Za.Ia informou).
+        repassar: quantas voltas extras dar quando vierem menos itens que o total (a lista de conversas é
+        ordenada pela última atualização, então quem muda durante a leitura pula de página e escapa)."""
+        itens, vistos, total = [], set(), None
+        for volta in range(repassar + 1):
+            offset = 0
+            while True:
+                r = self.ler(ferramenta, limit=limite, offset=offset, **args) or {}
+                pagina = r.get(chave) or []
+                total = r.get("total", total)
+                novos = [x for x in pagina if x.get("id") not in vistos]
+                vistos.update(x.get("id") for x in novos)
+                itens += novos
+                if len(pagina) < limite or (not novos and not volta) or offset > 50000:
+                    break
+                if volta and total is not None and len(itens) >= total:
+                    break
+                offset += limite
+            if total is None or len(itens) >= total:
+                break
+        return itens, total
 
 
 # ---------------------------------------------------------------- Supabase (PostgREST)
@@ -564,7 +573,7 @@ class Copia:
         self.banco_n["faq"] = self.b.contar("zaia_conhecimento", {"sumiu_em": ("is", "null"), "tipo": ("eq", "faq")})
 
     def conversas(self):
-        itens, total = self.l.paginar("listar_conversas", "conversas")
+        itens, total = self.l.paginar("listar_conversas", "conversas", repassar=2)
         mapa = self._mapa_contatos()
         pessoas, linhas = {}, []
         for c in itens:
@@ -586,9 +595,13 @@ class Copia:
         pendentes = []
         for linha in linhas:
             g = guardadas.get(linha["zaia_id"]) or {}
-            mudou = not g.get("msgs_ate") or _instante(g.get("msgs_ate")) != _instante(linha["atualizado_zaia"])
+            # pela última mensagem, não pelo updatedAt: ler a conversa pelo MCP muda o updatedAt na Za.Ia,
+            # e aí toda conversa parecia mudada no dia seguinte
+            ultima = _instante(linha["ultima_msg_em"])
+            mudou = not g.get("msgs_ate") or (ultima is not None and ultima > _instante(g.get("msgs_ate")))
             if mudou or (g.get("cpf_pendente") and self.chave_cpf):
                 pendentes.append(linha)
+        pendentes.sort(key=lambda x: x["ultima_msg_em"] or "", reverse=True)   # as mais recentes primeiro
         self.zaia["conversas_para_ler"] = len(pendentes)
         lidas, n_msgs, tipos, com_erro, seguidas = 0, 0, Counter(), 0, 0
         try:
@@ -643,7 +656,7 @@ class Copia:
         linhas = list({l["zaia_id"]: l for l in linhas}.values())
         self.b.gravar("zaia_mensagens", linhas, "conversa_id,zaia_id")
         self.b.atualizar("zaia_conversas", {"zaia_id": ("eq", conversa["zaia_id"])},
-                         {"msgs_ate": conversa["atualizado_zaia"] or self.inicio, "total_mensagens": len(linhas),
+                         {"msgs_ate": conversa["ultima_msg_em"] or conversa["atualizado_zaia"] or self.inicio, "total_mensagens": len(linhas),
                           "cpf_pendente": pendente})
         return len(linhas), tipos
 
