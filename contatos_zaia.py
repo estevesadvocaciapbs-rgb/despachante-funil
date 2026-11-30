@@ -84,6 +84,17 @@ def so_cumprimento(txt):
     return all(p in CUMPRIMENTOS for p in re.findall(r"\w+", sa(txt)))
 
 
+RE_ANALISE = r"\b(olhada|analis\w*|ver se|esta certo|esta correto|ta certo|ta correto|confer\w*)\b"
+
+
+def sem_cumprimento(txt):
+    """Tira o "Oi, boa tarde, Dra." do começo, para o trecho ir direto ao assunto."""
+    palavras = txt.strip().split()
+    while palavras and all(p in CUMPRIMENTOS for p in re.findall(r"\w+", sa(palavras[0]))):
+        palavras.pop(0)
+    return " ".join(palavras)
+
+
 def limpar(txt, maximo=110):
     """Trecho para o grupo: sem números longos (telefone, CPF, processo), e-mails nem links; corta na palavra."""
     t = re.sub(r"https?://\S+", "", txt or "")
@@ -114,24 +125,32 @@ def o_que_deseja(do_contato, msgs_janela):
     if pedido:
         return ("caso com dado sensível, detalhes na Za.Ia" if RE_SENSIVEL.search(sa(pedido))
                 else "quer " + limpar(pedido, 130)), True
-    textos = [m.get("content") or "" for m in do_contato if m.get("contentType") not in MIDIA + AUDIO]
-    junto = sa(" ".join(textos))
-    for padrao, frase in INTENCOES:
-        if re.search(padrao, junto):
-            return frase, False
+    # áudio chega com a transcrição no texto (até 30/11 era ignorado e quem só falou por áudio virava "cumprimento")
+    falas = [m.get("content") or "" for m in do_contato if m.get("contentType") not in MIDIA]
+    junto = sa(" ".join(falas))
     midias = sum(1 for m in do_contato if m.get("contentType") in MIDIA)
-    audios = sum(1 for m in do_contato if m.get("contentType") in AUDIO and not (m.get("content") or "").strip())
-    uteis = [t for t in textos if t.strip() and not so_cumprimento(t)]
+    audios_mudos = sum(1 for m in do_contato if m.get("contentType") in AUDIO and not (m.get("content") or "").strip())
+    intencao = "mandou documento para a advogada analisar" if midias and re.search(RE_ANALISE, junto) else None
+    for padrao, frase in ([] if intencao else INTENCOES):
+        if re.search(padrao, junto):
+            intencao = frase
+            break
+    uteis = [sem_cumprimento(t) for t in falas if t.strip() and not so_cumprimento(t)]
+    uteis = [t for t in uteis if len(t) >= 8]
     if not uteis:
-        if audios:
-            return f"mandou {audios} áudio(s)", False
+        if intencao:
+            return intencao, False
+        if audios_mudos:
+            return f"mandou {audios_mudos} áudio(s)", False
         if midias:
             return f"mandou {midias} arquivo(s)", False
-        return "só cumprimentou ou confirmou, sem pedido novo", False
+        return "mandou só um cumprimento, ainda não disse o assunto", False
     maior = max(uteis, key=len)
     if RE_SENSIVEL.search(sa(maior)):
-        return "relato com dado sensível, detalhes na Za.Ia", False
-    return f"escreveu \"{limpar(maior)}\"", False
+        trecho = "relato com dado sensível, detalhes na Za.Ia"
+        return (f"{intencao}, {trecho}" if intencao else trecho), False
+    trecho = f"\"{limpar(maior, 100)}\""
+    return (f"{intencao}, disse {trecho}" if intencao else f"escreveu {trecho}"), False
 
 
 # ---------------------------------------------------------------- área
@@ -200,6 +219,63 @@ def situacao(msgs_janela, briefing_no_grupo, agora):
     return "Annie atendendo"
 
 
+# ---------------------------------------------------------------- responsável (pedido de 30/11)
+# A Za.Ia não informa pela API a quem a conversa está atribuída, então o responsável sai das pistas que existem,
+# nesta ordem: nome salvo ("... Cliente Fernanda"), etiqueta PENDÊNCIA, tarefa aberta no kanban, advogado que
+# escreveu na conversa nos últimos 30 dias, advogado citado pela Annie nos últimos 2 dias e, por fim, a área.
+
+THALYTA = {"curto": "Thalyta"}
+MEMBROS = {"claude-usuario-1": despachante.DANIELLE, "claude-usuario-3": despachante.FERNANDA,
+           "claude-usuario-2": despachante.LUCAS, "claude-usuario-4": THALYTA}
+PENDENCIAS = {"pendencia dani": despachante.DANIELLE, "pendencia fernanda": despachante.FERNANDA,
+              "pendencia lucas": despachante.LUCAS, "pendencia thalyta": THALYTA}
+POR_AREA = {"Trabalhista": despachante.DANIELLE, "Previdenciário": despachante.DANIELLE,
+            "Família": despachante.FERNANDA, "Criminal": despachante.FERNANDA,
+            "Tributário": despachante.LUCAS, "Cível e Consumidor": despachante.LUCAS}
+RE_ADV_CITADO = re.compile(r"\bDra?\.?\s+(Danielle|Fernanda|Lucas)\b")
+RE_NOME_ESCRITORIO = re.compile(r"Danielle Esteves Firma", re.I)
+JANELA_ADV_ESCREVEU = timedelta(days=30)
+JANELA_ADV_CITADO = timedelta(days=2)
+
+
+def responsavel(nome, etiquetas, tipo_, contato_id, tarefas, msgs, area_, agora):
+    """(pessoa, veio_só_da_área). pessoa é um dos dicionários de advogado (ou THALYTA), ou None."""
+    palavras = sa(nome).split()
+    por_nome = {"fernanda": despachante.FERNANDA, "lucas": despachante.LUCAS, "danielle": despachante.DANIELLE,
+                "dani": despachante.DANIELLE}
+    # Lucas/Danielle no fim do nome só valem para cliente (um lead "Pedro Lucas" não é do Dr. Lucas)
+    if (len(palavras) >= 2 and palavras[-1] in por_nome and palavras[0] not in ("dra.", "dra", "dr.", "dr")
+            and (tipo_ == "cliente" or palavras[-1] == "fernanda")):
+        return por_nome[palavras[-1]], False
+    nomes = {sa(e) for e in etiquetas}
+    for et, pessoa in PENDENCIAS.items():
+        if et in nomes:
+            return pessoa, False
+    import tarefas_limpas
+    for t in tarefas:  # tarefa de briefing de lead não conta (é a do roteiro, não de quem atende)
+        if (t.get("contatoId") == contato_id and not t.get("completedAt") and t.get("assigneeId") in MEMBROS
+                and not tarefas_limpas.e_briefing(t)):
+            return MEMBROS[t["assigneeId"]], False
+    for m in reversed(msgs):
+        if agora - ler_iso(m["createdAt"]) > JANELA_ADV_ESCREVEU:
+            break
+        if despachante.escrita_por_humano(m):
+            assin = despachante.RE_ASSINATURA_HUMANA.match(m.get("content") or "")
+            adv = despachante.advogado_por_nome(assin.group(1) if assin else (m.get("senderName") or ""))
+            if adv:
+                return adv, False
+    for m in reversed(msgs):
+        if agora - ler_iso(m["createdAt"]) > JANELA_ADV_CITADO:
+            break
+        if m.get("sender") != "CONTACT" and not despachante.escrita_por_humano(m):
+            achado = RE_ADV_CITADO.search(RE_NOME_ESCRITORIO.sub("", m.get("content") or ""))
+            if achado:
+                return despachante.advogado_por_nome(achado.group(1)), False
+    if area_ in POR_AREA:
+        return POR_AREA[area_], True
+    return None, False
+
+
 def briefings_no_grupo(zaia, ini):
     """Telefones com briefing da Za.Ia publicado no grupo desde ini (para não repetir o caso)."""
     msgs = (_z(zaia, "ler_grupo", grupoId=GRUPO, limit=100) or {}).get("mensagens", [])
@@ -217,6 +293,14 @@ def etiquetas_do_contato(zaia, tel):
     cs = (_z(zaia, "buscar_contatos", query=tel, limit=5) or {}).get("contatos", [])
     c = next((c for c in cs if telefones.whatsapp(c.get("phone")) == tel), None)
     return [e.get("name") or "" for e in (c or {}).get("labels") or []]
+
+
+def tarefas_abertas(zaia):
+    try:
+        return (_z(zaia, "listar_tarefas", limit=100) or {}).get("tarefas") or []
+    except Exception as e:
+        _log(f"tarefas indisponíveis ({type(e).__name__}); responsável sem o kanban")
+        return []
 
 
 def clientes_da_planilha():
@@ -239,7 +323,7 @@ def fora_da_lista():
     return despachante.EQUIPE | {a["tel"] for a in despachante.ADVOGADOS} | {despachante.TEL_ERROS, TEL_DIVA}
 
 
-def contatos(zaia, ini, fim, agora, clientes, briefings):
+def contatos(zaia, ini, fim, agora, clientes, briefings, tarefas=()):
     itens, conta = [], {"equipe/grupo": 0, "sem mensagem da pessoa": 0, "erro": 0}
     fora = fora_da_lista()
     for a in conversas_do_periodo(zaia, ini, fim):
@@ -268,22 +352,29 @@ def contatos(zaia, ini, fim, agora, clientes, briefings):
             etiquetas = []
         deseja, da_annie = o_que_deseja(do_contato, janela)
         textos = " ".join(m.get("content") or "" for m in janela)
+        tipo_ = tipo(tel, etiquetas, clientes, conv, agora)
+        area_ = area(nome, " ".join(etiquetas), textos)
+        resp, pela_area = responsavel(nome, etiquetas, tipo_, (a.get("contact") or {}).get("id"), tarefas, msgs,
+                                      area_, agora)
         itens.append({
-            "nome": nome, "final": tel[-4:], "tipo": tipo(tel, etiquetas, clientes, conv, agora),
-            "area": area(nome, " ".join(etiquetas), textos), "deseja": deseja,
+            "nome": nome, "final": tel[-4:], "tipo": tipo_, "area": area_, "deseja": deseja,
             "situacao": situacao(janela, tel in briefings, agora),
             "quando": ler_iso(do_contato[-1]["createdAt"]),
+            "responsavel": resp["curto"] if resp else None, "pela_area": pela_area,
         })
     return itens, conta
 
 
 ORDEM = {"lead": 0, "cliente": 1, "contato antigo": 2, "parte contrária": 3}
+ORDEM_RESP = [despachante.DANIELLE["curto"], despachante.FERNANDA["curto"], despachante.LUCAS["curto"], "Thalyta"]
 
 
 def linha(it):
     quem = it["tipo"] + (f" de {it['area']}" if it["area"] else "")
     deseja = it["deseja"][:1].upper() + it["deseja"][1:]
-    return f"• *{it['nome']}*, {quem} (final {it['final']}). {deseja}. {it['situacao'][:1].upper()}{it['situacao'][1:]}."
+    pela_area = " Indicado pela área." if it.get("pela_area") else ""
+    return (f"• *{it['nome']}*, {quem} (final {it['final']}). {deseja}. "
+            f"{it['situacao'][:1].upper()}{it['situacao'][1:]}.{pela_area}")
 
 
 def hora(t):
@@ -301,10 +392,20 @@ def montar(itens, ini, fim):
     clientes = sum(1 for i in itens if i["tipo"] == "cliente")
     cab = (f"📋 *Contatos na Za.Ia {periodo}*\n{n} pessoa(s) escreveram, {leads} lead(s) e {clientes} cliente(s). "
            f"Quem ainda não foi atendido precisa de retorno da equipe.\n")
-    corpo = [linha(i) for i in itens[:MAX_LINHAS]]
+    # um bloco por responsável, para cada um ver na hora o que é seu (pedido de 30/11)
+    ordem = {r: k for k, r in enumerate(ORDEM_RESP)}
+    itens = sorted(itens[:MAX_LINHAS], key=lambda i: (ordem.get(i["responsavel"], 9) if i["responsavel"] else 10,
+                                                     ORDEM.get(i["tipo"], 9), i["quando"]))
+    corpo, atual = [], object()
+    for i in itens:
+        if i["responsavel"] != atual:
+            atual = i["responsavel"]
+            qtd = sum(1 for j in itens if j["responsavel"] == atual)
+            corpo.append(f"\n*Para {atual or 'definir quem responde'}* ({qtd})")
+        corpo.append(linha(i))
     if n > MAX_LINHAS:
-        corpo.append(f"E mais {n - MAX_LINHAS} contato(s), ver na Za.Ia.")
-    return cab + "\n" + "\n".join(corpo)
+        corpo.append(f"\nE mais {n - MAX_LINHAS} contato(s), ver na Za.Ia.")
+    return cab + "\n".join(corpo)
 
 
 # ---------------------------------------------------------------- estado (só o horário)
@@ -341,10 +442,11 @@ def no_horario(agora):
     return t.weekday() in DIAS_UTEIS and HORA_INI <= t.hour <= HORA_FIM
 
 
-def rodada(zaia, agora, ini, enviar=True, clientes=None):
+def rodada(zaia, agora, ini, enviar=True, clientes=None, tarefas=None):
     clientes = clientes_da_planilha() if clientes is None else clientes
     briefings = briefings_no_grupo(zaia, ini)
-    itens, conta = contatos(zaia, ini, agora, agora, clientes, briefings)
+    tarefas = tarefas_abertas(zaia) if tarefas is None else tarefas
+    itens, conta = contatos(zaia, ini, agora, agora, clientes, briefings, tarefas)
     _log(f"janela {iso(ini)} a {iso(agora)}: {len(itens)} contato(s) "
          f"({sum(1 for i in itens if i['tipo'] == 'lead')} lead(s), "
          f"{sum(1 for i in itens if i['tipo'] == 'cliente')} cliente(s)); fora {conta['equipe/grupo']}; "

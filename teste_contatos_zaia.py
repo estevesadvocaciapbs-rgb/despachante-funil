@@ -53,16 +53,22 @@ d, annie = cz.o_que_deseja([msg("CONTACT", "Nao", 5)], [
 assert annie and d.startswith("quer a renovação do alvará 2027 da empresa Alfa"), d
 assert "Está certo" not in d
 
-# palavras-chave
-assert cz.o_que_deseja([msg("CONTACT", "Boa tarde, alguma novidade do meu processo?", 10)], [])[0] == \
-    "pergunta pelo andamento do processo"
-assert cz.o_que_deseja([msg("CONTACT", "preciso remarcar a reunião de amanhã", 10)], [])[0] == \
-    "quer remarcar ou cancelar a reunião"
-assert cz.o_que_deseja([msg("CONTACT", "Oi, boa tarde Dra!", 10)], [])[0] == "só cumprimentou ou confirmou, sem pedido novo"
-assert cz.o_que_deseja([msg("CONTACT", "Tá bom", 10)], [])[0] == "só cumprimentou ou confirmou, sem pedido novo"
-assert cz.o_que_deseja([msg("CONTACT", "Não estou conseguindo acessar a sala", 10)], [])[0] ==     "não consegue entrar na reunião online"
+# palavras-chave (com o trecho da mensagem, sem o cumprimento do começo)
+d = cz.o_que_deseja([msg("CONTACT", "Boa tarde, alguma novidade do meu processo?", 10)], [])[0]
+assert d == 'pergunta pelo andamento do processo, disse "alguma novidade do meu processo?"', d
+assert cz.o_que_deseja([msg("CONTACT", "remarcar", 10)], [])[0].startswith("quer remarcar ou cancelar a reunião")
+assert cz.o_que_deseja([msg("CONTACT", "Oi, boa tarde Dra!", 10)], [])[0] ==     "mandou só um cumprimento, ainda não disse o assunto"
+assert cz.o_que_deseja([msg("CONTACT", "Tá bom", 10)], [])[0] == "mandou só um cumprimento, ainda não disse o assunto"
+assert cz.o_que_deseja([msg("CONTACT", "Não estou conseguindo acessar a sala", 10)], [])[0].startswith(
+    "não consegue entrar na reunião online")
 assert cz.o_que_deseja([msg("CONTACT", "", 10, "PTT"), msg("CONTACT", "", 9, "PTT")], [])[0] == "mandou 2 áudio(s)"
 assert cz.o_que_deseja([msg("CONTACT", "", 10, "IMAGE")], [])[0] == "mandou 1 arquivo(s)"
+
+# áudio vem transcrito e conta como fala (caso de 30/11: 8 áudios sobre o acerto viraram "só cumprimentou")
+d = cz.o_que_deseja([msg("CONTACT", "Oi", 12),
+                     msg("CONTACT", "Esse papel do acerto, você dá uma olhada para mim se tá correto", 10, "PTT"),
+                     msg("CONTACT", "Declaração de quitação trabalhista", 9, "IMAGE")], [])[0]
+assert d.startswith("mandou documento para a advogada analisar, disse \"Esse papel do acerto"), d
 
 # trecho: sem telefone, CPF, e-mail nem travessão; dado sensível não vai
 d = cz.o_que_deseja([msg("CONTACT", "Meu vizinho fez uma obra — e derrubou meu muro, liga 94 99999-1234 ou x@y.com", 5)], [])[0]
@@ -88,6 +94,20 @@ assert cz.situacao([msg("CONTACT", "oi", 30), msg("USER", "*Thalyta*:\nOlá!", 2
     "respondido por Thalyta"
 assert cz.situacao([msg("CONTACT", "oi", 30), msg("AGENT", "*Annie*:\nOi", 29)], True, AGORA) == "briefing já no grupo"
 
+# responsável: nome salvo, etiqueta, tarefa, advogado que escreveu, advogado citado pela Annie, área
+D = cz.despachante
+R = lambda nome="Ana", et=(), tipo="cliente", tarefas=(), msgs=(), area=None: cz.responsavel(
+    nome, list(et), tipo, "c9", list(tarefas), list(msgs), area, AGORA)
+assert R("Wellington Cliente Fernanda") == (D.FERNANDA, False)
+assert R("Pedro Lucas", tipo="lead") == (None, False)  # lead com Lucas no nome não é do Dr. Lucas
+assert R(et=["PENDÊNCIA LUCAS"]) == (D.LUCAS, False)
+assert R(tarefas=[{"contatoId": "c9", "assigneeId": "claude-usuario-4", "title": "Ligar"}])[0]["curto"] == "Thalyta"
+assert R(msgs=[msg("USER", "*Dra. Danielle Esteves*:\nOi", 600), msg("USER", "*Thalyta*:\nOi", 60)]) ==     (D.DANIELLE, False)  # a Thalyta respondeu por último, mas a advogada do caso é a Dra. Danielle
+assert R(msgs=[msg("AGENT", "*Annie*:\nSou a Annie, do escritório Danielle Esteves Firma de Advogados", 5)],
+         area="Tributário") == (D.LUCAS, True)  # o nome do escritório não é pista
+assert R(msgs=[msg("USER", "*Annie*:\nO Dr. Lucas analisou o seu caso", 5, nome="Automação")]) == (D.LUCAS, False)
+assert R() == (None, False)
+
 # horário: dias úteis, 8h às 20h
 assert cz.no_horario(datetime(2026, 12, 1, 8, 0, tzinfo=BRT))
 assert cz.no_horario(datetime(2026, 12, 1, 20, 0, tzinfo=BRT))
@@ -112,16 +132,19 @@ zaia = ZaiaFalsa([
 ], grupo=[{"sender": "AGENT", "content": "Contato - *Ciro Lead* (5594911112222)\nNOVA OPORTUNIDADE",
            "createdAt": (AGORA - timedelta(minutes=40)).strftime("%Y-%m-%dT%H:%M:%S.000Z")}],
    etiquetas={"5594933334444": ["Cliente"]})
-texto = cz.rodada(zaia, AGORA, AGORA - timedelta(hours=2), clientes=set())
+texto = cz.rodada(zaia, AGORA, AGORA - timedelta(hours=2), clientes=set(), tarefas=[])
 assert len(zaia.enviados) == 1 and zaia.enviados[0]["grupoId"] == "claude-grupo-1"
 assert "Ciro Lead*, lead de Trabalhista (final 2222)" in texto and "Briefing já no grupo" in texto, texto
-assert "Bia Cliente*, cliente (final 4444). Pergunta pelo andamento do processo. Sem resposta há 1 h 10 min" in texto, texto
+assert ('Bia Cliente*, cliente (final 4444). Pergunta pelo andamento do processo, disse "Alguma novidade do meu '
+        'processo?". Sem resposta há 1 h 10 min' in texto), texto
+assert "*Para Dra. Danielle Esteves* (1)" in texto and "Indicado pela área" in texto, texto  # Ciro, pela área
+assert "*Para definir quem responde* (1)" in texto, texto  # Bia, sem pista
 assert "5594911112222" not in texto and "Dr. Lucas*" not in texto and "Só Annie" not in texto and "Antigo" not in texto
 assert texto.index("Ciro") < texto.index("Bia")  # leads primeiro
 assert "entre 12h e 14h" in texto and "—" not in texto, texto
 
 # nada novo: não envia
 zaia = ZaiaFalsa([conversa(4, "Só Annie", "5594955556666", [msg("AGENT", "*Annie*:\nLembrete", 10)])])
-assert cz.rodada(zaia, AGORA, AGORA - timedelta(hours=2), clientes=set()) is None and not zaia.enviados
+assert cz.rodada(zaia, AGORA, AGORA - timedelta(hours=2), clientes=set(), tarefas=[]) is None and not zaia.enviados
 
 print("ok — contatos da Za.Ia")
