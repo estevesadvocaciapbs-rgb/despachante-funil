@@ -318,12 +318,18 @@ e 20h**. A rodada das 8h de segunda cobre o fim de semana. Sem contato novo, nã
 
 - **Quem entra:** quem mandou mensagem desde a rodada anterior. Ficam de fora a equipe, os advogados, a Dra. Diva,
   grupos e conversas em que só a Annie ou a equipe escreveram.
-- **Uma linha por pessoa:** nome, cliente, lead, contato antigo ou parte contrária, área, final do telefone (só 4
+- **Um bloco por responsável** ("Para Dra. Danielle Esteves", "Para Dr. Lucas", "Para definir quem responde") e
+  uma linha por pessoa: nome, cliente, lead, contato antigo ou parte contrária, área, final do telefone (só 4
   dígitos), o que deseja e como está ("sem resposta há 40 min", "respondido por Thalyta", "Annie já ofereceu
-  horários", "reunião marcada", "briefing já no grupo"). Leads primeiro.
-- **O que deseja:** o resumo que a Annie já escreve ("o pedido é ..."); se não houver, palavras-chave (andamento,
-  reunião, pagamento, documentos, contrato, audiência); se nada bater, um trecho curto da mensagem sem números
-  longos, e-mails e links. Trecho com dado sensível (saúde, CPF, senha, conta) vira "detalhes na Za.Ia".
+  horários", "reunião marcada", "briefing já no grupo"). Leads primeiro dentro de cada bloco.
+- **Responsável** (a API da Za.Ia não diz a quem a conversa está atribuída), nesta ordem: nome salvo ("... Cliente
+  Fernanda"), etiqueta PENDÊNCIA, tarefa aberta no kanban, advogado que escreveu na conversa nos últimos 30 dias,
+  advogado citado pela Annie nos últimos 2 dias e, por fim, a área (Trabalhista e Previdenciário com a Dra. Danielle,
+  Família e Criminal com a Dra. Fernanda, Cível, Consumidor e Tributário com o Dr. Lucas, marcado "Indicado pela área").
+- **O que deseja:** o resumo que a Annie já escreve ("o pedido é ..."); se não houver, a categoria pelas
+  palavras-chave (andamento, reunião, pagamento, documento para analisar, contrato, audiência) mais um trecho curto
+  da mensagem mais longa, sem o cumprimento do começo, números longos, e-mails e links. Áudio entra pela transcrição
+  que a Za.Ia já faz (até 30/11 era ignorado e virava "só cumprimentou"). Trecho com dado sensível (saúde, CPF, senha, conta) vira "detalhes na Za.Ia".
 - **Cliente:** etiqueta Cliente na Za.Ia ou telefone no cache de clientes da planilha "Conversas do dia" (não gasta
   EasyJur). **Lead:** conversa aberta há até 60 dias. **Área:** nome do contato, etiquetas e palavras das mensagens.
 - **Briefing:** quem já teve o briefing publicado pela Za.Ia no grupo aparece com "briefing já no grupo", sem repetir o caso.
