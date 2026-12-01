@@ -86,4 +86,33 @@ os.environ["PLANTAO_LOCAL"] = "vps"
 assert z.ambiente() == "producao"
 os.environ.pop("PLANTAO_LOCAL")
 assert z.assinatura("s1", abrir=abrir_falso({"status": "signed"})) == "signed" and pedidos[-1].full_url.endswith("/signers/s1/")
+# PDF assinado: acha pelo external_id na última página, confere o signatário e baixa o arquivo
+seq = [{"count": 3, "results": [{"token": "a"}, {"token": "b"}]},
+       {"results": [{"token": "c", "external_id": "fechador-1234", "status": "signed"}]},
+       {"signers": [{"token": "s-outro"}], "signed_file": "https://s3/x.pdf"}]
+docs_b = [{"token": "e", "external_id": "fechador-1234", "status": "signed"},
+          {"token": "f", "external_id": "fechador-1234", "status": "pending"}]
+seq = [{"count": 4, "results": [{"token": "a"}, {"token": "b"}]},
+       {"results": docs_b},
+       {"signers": [{"token": "s7"}], "signed_file": "https://s3/x.pdf"}]
+baixados = []
+
+
+def abrir_pdf(req, timeout=60):
+    if req.full_url.startswith("https://s3/"):
+        baixados.append(req)
+        return io.BytesIO(b"%PDF-1.7 teste")
+    pedidos.append(req)
+    return io.BytesIO(json.dumps(seq.pop(0)).encode())
+
+
+assert z.pdf_assinado("fechador-1234", "s7", abrir=abrir_pdf) == b"%PDF-1.7 teste"
+assert pedidos[-2].full_url.endswith("/docs/?page=2") and pedidos[-1].full_url.endswith("/docs/e/")
+assert "Authorization" not in baixados[0].headers, "token foi junto ao baixar o PDF"
+seq = [{"count": 1, "results": [{"token": "g", "external_id": "fechador-9999", "status": "signed"}]}]
+try:
+    z.pdf_assinado("fechador-1234", "s7", abrir=abrir_pdf)
+    raise AssertionError("deveria recusar")
+except z.ErroZapSign as e:
+    assert "não achado" in str(e)
 print("ok — zapsign")

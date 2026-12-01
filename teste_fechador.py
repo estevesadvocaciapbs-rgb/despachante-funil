@@ -178,28 +178,30 @@ ok(f.RECAP in ultima() and "Está certo assim?" in ultima(), "não recapitulou: 
 ok(len(set(perguntas + basicas)) == len(perguntas + basicas), "repetiu pergunta")
 ok(f.etapa(conv.de(TEL)[1]) == "recap", "etapa não é recap")
 
-# 5. confirma → parecer no privado da Dra. Danielle com o código, aviso ao lead e no grupo
+# 5. confirma → parecer no GRUPO Firma 2026 (decisão de 01/12), com o código e a recapitulação; aviso ao lead
 lead_diz("sim, está certo")
 rodada(2)
-par = ultima(d.DANIELLE["tel"])
-ok(f.MARCA_PARECER + COD in par and f"OK {COD}" in par and "nota 6/10" in par, "parecer errado: " + par)
+par = w.grupo[-1]["content"] if w.grupo else ""
+ok(f.MARCA_PARECER + COD in par and f"OK {COD}" in par and "nota 6/10" in par and "Recapitulação" in par
+   and "Qualquer advogado" in par, "parecer no grupo errado: " + par)
+ok(not w.conv.get(d.DANIELLE["tel"]), "parecer ainda foi ao privado da Dra. Danielle")
 ok(f.ENTREGUE in ultima(), "lead não soube que foi à advogada")
-ok(any("CASO TRIADO" in m["content"] and "Recapitulação" in m["content"] and f"OK {COD}" in m["content"]
-       for m in w.grupo), "caso com recapitulação não foi ao grupo")
 ok(f.etapa(conv.de(TEL)[1]) == "parecer", "etapa não é parecer")
 
 # 6. sem decisão por 2 horas → lembrete à advogada e aviso ao lead, uma vez só
 rodada(125, privados={})
-ok("esperando a sua decisão" in ultima(d.DANIELLE["tel"]), "sem lembrete à advogada")
+ok("esperando decisão" in w.grupo[-1]["content"] and not w.conv.get(d.DANIELLE["tel"]), "sem lembrete no grupo")
 ok(f.LEMBRA_ADV in ultima(), "sem aviso ao lead")
 n = len(w.env)
 rodada(5, privados={})
 ok(len(w.env) == n, "lembrete repetido")
 
-# 7. OK 1234 no privado → proposta assinada só pela Dra. Danielle
-w.msg(d.DANIELLE["tel"], "CONTACT", f"ok {COD}", seg=5)
+# 7. OK 1234 no grupo, de outra advogada → proposta assinada só pela Dra. Danielle (área trabalhista)
+w.grupo.append({"sender": "CONTACT", "senderName": "Dra Fernanda", "content": f"ok {COD}",
+                "createdAt": iso(w.agora + timedelta(seconds=5))})
 rodada(1, privados={})
 prop = conv.de(TEL)[1][-1]
+ok("FGTS" in prop["content"], "proposta não leu as teses do parecer no grupo")
 ok(prop["sender"] == "USER" and prop["content"].startswith(f.ASSINA_DANI), "proposta sem a assinatura da advogada")
 ok("Annie*:" not in prop["content"].split("\n")[0], "proposta com Annie em cima")
 ok("não paga nada para começar" in prop["content"] and "30%" in prop["content"], "proposta sem honorários")
@@ -335,7 +337,8 @@ w.msg(LU, "CONTACT", "está certo", seg=5)
 rodada_t(2)
 textos = [m["content"] for m in w.conv[LU]]
 ok(any(f.MARCA_PARECER in x and "🧪" in x for x in textos), "parecer do teste não veio ao Dr. Lucas")
-ok(any("CASO TRIADO" in x and "🧪" in x for x in textos), "caso do grupo não veio ao Dr. Lucas no teste")
+ok(any(f.MARCA_PARECER in x and "no real isto vai ao grupo" in x for x in textos),
+   "parecer do teste não veio ao Dr. Lucas marcado como do grupo")
 ok(not w.grupo and not w.conv.get(d.DANIELLE["tel"]), "teste mandou algo ao grupo ou à Dra. Danielle")
 ok(f.etapa(f.msgs_do_teste(conv.de(LU)[1], f._estado["teste_janela"][0], d)) == "parecer", "etapa do teste")
 w.msg(LU, "CONTACT", "ok 2455", seg=5)
@@ -456,6 +459,8 @@ motivo = [g["content"] for g in w.grupo if f.MARCA_MOTIVO + COD in g["content"]]
 ok(motivo and "assinado" in motivo[-1] and f"OK {COD}" in motivo[-1] and f"NAO {COD}" in motivo[-1],
    f"motivo no grupo: {motivo}")
 ok(f.etapa(conv.de(TEL)[1]) == "analise", "etapa não é analise")
+ok("não veio anexo" in w.grupo[-1]["content"] and "Quem for analisar" in motivo[-1],
+   "sem aviso do PDF ou sem o pedido a qualquer advogado: " + w.grupo[-1]["content"])
 n = len(w.grupo)
 rodada(2, privados={})
 ok(len(w.grupo) == n, "motivo repetido no grupo")
@@ -490,6 +495,10 @@ orig_kit, orig_ass = zapsign.criar_kit, zapsign.assinatura
 zapsign.criar_kit = lambda cliente, tel, ref, **k: kits.append((cliente, k)) or {
     "doc": "d1", "link": f"https://app.zapsign.com.br/verificar/{SIGN}", "signatario": SIGN}
 zapsign.assinatura = lambda s: consultas.append(s) or status_zs["v"]
+pdfs, orig_pdf, orig_env = [], zapsign.pdf_assinado, f.enviar_pdf
+zapsign.pdf_assinado = lambda ext, sig: pdfs.append((ext, sig)) or b"%PDF-teste"
+f.enviar_pdf = lambda zaia, destino, conteudo, nome, legenda: pdfs.append((destino, nome, legenda))
+f._estado["id_grupo"] = "120363000000000001"
 ate_o_resumo_confirmado(8)
 cli.campos.update(empresa="Mineradora Teste Ltda")
 fecha_os_dados()
@@ -509,6 +518,20 @@ w.agora += timedelta(minutes=6)
 rodada(1, privados={})
 ok(f.ANALISE in ultima(), "assinatura no ZapSign não foi percebida: " + ultima())
 ok(any(f.MARCA_MOTIVO + COD in g["content"] for g in w.grupo), "motivo não foi ao grupo")
+ok(pdfs[:1] == [(f"fechador-{COD}", SIGN)] and pdfs[1][0] == "120363000000000001" and pdfs[1][1].endswith(".pdf")
+   and "Maria" not in pdfs[1][1] and "Contrato assinado" in pdfs[1][2], f"PDF assinado não foi ao grupo: {pdfs}")
+
+# 23b. PDF indisponível: o motivo vai mesmo assim e o grupo sabe onde achar o contrato
+zapsign.pdf_assinado = lambda ext, sig: (_ for _ in ()).throw(zapsign.ErroZapSign("PDF assinado ainda não pronto"))
+status_zs["v"] = "link-opened"
+ate_o_resumo_confirmado(8)
+fecha_os_dados()
+f._estado["zapsign_visto"] = {}
+status_zs["v"] = "signed"
+w.agora += timedelta(minutes=6)
+rodada(1, privados={})
+ok("não veio anexo (PDF assinado ainda não pronto)" in w.grupo[-1]["content"], "sem aviso de PDF indisponível")
+zapsign.pdf_assinado, f.enviar_pdf = orig_pdf, orig_env
 
 
 def kit_falha(*a, **k):

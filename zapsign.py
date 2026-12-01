@@ -139,6 +139,31 @@ def situacao(doc, abrir=urllib.request.urlopen):
     return {"status": r.get("status"), "pdf": r.get("signed_file")}
 
 
+def pdf_assinado(external_id, signatario=None, abrir=urllib.request.urlopen, paginas=2):
+    """PDF assinado (bytes) do kit criado com este external_id, achado nas últimas páginas da lista (o ZapSign lista
+    do mais antigo ao mais novo) e conferido pelo signatário do link. O link do PDF é temporário e nunca vai a log."""
+    primeira = _chamar("GET", "/docs/?page=1", None, abrir) or {}
+    por = max(1, len(primeira.get("results") or []))
+    total = max(1, -(-(primeira.get("count") or 0) // por))
+    docs = []
+    for pag in range(max(1, total - paginas + 1), total + 1):
+        docs += (primeira if pag == 1 else _chamar("GET", f"/docs/?page={pag}", None, abrir) or {}).get("results") or []
+    for x in reversed(docs):
+        if x.get("external_id") != external_id or x.get("status") != "signed" or x.get("deleted"):
+            continue
+        doc = _chamar("GET", f"/docs/{x['token']}/", None, abrir) or {}
+        if signatario and not any(s.get("token") == signatario for s in doc.get("signers") or []):
+            continue
+        if not doc.get("signed_file"):
+            raise ErroZapSign("PDF assinado ainda não pronto")
+        try:
+            with abrir(urllib.request.Request(doc["signed_file"]), timeout=60) as r:
+                return r.read()
+        except (urllib.error.URLError, OSError) as e:
+            raise ErroZapSign(f"PDF não baixado ({type(e).__name__})") from None
+    raise ErroZapSign("contrato assinado não achado na lista do ZapSign")
+
+
 def assinatura(signatario, abrir=urllib.request.urlopen):
     """Situação do signatário: 'new', 'link-opened' ou 'signed' (o fechador confere a assinatura pelo link, 28/11)."""
     return _chamar("GET", f"/signers/{signatario}/", None, abrir).get("status")
