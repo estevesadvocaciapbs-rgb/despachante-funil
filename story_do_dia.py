@@ -17,7 +17,7 @@ LUCAS_TEL = "5524992432455"
 # (o que gravar, texto na tela, sticker)
 MANHA = [
     ("Foto da xícara de café na mesa.", "Primeiro café do dia. E o seu?", "Enquete: Já tomei / Nem tomei ainda"),
-    ("Vídeo de 10 s da rua a caminho do escritório (com o carro parado ou a pé).", "Bom dia, Parauapebas",
+    ("Vídeo de 10 s da rua a caminho do escritório (com o carro parado ou a pé).", "Bom dia, Volta Redonda",
      "Localização"),
     ("Selfie de 15 s dizendo em uma frase o que vem pela frente hoje.", "Bora",
      "Emoji deslizante: Nível de animação para hoje"),
@@ -38,6 +38,17 @@ MANHA = [
      "que treina cedo.", "Por que eu treino de manhã", "Caixinha: O que te faz levantar cedo?"),
     ("Foto do café da manhã com a família ou de quem acordou com você (só se ficar à vontade; criança de costas "
      "ou sem rosto).", "Antes de sair de casa", "Emoji deslizante: Nível de saudade até a noite"),
+    # personalizadas (01/12/2026): treino, nutrição, livros, Volta Redonda
+    ("Foto do pré-treino ou do café da manhã montado (ovos, fruta, café), sem marca de suplemento em destaque.",
+     "Combustível de hoje", "Enquete: Treina em jejum / Come antes"),
+    ("Vídeo de 10 s da série mais pesada do treino de hoje.", "A série que eu menos gosto",
+     "Caixinha: Qual exercício você odeia?"),
+    ("Foto da página do livro com uma frase curta sublinhada.", "10 páginas antes do celular",
+     "Caixinha: Que livro mudou a sua cabeça?"),
+    ("Selfie de 15 s contando que livro não paga imposto, porque a Constituição protege, e perguntando se a pessoa sabia.",
+     "Livro não paga imposto", "Quiz: Sabia / Não sabia"),
+    ("Vídeo de 10 s do caminho com o Rio Paraíba do Sul ou a paisagem da cidade.", "Volta Redonda acordando",
+     "Localização"),
 ]
 TARDE = [
     ("Foto do prato do almoço.", "Almoço de hoje", "Enquete: Marmita / Restaurante"),
@@ -58,6 +69,18 @@ TARDE = [
      "Quiz: Mito / Verdade"),
     ("Foto da sala vazia antes de uma reunião (sem pessoas e sem papéis à vista).", "Preparando a próxima conversa",
      "Emoji deslizante: Cafés até agora"),
+    # personalizadas (01/12/2026): marmita, franquia, IA, imposto do dia a dia
+    ("Foto da marmita do dia, com os potes da semana se tiver.", "Marmita de quem treina",
+     "Enquete: Faz marmita / Come na rua"),
+    ("Selfie de 15 s depois de uma chamada com a equipe da franquia de Maceió (sem telas nem números).",
+     "Reunião com Maceió", "Caixinha: Você toca mais de um negócio?"),
+    ("Tela do computador com um robô ou automação rodando (só a parte técnica, nada de cliente).",
+     "Meu estagiário que não dorme", "Enquete: Usa IA no trabalho? Sim / Ainda não"),
+    ("Selfie de 15 s respondendo em uma frase o que é mais difícil, ser dono de franquia ou advogado.",
+     "Dos dois lados do balcão", "Enquete: Ser dono / Ser funcionário"),
+    ("Foto de uma guia de imposto qualquer em cima da mesa, desfocada (sem nome nem valor legível).",
+     "Adivinha que imposto é esse", "Quiz: ITBI / IPTU / IPVA"),
+    ("Foto do lanche da tarde pensado na dieta.", "Lanche que cabe na dieta", "Caixinha: Me manda o seu"),
 ]
 NOITE = [
     ("Vídeo de 5 s apagando a luz ou fechando a porta do escritório.", "Encerrado por hoje",
@@ -67,7 +90,7 @@ NOITE = [
     ("Selfie resumindo o dia em 3 palavras.", "Meu dia em 3 palavras", "Caixinha: E o seu?"),
     ("Responda em selfie 1 ou 2 perguntas que chegaram na caixinha (se chegou alguma).", "Vocês perguntaram",
      "Caixinha nova: Pergunta qualquer coisa"),
-    ("Foto do céu no fim da tarde.", "Fim de dia em Parauapebas", "Localização"),
+    ("Foto do céu no fim da tarde.", "Fim de dia em Volta Redonda", "Localização"),
     ("Foto do livro de cabeceira.", "Leitura da noite", "Caixinha: O que você está lendo?"),
     ("Foto ou vídeo curto do treino da noite, se teve.", "Treino feito", "Emoji deslizante: Cansaço"),
     ("Celular tocando a música do fim do dia.", "Para fechar o dia", "Música"),
@@ -82,6 +105,15 @@ NOITE = [
      "O dia de verdade", "Caixinha: Como foi o seu?"),
     ("Vídeo de 10 s do treino da noite e selfie de 10 s dizendo como encaixa o treino na rotina de trabalho.",
      "Treino depois do expediente", "Enquete: Treina de manhã / À noite"),
+    # personalizadas (01/12/2026): leitura, pós-treino, jantar, gestão, IA
+    ("Foto do livro da semana com o marcador na página em que você parou.", "Onde eu parei",
+     "Emoji deslizante: Vontade de ler mais um capítulo"),
+    ("Selfie pós-treino de 10 s dizendo qual foi o treino.", "Treino pago", "Enquete: Peito / Perna"),
+    ("Foto do prato do jantar montado na dieta.", "Jantar dentro do plano", "Enquete: Conta macros / Come no olho"),
+    ("Selfie de 15 s contando uma lição de gestão que a franquia te ensinou e que serve para o escritório.",
+     "O que a franquia me ensinou", "Caixinha: Qual a lição do seu negócio?"),
+    ("Selfie de 10 s contando uma coisa que a IA fez por você hoje.", "Hoje a IA fez por mim",
+     "Caixinha: E por você?"),
 ]
 FIM_DE_SEMANA = [
     ("Foto do café da manhã de sábado ou domingo, sem pressa.", "Sem despertador hoje",
@@ -98,6 +130,13 @@ FIM_DE_SEMANA = [
      "rosto, se preferir).", "Fim de semana é deles", "Caixinha: O que vocês fazem juntos no domingo?"),
     ("Sequência de 3 stories: o lugar em que você está, quem está com você (do jeito que ficar à vontade) e uma "
      "selfie dizendo por que esse momento importa.", "O que me recarrega", "Caixinha: E o que te recarrega?"),
+    # personalizadas (01/12/2026)
+    ("Foto da preparação das marmitas da semana.", "Domingo de marmita", "Enquete: Prepara no domingo / Dia a dia"),
+    ("Foto da pilha de livros do mês ou da livraria.", "Livros do mês", "Caixinha: Me indica o próximo"),
+    ("Vídeo de 10 s de um lugar de Volta Redonda ou da região que você gosta.", "Um lugar que eu gosto aqui",
+     "Caixinha: Qual o seu lugar preferido na cidade?"),
+    ("Foto de casa ou de prédio em construção visto no passeio (sem endereço).", "Quem compra imóvel paga ITBI",
+     "Quiz: Sabe o que é ITBI? Sei / Não sei"),
 ]
 DATAS = {  # (mês, dia) -> ideia da noite no lugar da rotação
     (12, 24): ("Foto da mesa da ceia ou da decoração.", "Feliz Natal", "Emoji deslizante: Fome"),
