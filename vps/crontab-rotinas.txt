@@ -22,3 +22,7 @@
 10 6 * * * /home/escritorio/despachante/rotina.sh copia-zaia copia_zaia.py
 # Contatos da Za.Ia ao grupo Firma 2026 (dias úteis, 8h às 20h de 2 em 2 horas; sem contato novo, não envia)
 0 11,13,15,17,19,21,23 * * 1-5 /home/escritorio/despachante/rotina.sh contatos-zaia contatos_zaia.py
+# Painel de Gestão, lembrete do cronômetro do EasyJur (dias úteis 18h de Belém; ligado em 29/11 com o ok do Dr. Lucas)
+0 21 * * 1-5 /home/escritorio/despachante/rotina.sh lembrete-cronometro lembrete_cronometro.py --enviar
+# Painel de Gestão, movimentações por cliente (1h, 2h e 3h de Belém; uma fatia por rodada, teto de 80 chamadas/h)
+10 4,5,6 * * * /home/escritorio/despachante/rotina.sh painel-andamentos painel_easyjur.py --andamentos
