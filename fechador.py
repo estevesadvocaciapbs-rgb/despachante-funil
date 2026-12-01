@@ -9,11 +9,12 @@ A Annie faz a triagem curta, como sempre. Quando o briefing de um lead trabalhis
      e roda o analista (Haiku) com as provas que ganham a tese (relatório do DJEN, provas_teses.json);
   4. nota 7+ com ação judicial e sem alerta de risco → proposta na hora, assinada pela Annie; assinado o contrato
      ("CONTRATO ASSINADO" no grupo), o cliente sabe que o advogado vai analisar sem custo e o motivo do fechamento vai
-     ao grupo com o PDF assinado e OK / NAO + código; NAO → contrato cancelado, cliente avisado, pedido de
+     ao grupo com OK / NAO + código; NAO → contrato cancelado, cliente avisado, pedido de
      cancelamento ao Dr. Lucas;
   5. os demais casos: o parecer vai ao grupo Firma 2026 (decisão do Dr. Lucas, 01/12; antes ia ao privado da
      Dra. Danielle) e qualquer advogado responde lá: OK → proposta assinada pela Dra. Danielle (área trabalhista);
-     REUNIAO → horários; NAO → encerramento cordial. Assinado o contrato, o motivo e o PDF também vão ao grupo.
+     REUNIAO → horários; NAO → encerramento cordial. Assinado o contrato, o motivo vai ao grupo com nome, área,
+     briefing e o que importa do caso (sem o PDF: pedido do Dr. Lucas, 01/12).
 No fim de cada caminho a etiqueta sai e a Annie volta à conversa. Até 28/12 o Dr. Lucas recebe cópia de cada motivo.
 
 Sem estado guardado: a etapa de cada lead sai das próprias mensagens (frases-marca abaixo), então o plantão pode
@@ -449,36 +450,6 @@ def ficha(c):
 RE_ORDEM = re.compile(r"\b(OK|REUNI[AÃ]O|N[AÃ]O)\s*V?\s*(\d{4})\b", re.I)
 
 
-NOME_GRUPO = "Firma 2026"  # contato da Za.Ia com o ID de WhatsApp do grupo (o enviar_midia só aceita número)
-UA = "despachante-funil/2.0 (+https://github.com/estevesadvocaciapbs-rgb/despachante-funil)"
-
-
-def id_grupo(zaia):
-    """ID de WhatsApp do grupo Firma 2026 (18 dígitos, 1203...), guardado no contato com o nome do grupo."""
-    if not _estado.get("id_grupo"):
-        for c in (zaia.chamar("buscar_contatos", query=NOME_GRUPO) or {}).get("contatos", []):
-            dig = re.sub(r"\D", "", c.get("phone") or "")
-            if (c.get("name") or "").strip() == NOME_GRUPO and len(dig) >= 18 and dig.startswith("1203"):
-                _estado["id_grupo"] = dig
-                break
-        else:
-            raise RuntimeError("ID do grupo Firma 2026 não achado na Za.Ia")
-    return _estado["id_grupo"]
-
-
-def enviar_pdf(zaia, destino, conteudo, nome, legenda, abrir=None):
-    """Sobe o PDF na Za.Ia e manda como documento (o Cloudflare da Za.Ia recusa o PUT sem User-Agent próprio)."""
-    import urllib.request
-    prep = zaia.chamar("preparar_upload_midia", nomeArquivo=nome, mimetype="application/pdf",
-                       tamanhoBytes=len(conteudo)) or {}
-    req = urllib.request.Request(prep["uploadUrl"], data=conteudo, method="PUT",
-                                 headers={"Content-Type": "application/pdf", "User-Agent": UA})
-    with (abrir or urllib.request.urlopen)(req, timeout=60) as r:
-        r.read()
-    zaia.chamar("enviar_midia", assinatura="ia", numero=destino, uploadKey=prep["uploadKey"], nomeArquivo=nome,
-                mimetype="application/pdf", legenda=legenda)
-
-
 def decisao_do_advogado(privados, cod, desde, d):
     """OK, REUNIAO ou NAO respondido por um advogado (no privado ou no grupo Firma 2026) depois do parecer."""
     for msgs in privados.values():
@@ -567,34 +538,6 @@ class Lead:
                              texto=f"🧪 (teste: no real isto vai ao grupo Firma 2026)\n{txt}")
             return
         self.zaia.chamar("enviar_mensagem_grupo", assinatura="ia", grupoId=self.d.GRUPO, texto=txt)
-
-    def contrato_ao_grupo(self):
-        """PDF assinado do ZapSign no grupo Firma 2026, logo abaixo do motivo (decisão do Dr. Lucas, 01/12). Sem o
-        PDF (assinatura simulada no teste, contrato feito à mão, ZapSign fora), avisa no grupo onde achar."""
-        if self.d.DRY_RUN:
-            return
-        import zapsign
-        cod = codigo(self.tel)
-        m_link = next((m for m in reversed(self.msgs) if do_escritorio(m) and LINK_CONTRATO in texto(m)), None)
-        achado = RE_LINK_ZAPSIGN.search(texto(m_link or {}))
-        if not achado:
-            falta = "o contrato não foi gerado pelo fechador"
-        elif not zapsign.ativo():
-            falta = "ZapSign desligado"
-        else:
-            try:
-                pdf = zapsign.pdf_assinado(f"fechador-{cod}", achado.group(1))
-                destino = self.d.LUCAS["tel"] if self.teste else id_grupo(self.zaia)
-                enviar_pdf(self.zaia, destino, pdf, f"contrato-assinado-V{cod}.pdf",
-                           ("🧪 (teste: no real isto vai ao grupo Firma 2026)\n" if self.teste else "")
-                           + f"📎 Contrato assinado V{cod}")
-                self.evento("contrato assinado (PDF) no grupo")
-                return
-            except Exception as e:  # o PDF é um extra: o motivo já foi; nunca derruba a rodada
-                falta = str(e) if isinstance(e, zapsign.ErroZapSign) else type(e).__name__
-                _log(f"V{cod}: PDF do contrato não foi ao grupo ({falta})")
-        self.grupo(f"📎 V{cod}: o PDF do contrato assinado não veio anexo ({falta}). Ele está no ZapSign, pasta "
-                   "Trabalhista.")
 
     def oi(self):
         return f"{self.nome}, " if self.nome else ""
@@ -1002,6 +945,26 @@ def assinou_no_zapsign(L, m_prep):
         return False
 
 
+RE_AREA = re.compile(r"^\s*[ÁA]REA:\s*(.+)$", re.M)
+
+
+def detalhes_do_caso(L, r):
+    '''Nome, área, recapitulação, impacto e briefing da Annie, para quem for validar o caso no grupo (01/12).'''
+    brief = L.lead.get("texto", "") or ""
+    area = RE_AREA.search(brief)
+    linhas = [f"*Cliente:* {(r.get('nome_completo') or L.lead.get('nome') or '').strip()} ({L.tel})",
+              f"*Área:* {area.group(1).strip() if area else 'Trabalhista · ' + L.tese}"]
+    if (r.get("resumo_para_cliente") or "").strip():
+        linhas.append(f"*Recapitulação (confirmada pelo cliente):* {r['resumo_para_cliente'].strip()}")
+    if r.get("impacto"):
+        linhas.append(f"*Impacto, nas palavras do cliente:* {r['impacto'][:200]}")
+    corpo = "\n".join(l for l in brief.splitlines() if l.strip() and "NOVA OPORTUNIDADE" not in l
+                      and not RE_AREA.match(l)).strip()
+    if corpo:
+        linhas.append(f"*Briefing da Annie:*\n{corpo[:1500]}")
+    return "\n".join(linhas)
+
+
 def pos_assinatura(L, grupo, privados):
     """Contrato assinado: motivo do fechamento no grupo; se a proposta saiu sozinha, aviso ao cliente e pedido de
     OK / NAO ao advogado da área (Dra. Danielle no trabalhista)."""
@@ -1014,23 +977,22 @@ def pos_assinatura(L, grupo, privados):
         return
     import analista
     r = L.ler("contrato assinado")
-    # decisão do Dr. Lucas (01/12): assinado o contrato, o motivo de ter aceitado o caso (nota e parecer) vai ao grupo
-    # com o PDF assinado, para alguém analisar, validar ou negar
+    # decisão do Dr. Lucas (01/12): assinado o contrato, vai ao grupo quem é o cliente, a área, o briefing e o porquê
+    # do aceite (nota e parecer), para alguém analisar, validar ou negar. Sem o PDF assinado (ajuste do mesmo dia)
     p = analista.analisar(L.transcricao(), L.lead.get("texto", ""), L.cliente, provas=provas_da_tese(L.tese))
     if pela_annie:
         motivo = texto_motivo(L, p, r, filtros(r, L.tese, L.agora), "contrato assinado, proposta do analista")
+        motivo += "\n" + detalhes_do_caso(L, r)
         motivo += (f"\n👉 Quem for analisar (qualquer advogado), responda aqui *OK {cod}* (segue) ou *NAO {cod}* "
-                   "(a Annie avisa o cliente que o escritório não vai seguir, sem custo, e o contrato é cancelado). "
-                   "O contrato assinado vai logo abaixo.")
+                   "(a Annie avisa o cliente que o escritório não vai seguir, sem custo, e o contrato é cancelado).")
         L.annie(f"{L.nome + ', recebi' if L.nome else 'Recebi'} o seu contrato assinado, obrigada pela confiança! "
                 f"Agora {ANALISE}. Se ele entender que não vale a pena seguir com a ação, o escritório te avisa por "
                 "aqui e você não tem custo nenhum. Pode ser que ele te peça algum documento por aqui.")
     else:
         motivo = texto_motivo(L, p, r, filtros(r, L.tese, L.agora),
                               f"contrato assinado com o OK de um advogado ao parecer V{cod}")
-        motivo += "\nO contrato assinado vai logo abaixo. Se alguém discordar, avise aqui."
+        motivo += "\n" + detalhes_do_caso(L, r) + "\nSe alguém discordar, avise aqui."
     L.grupo(motivo)
-    L.contrato_ao_grupo()
     if (L.agora < MOTIVO_AO_LUCAS_ATE) and not L.teste:
         L.privado(L.d.LUCAS, motivo)
     _estado["motivados"].add(L.tel)

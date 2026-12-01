@@ -459,8 +459,11 @@ motivo = [g["content"] for g in w.grupo if f.MARCA_MOTIVO + COD in g["content"]]
 ok(motivo and "assinado" in motivo[-1] and f"OK {COD}" in motivo[-1] and f"NAO {COD}" in motivo[-1],
    f"motivo no grupo: {motivo}")
 ok(f.etapa(conv.de(TEL)[1]) == "analise", "etapa não é analise")
-ok("não veio anexo" in w.grupo[-1]["content"] and "Quem for analisar" in motivo[-1],
-   "sem aviso do PDF ou sem o pedido a qualquer advogado: " + w.grupo[-1]["content"])
+ok("Quem for analisar" in motivo[-1] and "*Cliente:* Maria Teste da Silva" in motivo[-1]
+   and "*Área:* Trabalhista" in motivo[-1] and "*Briefing da Annie:*" in motivo[-1] and "FGTS sem depósito" in motivo[-1]
+   and "nota 8/10" in motivo[-1], "motivo pós-assinatura sem nome, área, briefing ou nota: " + motivo[-1])
+ok(not any("PDF" in g["content"] or "anexo" in g["content"] for g in w.grupo), "falou de PDF no grupo")
+ok(not [c for c in w.env if c[0] in ("enviar_midia", "preparar_upload_midia")], "mandou arquivo ao grupo")
 n = len(w.grupo)
 rodada(2, privados={})
 ok(len(w.grupo) == n, "motivo repetido no grupo")
@@ -495,10 +498,6 @@ orig_kit, orig_ass = zapsign.criar_kit, zapsign.assinatura
 zapsign.criar_kit = lambda cliente, tel, ref, **k: kits.append((cliente, k)) or {
     "doc": "d1", "link": f"https://app.zapsign.com.br/verificar/{SIGN}", "signatario": SIGN}
 zapsign.assinatura = lambda s: consultas.append(s) or status_zs["v"]
-pdfs, orig_pdf, orig_env = [], zapsign.pdf_assinado, f.enviar_pdf
-zapsign.pdf_assinado = lambda ext, sig: pdfs.append((ext, sig)) or b"%PDF-teste"
-f.enviar_pdf = lambda zaia, destino, conteudo, nome, legenda: pdfs.append((destino, nome, legenda))
-f._estado["id_grupo"] = "120363000000000001"
 ate_o_resumo_confirmado(8)
 cli.campos.update(empresa="Mineradora Teste Ltda")
 fecha_os_dados()
@@ -518,20 +517,6 @@ w.agora += timedelta(minutes=6)
 rodada(1, privados={})
 ok(f.ANALISE in ultima(), "assinatura no ZapSign não foi percebida: " + ultima())
 ok(any(f.MARCA_MOTIVO + COD in g["content"] for g in w.grupo), "motivo não foi ao grupo")
-ok(pdfs[:1] == [(f"fechador-{COD}", SIGN)] and pdfs[1][0] == "120363000000000001" and pdfs[1][1].endswith(".pdf")
-   and "Maria" not in pdfs[1][1] and "Contrato assinado" in pdfs[1][2], f"PDF assinado não foi ao grupo: {pdfs}")
-
-# 23b. PDF indisponível: o motivo vai mesmo assim e o grupo sabe onde achar o contrato
-zapsign.pdf_assinado = lambda ext, sig: (_ for _ in ()).throw(zapsign.ErroZapSign("PDF assinado ainda não pronto"))
-status_zs["v"] = "link-opened"
-ate_o_resumo_confirmado(8)
-fecha_os_dados()
-f._estado["zapsign_visto"] = {}
-status_zs["v"] = "signed"
-w.agora += timedelta(minutes=6)
-rodada(1, privados={})
-ok("não veio anexo (PDF assinado ainda não pronto)" in w.grupo[-1]["content"], "sem aviso de PDF indisponível")
-zapsign.pdf_assinado, f.enviar_pdf = orig_pdf, orig_env
 
 
 def kit_falha(*a, **k):
