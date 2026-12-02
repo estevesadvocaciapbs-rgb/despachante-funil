@@ -403,6 +403,86 @@ def conferir_envios(zaia, agora):
     _estado["a_conferir"] = resta
 
 
+
+# ---- descrição do prazo no EasyJur (pedido do Dr. Lucas, 02/12: o prazo entrava só com o nome do workflow,
+# sem cliente, processo nem o motivo, e ninguém sabia de quem era)
+def _id_processo(d):
+    """O EasyJur devolve o processo com 'id_processo' (get_publicacao, list_processos); 'id' fica de reserva."""
+    d = d or {}
+    return d.get("id_processo") or d.get("id")
+
+
+RE_CORPO = re.compile(r"(?i)\bconte[uú]do\s*:")
+RE_GATILHO = re.compile(r"(?i)intim|manifest|julgo|defiro|indefiro|determino|designo|homologo|cite-se|"
+                        r"notifique|vista|ci[eê]ncia|prazo de|apresent|contrarraz|recolh|comprove|junte")
+RE_INICIO_FRASE = re.compile(r"(?:Nos termos|Fica|Ficam|Intime|Vistos|Considerando|Ante |Diante|Tendo em vista|"
+                             r"Defiro|Indefiro|Julgo|Determino|Designo|Notifique|Cite|INTIMA[CÇ][AÃ]O|DESPACHO|"
+                             r"DECIS[AÃ]O|SENTEN[CÇ]A)")
+RE_PARTE_PUB = re.compile(r"Parte:\s*(.+?)\s+Polo:\s*(ATIVO|PASSIVO)", re.I)
+
+
+def trecho_da_publicacao(texto, limite=1200):
+    """O pedaço da publicação que diz o que o juízo mandou fazer (sem o cabeçalho do diário)."""
+    texto = re.sub(r"\|?\s*comunicacao_id:\s*\d+\s*\|?", "", str(texto or ""))
+    texto = re.sub(r"\s+", " ", texto).strip()
+    m = RE_CORPO.search(texto)
+    corpo = texto[m.end():].strip() if m else texto
+    g = RE_GATILHO.search(corpo)
+    ini = 0
+    if g:
+        janela = corpo[max(0, g.start() - 300):g.start()]
+        base = g.start() - len(janela)
+        frases = [x for x in RE_INICIO_FRASE.finditer(janela)]
+        ponto = janela.rfind(". ")
+        if frases:
+            ini = base + frases[-1].start()
+        elif ponto >= 0:
+            ini = base + ponto + 2
+        else:
+            ini = g.start()
+    trecho = corpo[ini:]
+    if len(trecho) > limite:
+        corte = trecho.rfind(". ", int(limite * 0.5), limite)
+        trecho = trecho[:corte + 1] if corte > 0 else trecho[:limite].rstrip() + "…"
+    return ("…" if ini > 0 else "") + trecho.strip()
+
+
+def _acao_do_workflow(wf_nome):
+    """'RECURSO ORDINARIO - 8 dias uteis (CLT 895)' -> 'RECURSO ORDINARIO'."""
+    return re.split(r"\s+-\s+\d", wf_nome or "")[0].strip() or (wf_nome or "").strip()
+
+
+def descricao_prazo(acao, proc, pub, origem, detalhe_acao=""):
+    """Texto do prazo no EasyJur: quem é o cliente, qual processo, o que fazer, por quê e de onde veio."""
+    proc, pub = proc or {}, pub or {}
+    numero = proc.get("numero") or pub.get("numProcesso") or ""
+    cliente = (proc.get("nome_cliente") or "").strip()
+    contrario = (proc.get("nome_contrario") or "").strip()
+    if not cliente:  # processo fora do EasyJur: as partes vêm da própria publicação
+        partes = RE_PARTE_PUB.findall(pub.get("conteudoPublicacao") or "")
+        ativos = [n.strip() for n, polo in partes if polo.upper() == "ATIVO"]
+        passivos = [n.strip() for n, polo in partes if polo.upper() == "PASSIVO"]
+        cliente, contrario = " / ".join(ativos[:2]), " / ".join(passivos[:2])
+    partes_txt = " x ".join(x for x in (cliente, contrario) if x) or "partes não identificadas"
+    linhas = [f"{acao.upper()} | {partes_txt} | Proc. {numero or 'sem número'}"]
+    linhas.append(f"O que fazer: {acao}" + (f" ({detalhe_acao})" if detalhe_acao and detalhe_acao != acao else ""))
+    dados = [x for x in (proc.get("titulo_acao"), proc.get("vara") or pub.get("varaDescricao"),
+                         f"cliente é {proc['vinculo'].lower()}" if proc.get("vinculo") else "",
+                         f"pasta {proc['pasta']}" if proc.get("pasta") else "") if x]
+    linhas.append(f"Processo: {numero}" + (" | " + " | ".join(dados) if dados else ""))
+    if pub:
+        quando = _ddmm_iso(pub.get("dataPublicacao"))
+        diario = pub.get("siglaDiario") or pub.get("nomeDiario") or ""
+        trecho = trecho_da_publicacao(pub.get("conteudoPublicacao"))
+        linhas.append(f"Por quê (publicação de {quando}{' no ' + diario if diario else ''}):")
+        if trecho:
+            linhas.append(f"\"{trecho}\"")
+        if pub.get("inteiroTeor"):
+            linhas.append(f"Inteiro teor: {pub['inteiroTeor']}")
+    linhas.append(origem)
+    return "\n".join(linhas)
+
+
 class Execucao:
     """Executa os comandos de uma advogada e junta as linhas de resposta."""
 
@@ -478,19 +558,45 @@ class Execucao:
             self.linhas.append(f"✅ Ciente: {rotulo} (aviso só do PJe: não existe no EasyJur para marcar)")
 
     def processo_do_item(self, it):
+        """(id do processo, publicação, capa do processo). O id vem em 'id_processo' (erro achado em 02/12:
+        lendo 'id', todo prazo do OK nascia sem processo e sem cliente)."""
         tipo, ref = it["ref"]
         try:
             if tipo == "P":
                 p = (self.ej.chamar("get_publicacao", publicacao_id=ref) or {}).get("data") or {}
                 proc = p.get("processo") or {}
-                return proc.get("id"), p
+                return _id_processo(proc), p, proc
             if tipo == "A":
                 a = (self.ej.chamar("get_andamento", andamento_id=int(re.findall(r"\d+", ref)[0])) or {}).get("data") or {}
-                return a.get("id_processo") or (a.get("processo") or {}).get("id"), None
+                pid = a.get("id_processo") or _id_processo(a.get("processo"))
+                return pid, None, self.capa(pid)
             r = (self.ej.chamar("list_processos", numero=ref, page_size=2) or {}).get("data") or []
-            return (r[0]["id"] if len(r) == 1 else None), None
+            return (_id_processo(r[0]) if len(r) == 1 else None), None, (r[0] if len(r) == 1 else {})
         except Exception:
-            return None, None
+            return None, None, {}
+
+    def capa(self, pid):
+        if not pid:
+            return {}
+        try:
+            return (self.ej.chamar("get_processo", processo_id=int(pid)) or {}).get("data") or {}
+        except Exception:
+            return {}
+
+    def nome_workflow(self, wf_id):
+        try:
+            return str(((self.ej.chamar("get_workflow", workflow_id=int(wf_id)) or {}).get("data") or {}).get("nome") or "")
+        except Exception:
+            return ""
+
+    def vinculos(self, proc_id, proc):
+        """Processo, cliente e parte contrária na agenda (o EasyJur mostra o cliente na lista de prazos)."""
+        v = {"processo": proc_id}
+        if proc_id and (proc or {}).get("id_cliente"):
+            v["cliente"] = proc["id_cliente"]
+        if proc_id and (proc or {}).get("id_contrario"):
+            v["contrario"] = proc["id_contrario"]
+        return v
 
     def lida(self, resto):
         nums = list(self.itens) if norm(resto).startswith("todas") else itens_citados(resto)
@@ -553,16 +659,19 @@ class Execucao:
             self.linhas.append(f"ℹ️ O {rotulo} já tem prazo no EasyJur (fatal {_ddmm_iso(a.get('data_fim'))}, "
                                f"interno {_ddmm_iso(a.get('data'))}, id {a.get('id')}). Não cadastrei de novo.")
             return
-        proc_id, pub = self.processo_do_item(it)
+        proc_id, pub, proc = self.processo_do_item(it)
         data_pub = str((pub or {}).get("dataPublicacao") or "")[:10]
         if not data_pub:
             self.linhas.append(f"⚠️ Não achei a data de publicação do {rotulo} no EasyJur. Lance com: {manual}")
             return
+        wf_nome = wf_nome or self.nome_workflow(wf_id)
+        acao = _acao_do_workflow(wf_nome) or f"Prazo do workflow {wf_id}"
+        descricao = descricao_prazo(acao, proc, pub, f"Origem: OK pelo WhatsApp ({self.adv['nome']}, item {num} "
+                                                     f"do resumo), workflow {wf_id}", detalhe_acao=wf_nome)
         r = self.ej.chamar("create_agenda", tipo="PRAZO", id_advogado=self.adv["id"],
-                           id_advogado2=LUCAS_CONTROLADORIA, processo=proc_id, subtipo=wf_id,
-                           data_publicacao=data_pub, codigo_publicacao=ref,
-                           descricao=f"{wf_nome or 'Prazo do workflow ' + str(wf_id)} (publicação de "
-                                     f"{_ddmm_iso(data_pub)}, OK pelo WhatsApp)") or {}
+                           id_advogado2=LUCAS_CONTROLADORIA, subtipo=wf_id,
+                           data_publicacao=data_pub, codigo_publicacao=ref, descricao=descricao,
+                           **self.vinculos(proc_id, proc)) or {}
         novo = (r.get("data") or {}).get("id") if isinstance(r, dict) else None
         # confere no EasyJur as datas que ele calculou (o programa nunca calcula prazo)
         criado = next((a for a in self.prazo_aberto_da_publicacao(ref) if a.get("id") == novo), None) \
@@ -609,19 +718,23 @@ class Execucao:
                 self.linhas.append(f"✅ Prazo corrigido: item {num} — {it['processo'] or ref} — fatal {ddmm(fatal)}, "
                                    f"interno {ddmm(interno)} (id {do_ok[0]['id']})")
                 return
-        proc_id, pub = self.processo_do_item(it)
-        args = {"id_advogado": self.adv["id"], "data_fim": fatal.isoformat(), "processo": proc_id}
+        proc_id, pub, proc = self.processo_do_item(it)
+        args = {"id_advogado": self.adv["id"], "data_fim": fatal.isoformat(), **self.vinculos(proc_id, proc)}
         if cmd == "PRAZO":
             # o advogado escolhe a data interna; sem ela, 2 dias úteis antes da fatal (pedido da usuária, 23/10)
             interno = interno_escolhido or dias_uteis_antes(self.ej, fatal, 2, self.hoje)
             args.update(tipo="PRAZO", id_advogado2=LUCAS_CONTROLADORIA, data=interno.isoformat(),
-                        descricao=(texto or f"Prazo — item {num} ({it['processo'] or ref})") + " (criado pelo WhatsApp)")
+                        descricao=descricao_prazo(texto or "Prazo", proc, pub,
+                                                  f"Origem: PRAZO pelo WhatsApp ({self.adv['nome']}, item {num} "
+                                                  f"do resumo) (criado pelo WhatsApp)"))
             if tipo == "P":
                 args.update(codigo_publicacao=ref,
                             data_publicacao=str((pub or {}).get("dataPublicacao") or "")[:10] or None)
         else:
             args.update(tipo="TAREFA", data=fatal.isoformat(),
-                        descricao=(texto or f"Tarefa — item {num}") + " (criado pelo WhatsApp)")
+                        descricao=descricao_prazo(texto or "Tarefa", proc, pub,
+                                                  f"Origem: TAREFA pelo WhatsApp ({self.adv['nome']}, item {num} "
+                                                  f"do resumo) (criado pelo WhatsApp)"))
         r = self.ej.chamar("create_agenda", **args) or {}
         novo = (r.get("data") or {}).get("id") if isinstance(r, dict) else None
         aviso = "" if proc_id else " ⚠️ sem vínculo com processo (não achei no EasyJur)"

@@ -40,7 +40,8 @@ class FakeEJ:
         if f == "list_publicacoes":
             return {"data": [{"id": 501}, {"id": 502}]}
         if f == "get_publicacao":
-            return {"data": {"processo": {"id": 777}, "dataPublicacao": "2026-10-16"}}
+            return {"data": {"processo": PROC_FAKE, "dataPublicacao": "2026-10-16", "siglaDiario": "TRT8DJN",
+                             "conteudoPublicacao": PUB_FAKE, "inteiroTeor": "https://pje.exemplo/doc/1"}}
         if f == "create_agenda":
             return {"data": {"id": 9001}}
         if f == "list_agenda":
@@ -49,6 +50,16 @@ class FakeEJ:
                              {"data": "2026-10-19", "hora_inicio": "00:00:00", "tipo": "PRAZO", "status": "C",
                               "descricao": "já concluído"}]}
         return {"data": {}}
+
+
+PROC_FAKE = {"id_processo": 777, "numero": "0000137-11.2026.5.08.0114", "nome_cliente": "Fulano de Tal",
+             "nome_contrario": "Empresa Teste Ltda", "id_cliente": 55, "id_contrario": 66, "vinculo": "Autor",
+             "titulo_acao": "Reclamação Trabalhista", "vara": "2ª Vara do Trabalho", "pasta": 12}
+PUB_FAKE = ("Publicacao Processo: 0000137-11.2026.5.08.0114 Orgao: 2ª VARA DO TRABALHO Parte: FULANO DE TAL "
+            "Polo: ATIVO Parte: EMPRESA TESTE LTDA Polo: PASSIVO Classe: ATOrd Conteudo: PODER JUDICIARIO "
+            "JUSTICA DO TRABALHO RECLAMANTE: FULANO DE TAL RECLAMADO: EMPRESA TESTE LTDA INTIMACAO Fica V. Sa. "
+            "intimado para apresentar contrarrazoes ao recurso da reclamada, no prazo de 8 dias. Nada mais. "
+            "|comunicacao_id: 123|")
 
 
 def msg(i, sender, texto, quando):
@@ -140,7 +151,9 @@ z, ej = rodar_resumo([msg(1, "AGENT", RESUMO, "2026-10-19T10:36:00.000Z"),
 ag = [c[1] for c in ej.chamadas if c[0] == "create_agenda"][0]
 assert ag["tipo"] == "PRAZO" and ag["data_fim"] == "2026-10-29" and ag["data"] == "2026-10-26"  # 28 é feriado
 assert ag["id_advogado"] == 378457 and ag["id_advogado2"] == 344268 and ag["processo"] == 777
-assert ag["codigo_publicacao"] == "7925421099" and "contestar (criado pelo WhatsApp)" == ag["descricao"]
+assert ag["codigo_publicacao"] == "7925421099" and ag["descricao"].startswith("CONTESTAR | Fulano de Tal x Empresa")
+assert "(criado pelo WhatsApp)" in ag["descricao"] and "apresentar contrarrazoes" in ag["descricao"]
+assert ag["cliente"] == 55 and ag["contrario"] == 66
 assert "✅ Prazo criado: item 2" in z.enviadas[0][1] and "interno 26/10" in z.enviadas[0][1]
 assert "Para escolher outra" in z.enviadas[0][1]
 print("OK — PRAZO com data interna em dia útil")
@@ -158,7 +171,7 @@ s._feitos.clear()
 z, ej = rodar_resumo([msg(1, "AGENT", RESUMO, "2026-10-19T10:36:00.000Z"),
                       msg(40, "CONTACT", "PRAZO 2 fatal 29/10 interno 21/10 contestar", "2026-10-19T13:00:00.000Z")])
 ag = [c[1] for c in ej.chamadas if c[0] == "create_agenda"][0]
-assert ag["data_fim"] == "2026-10-29" and ag["data"] == "2026-10-21" and ag["descricao"].startswith("contestar")
+assert ag["data_fim"] == "2026-10-29" and ag["data"] == "2026-10-21" and ag["descricao"].startswith("CONTESTAR")
 assert "interno 21/10" in z.enviadas[0][1] and "Para escolher outra" not in z.enviadas[0][1]
 s._feitos.clear()
 z, ej = rodar_resumo([msg(1, "AGENT", RESUMO, "2026-10-19T10:36:00.000Z"),
@@ -502,11 +515,30 @@ ag = ag[0]
 assert ag["subtipo"] == 161625 and ag["data_publicacao"] == "2026-10-16" and ag["codigo_publicacao"] == "7925421099"
 assert ag["tipo"] == "PRAZO" and ag["id_advogado"] == 378457 and ag["id_advogado2"] == 344268 and ag["processo"] == 777
 assert "data" not in ag and "data_fim" not in ag  # quem calcula é o EasyJur
+d = ag["descricao"]  # pedido do Dr. Lucas (02/12): cliente, processo, o que fazer, por quê e a origem
+assert d.splitlines()[0] == "CONTESTACAO CIVEL | Fulano de Tal x Empresa Teste Ltda | Proc. 0000137-11.2026.5.08.0114", d
+assert "O que fazer: CONTESTACAO CIVEL (CONTESTACAO CIVEL - 15 dias uteis)" in d and "cliente é autor" in d
+assert "Por quê (publicação de 16/10 no TRT8DJN)" in d and "Fica V. Sa. intimado para apresentar contrarrazoes" in d
+assert "PODER JUDICIARIO" not in d and "comunicacao_id" not in d and "https://pje.exemplo/doc/1" in d
+assert "OK pelo WhatsApp (Dra. Fernanda, item 2 do resumo)" in d
+assert ag["cliente"] == 55 and ag["contrario"] == 66
 texto = z.enviadas[0][1]
 assert "✅ Prazo cadastrado: item 2" in texto and "fatal 06/11, interno 05/11" in texto and "CONTESTACAO CIVEL" in texto
 assert "❓ O item 1" in texto and "sem workflow sugerido" in texto
 assert any(c[0] == "atualizar_leitura_publicacao" for c in ej.chamadas)  # OK também marca como lida
-print("OK — OK n cadastra pelo workflow sugerido")
+print("OK — OK n cadastra pelo workflow sugerido, com cliente, processo e motivo na descrição")
+
+# trecho da publicação: tira o cabeçalho e começa na ordem do juízo
+t = s.trecho_da_publicacao("Publicacao Processo: 1 Conteudo: PODER JUDICIARIO 2ª VARA Acao: MONITORIA Requerente: "
+                           "AAA LTDA Requerido: BBB LTDA Nos termos do Provimento nº 006/2009-CJCI, fica a parte "
+                           "autora, INTIMADA a apresentar manifestacao quanto aos embargos. Prazo da Lei.")
+assert t.startswith("…Nos termos do Provimento") and "INTIMADA a apresentar" in t, t
+assert len(s.trecho_da_publicacao("Conteudo: intimado. " + "x" * 5000)) <= 1202
+# processo fora do EasyJur: as partes vêm da publicação
+d = s.descricao_prazo("Recurso", {}, {"numProcesso": "1", "conteudoPublicacao": PUB_FAKE}, "Origem: teste")
+assert d.startswith("RECURSO | FULANO DE TAL x EMPRESA TESTE LTDA | Proc. 1"), d
+assert s._acao_do_workflow("RECURSO ORDINARIO - 8 dias uteis (CLT 895)") == "RECURSO ORDINARIO"
+print("OK — trecho da publicação e partes sem processo cadastrado")
 
 # OK de novo no mesmo item: não duplica
 s._feitos.clear()
