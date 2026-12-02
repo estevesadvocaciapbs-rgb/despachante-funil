@@ -150,7 +150,7 @@ z, ej = rodar_resumo([msg(1, "AGENT", RESUMO, "2026-10-19T10:36:00.000Z"),
                       msg(4, "CONTACT", "PRAZO 2 29/10 contestar", "2026-10-19T13:00:00.000Z")])
 ag = [c[1] for c in ej.chamadas if c[0] == "create_agenda"][0]
 assert ag["tipo"] == "PRAZO" and ag["data_fim"] == "2026-10-29" and ag["data"] == "2026-10-26"  # 28 é feriado
-assert ag["id_advogado"] == 378457 and ag["id_advogado2"] == 344268 and ag["processo"] == 777
+assert ag["id_advogado"] == 378457 and "id_advogado2" not in ag and ag["processo"] == 777
 assert ag["codigo_publicacao"] == "7925421099" and s.texto_da_descricao(ag["descricao"]).startswith("CONTESTAR | Fulano de Tal x Empresa")
 assert "(criado pelo WhatsApp)" in ag["descricao"] and "apresentar contrarrazoes" in ag["descricao"]
 assert ag["cliente"] == 55 and ag["contrario"] == 66
@@ -513,7 +513,7 @@ ag = [c[1] for c in ej.chamadas if c[0] == "create_agenda"]
 assert len(ag) == 1, ag  # o item 1 não tem workflow: não cria
 ag = ag[0]
 assert ag["subtipo"] == 161625 and ag["data_publicacao"] == "2026-10-16" and ag["codigo_publicacao"] == "7925421099"
-assert ag["tipo"] == "PRAZO" and ag["id_advogado"] == 378457 and ag["id_advogado2"] == 344268 and ag["processo"] == 777
+assert ag["tipo"] == "PRAZO" and ag["id_advogado"] == 378457 and "id_advogado2" not in ag and ag["processo"] == 777
 assert "data" not in ag and "data_fim" not in ag  # quem calcula é o EasyJur
 d = s.texto_da_descricao(ag["descricao"])  # pedido do Dr. Lucas (02/12): cliente, processo, o que fazer, por quê e a origem
 assert d.splitlines()[0] == "CONTESTACAO CIVEL | Fulano de Tal x Empresa Teste Ltda | Proc. 0000137-11.2026.5.08.0114", d

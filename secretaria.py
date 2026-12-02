@@ -27,6 +27,8 @@ import unicodedata
 from datetime import date, datetime, timedelta, timezone
 
 BRT = timezone(timedelta(hours=-3))
+# Dr. Lucas (controlador) NÃO entra como 2º responsável nos prazos (decisão dele, 02/12): responsável é só quem
+# recebeu a publicação; ele acompanha tudo pelo quadro geral da controladoria (controladoria.py lê todos os prazos)
 LUCAS_CONTROLADORIA = 344268
 
 ADVOGADAS_RESUMO = [
@@ -677,7 +679,7 @@ class Execucao:
         descricao = descricao_prazo(acao, proc, pub, f"Origem: OK pelo WhatsApp ({self.adv['nome']}, item {num} "
                                                      f"do resumo), workflow {wf_id}", detalhe_acao=wf_nome)
         r = self.ej.chamar("create_agenda", tipo="PRAZO", id_advogado=self.adv["id"],
-                           id_advogado2=LUCAS_CONTROLADORIA, subtipo=wf_id,
+                           subtipo=wf_id,
                            data_publicacao=data_pub, codigo_publicacao=ref, descricao=descricao,
                            **self.vinculos(proc_id, proc)) or {}
         novo = (r.get("data") or {}).get("id") if isinstance(r, dict) else None
@@ -731,7 +733,7 @@ class Execucao:
         if cmd == "PRAZO":
             # o advogado escolhe a data interna; sem ela, 2 dias úteis antes da fatal (pedido da usuária, 23/10)
             interno = interno_escolhido or dias_uteis_antes(self.ej, fatal, 2, self.hoje)
-            args.update(tipo="PRAZO", id_advogado2=LUCAS_CONTROLADORIA, data=interno.isoformat(),
+            args.update(tipo="PRAZO", data=interno.isoformat(),
                         descricao=descricao_prazo(texto or "Prazo", proc, pub,
                                                   f"Origem: PRAZO pelo WhatsApp ({self.adv['nome']}, item {num} "
                                                   f"do resumo) (criado pelo WhatsApp)"))
