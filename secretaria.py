@@ -466,7 +466,7 @@ def descricao_prazo(acao, proc, pub, origem, detalhe_acao=""):
     partes_txt = " x ".join(x for x in (cliente, contrario) if x) or "partes não identificadas"
     linhas = [f"{acao.upper()} | {partes_txt} | Proc. {numero or 'sem número'}"]
     linhas.append(f"O que fazer: {acao}" + (f" ({detalhe_acao})" if detalhe_acao and detalhe_acao != acao else ""))
-    dados = [x for x in (proc.get("titulo_acao"), proc.get("vara") or pub.get("varaDescricao"),
+    dados = [x for x in (proc.get("titulo_acao"), pub.get("varaDescricao") or proc.get("vara"),
                          f"cliente é {proc['vinculo'].lower()}" if proc.get("vinculo") else "",
                          f"pasta {proc['pasta']}" if proc.get("pasta") else "") if x]
     linhas.append(f"Processo: {numero}" + (" | " + " | ".join(dados) if dados else ""))
