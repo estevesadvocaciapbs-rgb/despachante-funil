@@ -98,7 +98,8 @@ def linha(item):
         quando += f" (fatal {fatal:%d/%m})"
     cliente = _texto(item.get("nome_cliente")).title() or "sem cliente"
     # só a 1ª linha: desde 02/12 a descrição do prazo traz também o trecho da decisão (secretaria.descricao_prazo)
-    desc = _texto(str(item.get("descricao") or "").strip().splitlines()[0] if item.get("descricao") else "")
+    desc = (secretaria.texto_da_descricao(item.get("descricao")) or "").splitlines()
+    desc = _texto(desc[0] if desc else "")
     desc = desc[:110] + ("…" if len(desc) > 110 else "")
     return f"• {quando} · {cliente} · {desc}"
 

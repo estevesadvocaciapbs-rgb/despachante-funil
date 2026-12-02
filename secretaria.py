@@ -21,6 +21,7 @@ mensagem do comando>", e o programa procura essa marca antes de agir.
 Privacidade: o log nunca leva nome, telefone nem texto de conversa.
 """
 
+import html
 import re
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
@@ -480,7 +481,14 @@ def descricao_prazo(acao, proc, pub, origem, detalhe_acao=""):
         if pub.get("inteiroTeor"):
             linhas.append(f"Inteiro teor: {pub['inteiroTeor']}")
     linhas.append(origem)
-    return "\n".join(linhas)
+    # a descrição da agenda é HTML na tela do EasyJur: um parágrafo por linha (quebra simples some na tela)
+    return "".join(f"<p>{html.escape(l, quote=False)}</p>" for l in linhas)
+
+
+def texto_da_descricao(d):
+    """Descrição da agenda (HTML) em texto, uma linha por parágrafo."""
+    d = re.sub(r"(?i)</p>|<br\s*/?>", "\n", str(d or ""))
+    return html.unescape(re.sub(r"<[^>]+>", "", d)).strip()
 
 
 class Execucao:
