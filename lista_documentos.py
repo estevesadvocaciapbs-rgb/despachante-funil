@@ -33,7 +33,7 @@ MODELO = os.environ.get("LISTA_MODELO", "claude-opus-5-5")
 ESFORCO = os.environ.get("LISTA_ESFORCO", "high")
 PLANO_VALE = timedelta(days=3)          # a lista espera o sim do advogado por 3 dias
 AQUI = os.path.dirname(os.path.abspath(__file__))
-GRUPOS_TESE = {  # área da pasta do cliente -> teses do provas_teses.json que interessam (o resto é trabalhista)
+GRUPOS_TESE = {  # só para o provas_teses.json antigo, sem o campo "area" (o novo, de 03/12, traz a área em cada tese)
     "PREV": {"bpc", "incapacidade", "rural", "pensao", "salario_maternidade", "auxilio_acidente", "aposentadoria",
              "revisao"},
     "CIVEL": {"juros", "rmc", "descontos", "negativacao", "consumo", "aereo", "plano_saude"},
@@ -89,6 +89,27 @@ disse não ter (e a alternativa), risco que a base mostra para esse tipo de caso
 """
 
 
+def d_sem_acento(t):
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", t) if unicodedata.category(c) != "Mn")
+
+
+PISTAS_AREA = {  # lead sem pasta: a área mais provável pela conversa, para não mandar as 86 teses à IA
+    "TRABALHISTA": r"carteira assinada|patr[aã]o|empresa|fgts|demiss|demitid|rescis|hora extra|sal[aá]rio",
+    "PREVIDENCIARIO": r"\binss\b|benef[ií]cio|aposentad|per[ií]cia|\bbpc\b|\bloas\b|aux[ií]lio|pens[aã]o por morte",
+    "CIVEL": r"\bbanco\b|empr[eé]stimo|consignado|cart[aã]o de cr[eé]dito|serasa|negativ|fatura|juros|golpe|pix",
+    "TRIBUTARIO": r"imposto|receita federal|\bitbi\b|\biptu\b|declara[cç][aã]o de (imposto|ir)|\bcnpj\b|simples nacional",
+}
+
+
+def area_provavel(texto):
+    t = (texto or "").lower()
+    pontos = sorted(((len(re.findall(rx, t)), a) for a, rx in PISTAS_AREA.items()), reverse=True)
+    if pontos[0][0] >= 5 and pontos[0][0] >= 2 * pontos[1][0]:
+        return pontos[0][1]
+    return ""
+
+
 def conhecimento(area):
     """A base do escritório para a IA: documentos por tipo de caso + provas do DJEN das teses da área."""
     partes = []
@@ -102,17 +123,30 @@ def conhecimento(area):
             teses = json.load(f)
     except (OSError, ValueError):
         teses = {}
-    a = (area or "").upper()
-    grupo = "PREV" if "PREV" in a or "INSS" in a else "CIVEL" if re.search(r"CIVEL|CÍVEL|CONSUM|BANC", a) else (
-        "TRAB" if "TRAB" in a else "")
+    a = d_sem_acento((area or "").upper())
+    if not a.strip():
+        alvo = ""                                   # lead sem pasta: todas as teses
+    elif "PREV" in a or "INSS" in a:
+        alvo = "previdenciario"
+    elif re.search(r"CIVEL|CONSUM|BANC", a):
+        alvo = "civel"
+    elif "TRIB" in a:
+        alvo = "tributario"
+    elif "TRAB" in a:
+        alvo = "trabalhista"
+    else:
+        alvo = "nenhuma"                            # família, criminal: só a base em texto, sem teses do DJEN
     todos = set().union(*GRUPOS_TESE.values())
     for chave, t in teses.items():
-        if grupo == "TRAB" and chave in todos or grupo in GRUPOS_TESE and chave not in GRUPOS_TESE[grupo]:
-            continue
+        if alvo:
+            area_tese = t.get("area") or (  # arquivo antigo, sem o campo: pela chave (GRUPOS_TESE)
+                "previdenciario" if chave in GRUPOS_TESE["PREV"] else "civel" if chave in todos else "trabalhista")
+            if area_tese != alvo:
+                continue
         linhas = [f"### {t.get('tese') or chave}"]
-        for titulo_, k in (("Documentos para ajuizar", "documentos_para_ajuizar"),
+        for titulo_, k in (("Requisitos", "requisitos"), ("Documentos para ajuizar", "documentos_para_ajuizar"),
                            ("Provas que ganharam", "provas_que_ganharam"), ("O que derrubou", "o_que_derrubou")):
-            if t.get(k):
+            if isinstance(t.get(k), list) and t[k]:
                 linhas.append(f"{titulo_}:\n" + "\n".join(f"- {i}" for i in t[k][:8]))
         partes.append("\n".join(linhas))
     if len(partes) > 1:
@@ -232,7 +266,8 @@ def montar(r, cliente=None):
         max_tokens=16000,
         output_config={"effort": ESFORCO, "format": {"type": "json_schema", "schema": ESQUEMA}},
         system=[{"type": "text", "text": INSTRUCOES},
-                {"type": "text", "text": "BASE DO ESCRITÓRIO\n\n" + conhecimento(r.get("area"))}],
+                {"type": "text", "text": "BASE DO ESCRITÓRIO\n\n" + conhecimento(
+                    r.get("area") or area_provavel(r.get("texto")))}],
         messages=[{"role": "user", "content": corpo}],
     )
     if resp.stop_reason == "refusal":

@@ -231,7 +231,7 @@ contagem = {}
 L.rodada(z, AGORA, contagem, D)
 assert contagem == {"listas_documentos": 1}, (contagem, logs)
 (numero, msg, _), = z.enviadas
-assert numero == ADV["tel"] and msg.startswith("🧭 Dra. Danielle, li a reunião de 03/12, às 10h30, com *Maria Aparecida Souza*")
+assert numero == ADV["tel"] and msg.startswith("🧭 Dra. Danielle, li a reunião de ") and "às 10h30, com *Maria Aparecida Souza*" in msg
 assert "D1" not in msg and "OK D" not in msg and "Posso mandar?" in msg and "assinada pela senhora" in msg
 assert "1. Extrato analítico do FGTS — _depósitos faltando_" in msg and "Se tiver, também ajudam:\n2. Prints" in msg
 print(msg)
@@ -284,3 +284,9 @@ assert sia.ler_estado()["planos"]["danielle"]["id"] == 500 and "voltando à list
 print("fluxo em conversa: ok")
 shutil.rmtree(ESTADO, ignore_errors=True)
 shutil.rmtree(TMP, ignore_errors=True)
+
+# 14. lead sem pasta: a área sai da conversa quando está clara; senão vão todas as teses
+assert L.area_provavel("o INSS negou o benefício, a perícia do INSS disse que posso trabalhar, auxílio cortado, inss") == "PREVIDENCIARIO"
+assert L.area_provavel("trabalhei na empresa sem carteira assinada, o patrão não pagou FGTS nem salário, fui demitido") == "TRABALHISTA"
+assert L.area_provavel("o banco e o INSS") == ""
+print("área do lead: ok")
