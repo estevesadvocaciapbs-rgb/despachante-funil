@@ -315,14 +315,15 @@ def olhar_autocorrecao(msgs, agora):
 
 
 # ---------------------------------------------------------------- Em alta da sexta (pedido do Dr. Lucas, 27/11/2026)
-# A tarefa "em-alta-da-sexta" (no computador do escritório, segunda 8h20) pesquisa o tema e pergunta no privado
-# dele se pode produzir. Ele responde começando por "EA" (EA SIM, EA SIM AGENDA, EA RESERVA, EA GRAVO, EA AJUSTE
-# ..., EA NÃO). O porteiro grava só o código da resposta e a hora em em_alta.json (ramo "sinal"); a sessão do
-# computador fica esperando esse arquivo e lê o texto inteiro pela Za.Ia. Nenhum texto dele vai ao repositório.
+# Desde 03/12/2026 a rotina na nuvem "Em alta da sexta, pergunta" (segunda 8h20) pesquisa o tema e pergunta no
+# privado dele se pode produzir (antes era a tarefa local "em-alta-da-sexta"). Ele responde começando por "EA"
+# (EA SIM, EA SIM AGENDA, EA RESERVA, EA GRAVO, EA AJUSTE ..., EA NÃO). O porteiro grava só o código da resposta e a hora em em_alta.json (ramo "sinal"); a rotina na nuvem
+# "Em alta da sexta, produção" (a cada 30 min) lê esse arquivo e o texto inteiro pela Za.Ia. Nenhum texto dele
+# vai ao repositório.
 ARQUIVO_EM_ALTA = "em_alta.json"
 RE_EM_ALTA = re.compile(r"^\s*\*?ea\b[\s:.,;!*-]*(.*)$", re.S)
 DESCRICAO_EM_ALTA = {
-    "AGENDA": "produzir e agendar no Instagram", "SIM": "produzir e mandar a prévia aqui",
+    "AGENDA": "produzir o post (o agendamento no Instagram fica com você)", "SIM": "produzir e mandar a prévia aqui",
     "RESERVA": "trocar pelo tema reserva", "GRAVO": "mandar o roteiro para você gravar",
     "AJUSTE": "ajustar o post", "NAO": "sem post nesta sexta", "PEDIDO": "ler o seu pedido",
 }
@@ -381,8 +382,8 @@ def olhar_em_alta(zaia, msgs, agora):
         _log(f"em alta: resposta {cmd} gravada")
         try:
             zaia.chamar("enviar_mensagem", assinatura="ia", numero=LUCAS_TEL,
-                        texto=f"🤖 Recebido: {DESCRICAO_EM_ALTA[cmd]}. O computador do escritório assume a partir "
-                              "daqui. Se ele estiver desligado, começa assim que for ligado.")
+                        texto=f"🤖 Recebido: {DESCRICAO_EM_ALTA[cmd]}. A rotina na nuvem assume em até 30 minutos "
+                              "(dias úteis, 8h às 20h30).")
         except Exception as erro:
             _log(f"em alta: confirmação não enviada: {type(erro).__name__}")
 
