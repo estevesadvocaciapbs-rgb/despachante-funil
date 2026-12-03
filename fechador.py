@@ -1339,9 +1339,12 @@ def gerar_contrato(L, r):
     modelo = None
     if L.area != "trabalhista":  # outras áreas: só com o id do kit no segredo ZAPSIGN_MODELO_<AREA>
         modelo = os.environ.get(L.c["kit"] or "")
-        if not modelo:
+        extra = FA.campos_kit(L.area, L.tese)
+        if not modelo or extra is None:
             return None, ""
     cliente = campos_cliente(L, r)
+    if L.area != "trabalhista":
+        cliente.update(extra)
     try:
         kit = zapsign.criar_kit(cliente, L.tel, f"fechador-{codigo(L.tel)}", hoje=L.agora.astimezone(L.d.BRT).date(),
                                 exigir=["NOME_COMPLETO"], modelo_id=modelo)

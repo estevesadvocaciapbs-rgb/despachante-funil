@@ -118,6 +118,8 @@ def lead_diz(txt, **campos):
 
 
 # 1. trava: sem honorários, sem data de entrada no ar e sem critérios, a área não entra no fechador
+ok(FA.NO_AR["previdenciario"] and FA.NO_AR["civel"], "data de entrada das duas áreas (03/12, 17h)")
+FA.NO_AR["previdenciario"] = FA.NO_AR["civel"] = None  # o teste parte das áreas desligadas e liga uma a uma
 LEAD = {"nome": "x", "tel": TEL, "quando": T0, "texto": "🆕 NOVA OPORTUNIDADE\nÁREA: Previdenciário — BPC/LOAS\nx"}
 ok(not f.cuida(LEAD, d), "previdenciário entrou sem estar ligado")
 ok(f.ligadas() == {"trabalhista"}, "áreas ligadas por padrão: " + str(f.ligadas()))
@@ -295,6 +297,20 @@ novo("Previdenciário — BPC/LOAS", "previdenciario")
 rodada(3)
 ok(gravadas.get(TEL, ("", ""))[:2] == ("previdenciario", "bpc_deficiencia"), f"teses não gravadas: {gravadas.get(TEL)}")
 del _sys.modules["lista_documentos"]
+
+
+# 03/12: campos do contrato do kit previdenciário (o cliente só completa os dados dele no link)
+KIT_CAMPOS = {"OBJETO_DO_CONTRATO", "ESPECIE_BENEFICIO", "FASES_CONTRATADAS", "HONORARIOS_INICIAIS",
+              "PERCENTUAL_ADM_ANUIDADE", "PERCENTUAL_ADM_ANUIDADE_EXTENSO", "PERCENTUAL_ADM_ATRASADOS",
+              "PERCENTUAL_ADM_ATRASADOS_EXTENSO", "PERCENTUAL_ANUIDADE", "PERCENTUAL_ANUIDADE_EXTENSO",
+              "PERCENTUAL_ATRASADOS", "PERCENTUAL_ATRASADOS_EXTENSO", "QTD_SM_AVERBACAO", "QTD_SM_DESISTENCIA",
+              "FORMA_ACESSO_INSS"}
+ck = FA.campos_kit("previdenciario", "bpc")
+ok(set(ck) == KIT_CAMPOS and all(ck.values()) and "BPC" in ck["ESPECIE_BENEFICIO"], "kit prev: todos os campos do contrato")
+ok(ck["PERCENTUAL_ANUIDADE"] == "30" and ck["QTD_SM_AVERBACAO"].startswith("1") and "gov.br" in ck["FORMA_ACESSO_INSS"],
+   "kit prev: 30%, 1 SM e acesso gov.br")
+ok(FA.campos_kit("previdenciario", "revisao") is None and FA.campos_kit("previdenciario", "prev_outros") is None
+   and FA.campos_kit("civel", "juros") is None, "revisão, outros e cível: kit não sai sozinho")
 
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)

@@ -38,10 +38,45 @@ ADVOGADO_ESCOLHE = {
 }
 HONORARIOS_TESTE = "Os honorários são [A DEFINIR PELO DR. LUCAS], só se tiver resultado."
 # Quando a área entrou no ar (UTC): só briefings depois disso entram no fechador. None = desligada.
-NO_AR = {
-    "previdenciario": None,  # ex.: datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc)
-    "civel": None,
+NO_AR = {  # Dr. Lucas, 03/12/2026: as duas áreas entram hoje às 17h de Belém (20h UTC)
+    "previdenciario": datetime(2026, 12, 3, 20, 0, tzinfo=timezone.utc),
+    "civel": datetime(2026, 12, 3, 20, 0, tzinfo=timezone.utc),
 }
+
+# Campos do contrato no kit previdenciário do ZapSign (Dr. Lucas, 03/12/2026): 30% de um ano do benefício com o 13º
+# e 30% dos atrasados, no INSS e na Justiça; 1 salário mínimo se o resultado for só averbação de tempo e 1 na
+# desistência; acesso ao Meu INSS pelo login gov.br ou procuração na plataforma. Sem isso o próprio cliente veria
+# esses campos em branco no link. A revisão (outra base de honorários) e a tese "outros" não geram kit sozinhas.
+ESPECIE_PREV = {
+    "bpc": "Benefício de Prestação Continuada (BPC/LOAS)",
+    "incapacidade": "benefício por incapacidade (auxílio por incapacidade temporária ou aposentadoria por "
+                    "incapacidade permanente)",
+    "aposentadoria": "aposentadoria",
+    "rural": "benefício de segurado especial (trabalhador rural)",
+    "pensao": "pensão por morte",
+    "salario_maternidade": "salário-maternidade",
+    "auxilio_acidente": "auxílio-acidente",
+}
+KIT_PREV = {
+    "FASES_CONTRATADAS": "esfera administrativa, perante o INSS, e esfera judicial, em primeira instância",
+    "HONORARIOS_INICIAIS": "não haverá cobrança de honorários iniciais.",
+    "PERCENTUAL_ADM_ANUIDADE": "30", "PERCENTUAL_ADM_ANUIDADE_EXTENSO": "trinta",
+    "PERCENTUAL_ADM_ATRASADOS": "30", "PERCENTUAL_ADM_ATRASADOS_EXTENSO": "trinta",
+    "PERCENTUAL_ANUIDADE": "30", "PERCENTUAL_ANUIDADE_EXTENSO": "trinta",
+    "PERCENTUAL_ATRASADOS": "30", "PERCENTUAL_ATRASADOS_EXTENSO": "trinta",
+    "QTD_SM_AVERBACAO": "1 (um)", "QTD_SM_DESISTENCIA": "1 (um)",
+    "FORMA_ACESSO_INSS": "login e senha da minha conta gov.br ou, se eu preferir, procuração eletrônica cadastrada "
+                         "na própria plataforma gov.br",
+}
+
+
+def campos_kit(area, tese):
+    """Campos do contrato que o fechador põe no kit da área. None: o kit não sai sozinho (a ficha vai ao advogado)."""
+    if area != "previdenciario" or tese not in ESPECIE_PREV:
+        return None
+    especie = ESPECIE_PREV[tese]
+    return dict(KIT_PREV, ESPECIE_BENEFICIO=especie,
+                OBJETO_DO_CONTRATO=f"pedido de {especie}, na via administrativa e, se necessário, na via judicial")
 
 # ------------------------------------------------------------------ campos que a IA tira da conversa
 CONTRATO = ["nome_completo", "cpf", "estado_civil", "profissao", "endereco", "email"]
