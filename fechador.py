@@ -561,7 +561,12 @@ class Lead:
     def honorarios(self):
         if self.area == "trabalhista":
             return HONORARIOS_TRAB
-        return FA.honorarios(self.area, self.teste)
+        return FA.honorarios(self.area, self.teste, self.tese)
+
+    def condicoes(self):
+        if self.area == "trabalhista":
+            return f"Você não paga nada para começar. {HONORARIOS_TRAB}"
+        return FA.condicoes(self.area, self.teste, self.tese)
 
     def rotulo(self):
         return f"{self.c['nome']} · {self.tese}"
@@ -1084,7 +1089,7 @@ def propor(L, p=None):
                f"{t['fundamento'].rstrip('.')}. O que mais vai pesar é {t['prova_chave'].rstrip('.')}, então guarde "
                "tudo o que tiver sobre isso.\n"
                f"Você me disse que o ideal é {t['objetivo'].rstrip('.')}. É nisso que a gente vai trabalhar.\n"
-               f"Você não paga nada para começar. {L.honorarios()}\nDepois que você assinar, o advogado responsável analisa tudo com cuidado e confirma "
+               f"{L.condicoes()}\nDepois que você assinar, o advogado responsável analisa tudo com cuidado e confirma "
                f"com você os próximos passos. {PROPOSTA}, em poucos minutos. Posso preparar o seu?")
         L.annie(txt.replace("—", ",").replace("–", ","))
         L.evento(f"proposta enviada sozinha (analista, nota {p.get('nota')})")
@@ -1093,7 +1098,7 @@ def propor(L, p=None):
            f"Pelo que você relatou, o seu caso tem fundamento, principalmente por {t['fundamento'].rstrip('.')}. "
            f"O que mais vai pesar é {t['prova_chave'].rstrip('.')}, então guarde tudo o que tiver sobre isso.\n"
            f"Você me disse que o ideal é {t['objetivo'].rstrip('.')}. É nisso que a gente vai trabalhar.\n"
-           f"Você não paga nada para começar. {L.honorarios()}\n{PROPOSTA}, em poucos minutos. Posso preparar o seu?")
+           f"{L.condicoes()}\n{PROPOSTA}, em poucos minutos. Posso preparar o seu?")
     txt = txt.replace("—", ",").replace("–", ",")
     if not L.danielle(txt):
         L.evento("proposta em confirmação (a Za.Ia demorou; não reenviado)")
@@ -1267,9 +1272,17 @@ def dados(L):
             continue
         L.annie(perg)
         return
-    L.annie(f"Pronto{', ' + L.nome if L.nome else ''}. {PREPARANDO} e te mando o link aqui em instantes. No próprio "
-            "link você preenche o seu CPF e o RG e tira a foto do documento, é rapidinho e fica tudo protegido.")
-    link, erro = gerar_contrato(L, r)
+    escolhe = FA.ADVOGADO_ESCOLHE.get(L.area)
+    if escolhe:  # cível: o advogado escolhe os honorários antes de o contrato sair
+        L.annie(f"Pronto{', ' + L.nome if L.nome else ''}. {PREPARANDO}. Antes de te mandar o link, {L.adv_a()} "
+                "confirma com você os honorários do seu caso. No próprio link você preenche o seu CPF e o RG e tira a "
+                "foto do documento, é rapidinho e fica tudo protegido.")
+        link, erro = None, ""
+    else:
+        L.annie(f"Pronto{', ' + L.nome if L.nome else ''}. {PREPARANDO} e te mando o link aqui em instantes. No "
+                "próprio link você preenche o seu CPF e o RG e tira a foto do documento, é rapidinho e fica tudo "
+                "protegido.")
+        link, erro = gerar_contrato(L, r)
     if link:
         L.annie(f"{LINK_CONTRATO}: {link}\nÉ só abrir, conferir os seus dados, completar o que faltar, tirar a foto do "
                 "documento e assinar. Se tiver qualquer dúvida, me chama aqui.")
@@ -1283,9 +1296,11 @@ def dados(L):
                  "no grupo com o motivo do fechamento.")
     else:
         aviso = (f"📝 *CONTRATO PARA GERAR — {L.lead.get('nome', '')} ({L.tel})*\n{ficha_txt}"
+                 + (f"💰 {escolhe}\n👉 Combinar com o cliente e gerar o kit {L.c['nome']} no ZapSign com a forma "
+                    "escolhida, com CPF e " if escolhe else "")
                  + (f"⚠️ O ZapSign não gerou sozinho ({erro}).\n" if erro else "")
-                 + (f"👉 Gerar o kit {L.c['nome']} no ZapSign ({L.honorarios()}), com CPF e " if L.area != "trabalhista"
-                    else "👉 Gerar o kit Trabalhista v2 no ZapSign (honorários iniciais em branco, 30% no êxito), com CPF e ")
+                 + ("" if escolhe else f"👉 Gerar o kit {L.c['nome']} no ZapSign ({L.honorarios()}), com CPF e "
+                    if L.area != "trabalhista" else "👉 Gerar o kit Trabalhista v2 no ZapSign (honorários iniciais em branco, 30% no êxito), com CPF e ")
                  + "RG em branco para o cliente preencher e a foto do documento ligada na autenticação, e mandar o link "
                  "ao cliente.")
     L.privado(L.d.LUCAS, aviso)

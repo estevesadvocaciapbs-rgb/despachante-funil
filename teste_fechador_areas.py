@@ -121,6 +121,12 @@ def lead_diz(txt, **campos):
 LEAD = {"nome": "x", "tel": TEL, "quando": T0, "texto": "🆕 NOVA OPORTUNIDADE\nÁREA: Previdenciário — BPC/LOAS\nx"}
 ok(not f.cuida(LEAD, d), "previdenciário entrou sem estar ligado")
 ok(f.ligadas() == {"trabalhista"}, "áreas ligadas por padrão: " + str(f.ligadas()))
+ok(FA.condicoes("previdenciario").startswith("Você não paga nada") and "30% dos atrasados" in FA.condicoes("previdenciario")
+   and "13º" in FA.honorarios("previdenciario"), "honorários prev: " + FA.condicoes("previdenciario"))
+ok("aumentar por mês" in FA.honorarios("previdenciario", tese="revisao"), "revisão sem base própria")
+ok("não paga nada" not in FA.condicoes("civel") and "antes do contrato" in FA.condicoes("civel"), "honorários cível")
+ok("30% no êxito sem entrada" in FA.ADVOGADO_ESCOLHE["civel"] and "previdenciario" not in FA.ADVOGADO_ESCOLHE,
+   "escolha do advogado no cível")
 FA.HONORARIOS["previdenciario"] = "Os honorários são de TESTE, só se tiver resultado."
 FA.NO_AR["previdenciario"] = T0 - timedelta(hours=1)
 ok(not f.cuida(LEAD, d), "entrou sem o segredo CRITERIOS_PREVIDENCIARIO")
@@ -201,6 +207,7 @@ lead_diz("isso")
 rodada(2)
 ok(f.PROPOSTA in ultima() and "Os honorários do cível são de TESTE" in ultima() and ultima().startswith("*Annie*"),
    "proposta automática cível: " + ultima())
+ok("não paga nada" not in ultima(), "cível prometeu que não paga nada para começar: " + ultima())
 ok(any(k.get("numero") == d.LUCAS["tel"] and f.MARCA_MOTIVO in k.get("texto", "") and "Cível · descontos" in k["texto"]
        for fn, k in w.env), "motivo cível ao Dr. Lucas")
 cli.intencao = "valor"

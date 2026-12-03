@@ -16,11 +16,24 @@ harness (01-automacoes/fechador-por-area.md). Nada de nome, telefone ou trecho d
 import re
 from datetime import datetime, timezone  # noqa: F401 (NO_AR)
 
-# ------------------------------------------------------------------ honorários (decisão do Dr. Lucas, pendente)
-# Frase que entra na proposta: "Você não paga nada para começar. <HONORARIOS>". Vazia: a área não entra no ar.
+# ------------------------------------------------------------------ honorários (Dr. Lucas, 03/12/2026)
+# Frase que entra na proposta, depois de ABERTURA. Vazia: a área não entra no ar. Padrão dos contratos do Drive.
 HONORARIOS = {
-    "previdenciario": "",
-    "civel": "",
+    "previdenciario": "Os honorários são de 30% de um ano do benefício (com o 13º) e 30% dos atrasados, só se tiver "
+                      "resultado.",
+    "civel": "Os honorários o advogado responsável combina com você antes do contrato, de acordo com o seu caso.",
+}
+# Revisão de benefício: 30% da diferença mensal e 30% dos atrasados (pedido no INSS e na Justiça seguem HONORARIOS).
+HONORARIOS_REVISAO = ("Os honorários são de 30% do quanto o benefício aumentar por mês, durante um ano, e 30% dos "
+                      "atrasados, só se tiver resultado.")
+# Começo da frase de honorários. No cível pode haver entrada, então não se diz que não paga nada para começar.
+ABERTURA = {"previdenciario": "Você não paga nada para começar.", "civel": ""}
+# Áreas em que o advogado escolhe a forma de honorários antes do contrato: o kit não sai sozinho e a ficha vai a ele
+# com as opções (Dr. Lucas, 03/12: 20% no êxito com entrada, ou 30% sem entrada, ou entrada maior com 20%).
+ADVOGADO_ESCOLHE = {
+    "civel": "Antes do contrato, escolha a forma de honorários: (1) 20% no êxito com entrada de 1 ou 1,5 salário "
+             "mínimo em até 18 parcelas, o mais comum; (2) 30% no êxito sem entrada, se o cliente não puder pagar "
+             "entrada; ou (3) entrada maior com 20% no êxito.",
 }
 HONORARIOS_TESTE = "Os honorários são [A DEFINIR PELO DR. LUCAS], só se tiver resultado."
 # Quando a área entrou no ar (UTC): só briefings depois disso entram no fechador. None = desligada.
@@ -325,10 +338,18 @@ AREAS = {
 }
 
 
-def honorarios(area, teste=False):
-    """Frase de honorários da área; no teste, sem a frase aprovada, sai o marcador [A DEFINIR]."""
+def honorarios(area, teste=False, tese=None):
+    """Frase de honorários da área (a revisão de benefício tem base própria); no teste, sem a frase aprovada, sai o
+    marcador [A DEFINIR]."""
     h = HONORARIOS.get(area, "")
+    if h and area == "previdenciario" and tese == "revisao":
+        h = HONORARIOS_REVISAO
     return h or (HONORARIOS_TESTE if teste else "")
+
+
+def condicoes(area, teste=False, tese=None):
+    """Abertura e frase de honorários da proposta."""
+    return " ".join(x for x in (ABERTURA.get(area, ""), honorarios(area, teste, tese)) if x)
 
 
 def tese_do(texto_sa, area):
