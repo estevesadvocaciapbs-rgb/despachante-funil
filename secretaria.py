@@ -236,18 +236,30 @@ def resumo_vigente(msgs, antes_de):
 # Cada item do resumo matinal (1, A1, M1) ou do retorno mensal (T1, T2...) pode trazer:
 #    📲 Para o cliente *Maria* (📞 5594991234567):
 #    "Olá, Maria! ..."
-RE_ITEM_CLI = re.compile(r"^\s*\*?([AMT]?\d{1,3})\.\s")
+RE_ITEM_CLI = re.compile(r"^\s*\*?([AMTD]?\d{1,3})\.\s")
 RE_PARA_CLI = re.compile(r"📲[^\n]*?\*([^*\n]+)\*[^\n]*?📞\s*\+?(\d{12,13})")
 RE_TEXTO_CLI = re.compile(r"^\s*[\"“](.+?)[\"”]\s*$")
-RE_CLI_ENVIADO = re.compile(r"(?:✅|⏳) Cliente avisado: item ([AMT]?\d{1,3})\b")
+RE_CLI_ENVIADO = re.compile(r"(?:(?:✅|⏳) Cliente avisado|🗑️ Descartado): item ([AMTD]?\d{1,3})\b")
 INICIO_RETORNO = "🗓️ *Retorno mensal"
-RE_LISTA_CLI = re.compile(r"\b([amt]?\d{1,3})\b", re.I)
+# Lista de documentos depois da reunião (lista_documentos.py, 02/12): itens D, um por mensagem, valem por 4 dias.
+INICIO_DOCS = "📋 *Documentos da reunião"
+RE_LISTA_CLI = re.compile(r"\b([amtd]?\d{1,3})\b", re.I)
 
 
 def rascunhos_cliente(texto):
     """{'1': {'nome': 'Maria', 'tel': '5594...', 'texto': 'Olá, Maria!...'}, 'T2': {...}}"""
-    saida, atual, espera = {}, None, False
+    saida, atual, espera, juntando = {}, None, False, None
     for linha in texto.splitlines():
+        if juntando is not None:
+            fim = linha.rstrip().endswith(("\"", "”"))
+            juntando.append(linha.rstrip()[:-1] if fim else linha.rstrip())
+            if fim:
+                saida[atual]["texto"] = "\n".join(juntando).strip()
+                juntando, espera = None, False
+            continue
+        if espera and atual and linha.strip()[:1] in ("\"", "“") and not RE_TEXTO_CLI.match(linha):
+            juntando = [linha.strip()[1:]]
+            continue
         m = RE_ITEM_CLI.match(linha)
         if m:
             atual, espera = m.group(1).upper(), False
@@ -267,7 +279,7 @@ def rascunhos_cliente(texto):
 def rascunhos_vigentes(msgs, antes_de):
     """Rascunhos do resumo matinal e do retorno mensal mais recentes (até 4 dias) e os já enviados."""
     rascunhos, enviados = {}, set()
-    for inicio, exige in (("*Bom dia, Dra.", "🔖"), (INICIO_RETORNO, "📲")):
+    for inicio, exige in (("*Bom dia, Dra.", "🔖"), (INICIO_RETORNO, "📲"), (INICIO_DOCS, "📲")):
         envs = [m for m in msgs if m.get("sender") != "CONTACT" and sem_assinatura(m.get("content")).startswith(inicio)
                 and exige in (m.get("content") or "") and m["createdAt"] < antes_de]
         if not envs:
@@ -275,8 +287,11 @@ def rascunhos_vigentes(msgs, antes_de):
         ultimo = ler_iso(envs[-1]["createdAt"])
         if ler_iso(antes_de) - ultimo > timedelta(days=4):
             continue
+        if inicio == INICIO_DOCS:  # cada lista é uma mensagem com número próprio: valem todas dos últimos 4 dias
+            envs = [m for m in envs if ler_iso(antes_de) - ler_iso(m["createdAt"]) <= timedelta(days=4)]
+            ultimo = ler_iso(envs[0]["createdAt"])
         texto = "\n".join(sem_assinatura(m["content"]) for m in envs
-                          if ultimo - ler_iso(m["createdAt"]) < timedelta(minutes=30))
+                          if inicio == INICIO_DOCS or ultimo - ler_iso(m["createdAt"]) < timedelta(minutes=30))
         novos = rascunhos_cliente(texto)
         rascunhos.update(novos)
         for m in msgs:  # confirmações "✅ Cliente avisado: item 2" depois deste resumo/retorno
@@ -291,12 +306,19 @@ RE_LISTA_ITENS = re.compile(r"\b([am]?\d{1,3})\b", re.I)
 def classificar_linha(linha):
     """Devolve (comando, resto) se a linha está num dos formatos aceitos; senão None."""
     n = norm(linha).rstrip(".!")
-    m = re.match(r"^cliente\s+([amt]?\d{1,3})\s*[:\-]\s*\S", n)
+    m = re.match(r"^cliente\s+([amtd]?\d{1,3})\s*[:\-]\s*\S", n)
     if m:
         return ("CLIENTE_TEXTO", linha.strip())
     m = re.match(r"^cliente\s+(.+)$", n)
-    if m and re.fullmatch(r"(t\s+)?tod[oa]s|([amt]?\d{1,3}[\s,e]*)+", m.group(1).strip()):
+    if m and re.fullmatch(r"(t\s+)?tod[oa]s|([amtd]?\d{1,3}[\s,e]*)+", m.group(1).strip()):
         return ("CLIENTE", m.group(1).strip())
+    # lista de documentos (itens D): "OK D7" envia, "NÃO D7" descarta
+    m = re.fullmatch(r"ok\s+((?:d\s?\d{1,3}[\s,e]*)+)", n)
+    if m:
+        return ("CLIENTE", re.sub(r"d\s+(\d)", r"d\1", m.group(1)).strip())
+    m = re.fullmatch(r"nao\s+((?:d\s?\d{1,3}[\s,e]*)+)", n)
+    if m:
+        return ("NAO_DOC", re.sub(r"d\s+(\d)", r"d\1", m.group(1)).strip())
     if n in ("minha agenda",):
         return ("MINHA AGENDA", "")
     m = re.match(r"^agenda\s+(?:da |do |de )?(?:dra?\.?\s+)?(\w+)$", n)
@@ -322,7 +344,7 @@ def classificar_linha(linha):
 
 def num_item(x):
     """'01' -> '1', 'a02' -> 'A2': a advogada às vezes escreve o número do item com zero."""
-    return re.sub(r"^([AMT]?)0+(?=\d)", r"\1", x.strip().upper())
+    return re.sub(r"^([AMTD]?)0+(?=\d)", r"\1", x.strip().upper())
 
 
 def motivo_erro(erro):
@@ -808,6 +830,12 @@ class Execucao:
             return
         ok = enviar_ao_cliente(self.zaia, r["tel"], self.adv["assinatura"], texto)
         self.enviados.add(num)
+        if num.startswith("D"):  # lista de documentos: vira nota no contato (a Annie e a cobrança M1-M6 leem)
+            try:
+                import lista_documentos
+                lista_documentos.registrar_aprovada(self.zaia, r["tel"], texto, self.adv)
+            except Exception as erro:
+                _log(f"nota da lista de documentos não gravada: {type(erro).__name__}")
         if not ok:
             conferir_depois(r["tel"], self.adv["assinatura"], texto, self.adv["tel"],
                             f"a mensagem do item {num} ({r['nome']})", datetime.now(timezone.utc))
@@ -820,7 +848,7 @@ class Execucao:
         if re.fullmatch(r"t\s+tod[oa]s", r):
             nums = [k for k in self.rascunhos if k.startswith("T")]
         elif re.fullmatch(r"tod[oa]s", r):
-            nums = [k for k in self.rascunhos if not k.startswith("T")]
+            nums = [k for k in self.rascunhos if not k.startswith(("T", "D"))]
         else:
             nums = [num_item(x) for x in RE_LISTA_CLI.findall(resto)]
         if not nums:
@@ -828,8 +856,18 @@ class Execucao:
         for num in nums:
             self.enviar_cliente(num)
 
+    def descartar(self, resto):
+        for num in [num_item(x) for x in RE_LISTA_CLI.findall(resto)]:
+            if num not in self.rascunhos:
+                self.linhas.append(f"❓ Não achei a lista {num} dos últimos 4 dias.")
+            elif num in self.enviados:
+                self.linhas.append(f"⚠️ A lista {num} já tinha saído ou sido descartada.")
+            else:
+                self.enviados.add(num)
+                self.linhas.append(f"🗑️ Descartado: item {num} — nada vai ao cliente.")
+
     def cliente_texto(self, linha):
-        m = re.match(r"^\s*\*?cliente\s+([amt]?\d{1,3})\s*[:\-]\s*(.+)$", linha, re.I | re.S)
+        m = re.match(r"^\s*\*?cliente\s+([amtd]?\d{1,3})\s*[:\-]\s*(.+)$", linha, re.I | re.S)
         self.enviar_cliente(num_item(m.group(1)), m.group(2).strip().rstrip("*").strip())
 
     def agenda(self, quem_id, titulo):
@@ -883,7 +921,7 @@ def comandos_do_resumo(zaia, ej_fn, adv, msgs, agora, contagem, so_cliente=False
             continue
         linhas = linhas_de_comando(m.get("content"))
         if so_cliente:
-            linhas = [(l, c) for l, c in linhas if c[0].startswith("CLIENTE")]
+            linhas = [(l, c) for l, c in linhas if c[0].startswith("CLIENTE") or c[0] == "NAO_DOC"]
         if not linhas:
             continue
         resumo_em, itens = resumo_vigente(msgs, m["createdAt"])
@@ -897,6 +935,8 @@ def comandos_do_resumo(zaia, ej_fn, adv, msgs, agora, contagem, so_cliente=False
                     exe.cliente(resto)
                 elif cmd == "CLIENTE_TEXTO":
                     exe.cliente_texto(linha)
+                elif cmd == "NAO_DOC":
+                    exe.descartar(resto)
                 elif cmd in ("LIDA", "MANTER", "PRAZO", "TAREFA", "OK") and not itens:
                     exe.linhas.append(f"❓ Não achei resumo recente para \"{linha.strip()[:40]}\". Esses comandos "
                                       f"valem para o resumo das 7h30 dos últimos 4 dias. Para outro pedido, "

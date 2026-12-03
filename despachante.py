@@ -2526,6 +2526,13 @@ def main():
         pasta_cliente.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__])
     except Exception as erro:
         log(f"pasta do cliente falhou: {type(erro).__name__}")
+    try:  # lista de documentos depois da reunião gravada: IA monta, advogado aprova com OK Dn (pendência 57, 02/12)
+        import lista_documentos
+        lista_documentos.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__], easyjur_fn)
+    except OrcamentoEasyJur as erro:
+        _avisar_orcamento(zaia, erro)
+    except Exception as erro:
+        log(f"lista de documentos falhou: {type(erro).__name__}")
     try:
         encerrar_concluidos(zaia, easyjur_fn, agora, contagem)
     except OrcamentoEasyJur as erro:
