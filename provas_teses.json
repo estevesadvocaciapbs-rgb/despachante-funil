@@ -50,7 +50,15 @@
    "Ponto de atenção: Pedir tutela com extrato do FGTS contemporâneo (Macapá concedeu)",
    "DJEN dez/2024 a nov/2026: 879 favoráveis, 97 desfavoráveis, 34 extintas, 5 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (rescisao_indireta)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (rescisao_indireta)",
+  "regional": [
+   "TRT1 (Rio, 2025-2026): 77% (266 x 79)",
+   "TRT1 (leitura, mai/2025): FGTS irregular basta para RI, sem imediatidade (Tema/IRR 70 do TST citado) → RI reconhecida. Ex.: 0101315-16.2024.5.01.0022 (22ª VT Rio de Janeiro)",
+   "TRT1 (leitura, mai/2025): Falta de pagamento do adicional de insalubridade e de EPI → falta grave para RI (ementa do TRT1 citada). Ex.: 0100574-95.2024.5.01.0241 (1ª VT Niterói)",
+   "TRT1 (leitura, mai/2025): Pedido de demissão anulado e convertido em RI. Ex.: 0100351-03.2025.5.01.0082 (82ª VT Rio de Janeiro)",
+   "TRT1 (leitura, mai/2025): Pedido de demissão sem prova de vício de consentimento → conversão em RI negada, pedidos improcedentes. Ex.: 0101328-15.2024.5.01.0022 (22ª VT Rio de Janeiro)",
+   "TRT1 (leitura, mai/2025): Documento de dispensa sem justa causa nos autos afasta a RI (verbas da dispensa deferidas). Ex.: 0100280-34.2024.5.01.0341 (VT de Volta Redonda)"
+  ]
  },
  "assedio": {
   "tese": "Assédio moral e sexual no trabalho",
@@ -100,7 +108,11 @@
    "DJEN dez/2024 a nov/2026: 227 favoráveis, 95 desfavoráveis, 35 extintas, 4 acordos (amostra de publicações, não estatística oficial)",
    "DJEN dez/2024 a nov/2026: 27 favoráveis, 14 desfavoráveis, 3 extintas (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (assedio_moral, assedio_sexual)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (assedio_moral, assedio_sexual)",
+  "regional": [
+   "[assedio_moral] TRT1 (Rio, 2025-2026): 55% (156 x 128)",
+   "[assedio_sexual] TRT1 (Rio, 2025-2026): 58% (22 x 16)"
+  ]
  },
  "gestante": {
   "tese": "Estabilidade da gestante",
@@ -147,7 +159,10 @@
    "Ponto de atenção: DIFERENÇA FORTE: no TRT8 o pedido de demissão da gestante foi anulado em todos os casos lidos (24 favoráveis x 0 desfavoráveis com a etiqueta). No TRT1 (20 x 7) e no TRT5 (4 x 2) há varas que validam o pedido de demissão sem assistência sindical quando não houve vício ou a gestante não sabia da gravidez",
    "DJEN dez/2024 a nov/2026: 230 favoráveis, 27 desfavoráveis, 15 extintas, 8 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (gestante)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (gestante)",
+  "regional": [
+   "TRT1 (Rio, 2025-2026): 83% (171 x 35)"
+  ]
  },
  "saude": {
   "tese": "Dispensa discriminatória por doença",
@@ -192,7 +207,10 @@
    "Ponto de atenção: Tema 254 do TST reafirmou a Súmula 443 (citado no TRT5)",
    "DJEN dez/2024 a nov/2026: 126 favoráveis, 97 desfavoráveis, 8 extintas (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (dispensa_discriminatoria)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (dispensa_discriminatoria)",
+  "regional": [
+   "TRT1 (Rio, 2025-2026): 36% (51 x 89)"
+  ]
  },
  "acidente": {
   "tese": "Acidente de trabalho, doença ocupacional e estabilidade acidentária",
@@ -246,7 +264,10 @@
    "Ponto de atenção: Estabilidade de 12 meses após alta (art. 118 da Lei 8.213) também com concausa",
    "DJEN dez/2024 a nov/2026: 328 favoráveis, 92 desfavoráveis, 30 extintas, 79 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (acidente_doenca_ocupacional)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (acidente_doenca_ocupacional)",
+  "regional": [
+   "TRT1 (Rio, 2025-2026): 50% (104 x 103)"
+  ]
  },
  "acumulo": {
   "tese": "Acúmulo e desvio de função",
@@ -292,7 +313,10 @@
    "Ponto de atenção: DIFERENÇA: no TRT1 o acúmulo perde mais do que ganha (155 favoráveis x 186 desfavoráveis; etiqueta do art. 456 em 101 desfavoráveis). No TRT8, 141 x 89",
    "DJEN dez/2024 a nov/2026: 342 favoráveis, 312 desfavoráveis, 186 extintas, 7 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (acumulo_desvio_funcao)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (acumulo_desvio_funcao)",
+  "regional": [
+   "TRT1 (Rio, 2025-2026): 49% (276 x 287)"
+  ]
  },
  "sem_registro": {
   "tese": "Reconhecimento de vínculo sem carteira assinada",
@@ -344,7 +368,10 @@
    "Ponto de atenção: Período pré-registro exige prova específica",
    "DJEN dez/2024 a nov/2026: 1297 favoráveis, 191 desfavoráveis, 108 extintas, 140 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (vinculo_sem_registro)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (vinculo_sem_registro)",
+  "regional": [
+   "TRT1 (Rio, 2025-2026): 73% (382 x 138)"
+  ]
  },
  "insalubridade": {
   "tese": "Insalubridade e periculosidade",
@@ -400,7 +427,11 @@
    "DJEN dez/2024 a nov/2026: 347 favoráveis, 39 desfavoráveis, 56 extintas, 50 acordos (amostra de publicações, não estatística oficial)",
    "DJEN dez/2024 a nov/2026: 332 favoráveis, 59 desfavoráveis, 30 extintas (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (insalubridade, periculosidade)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (insalubridade, periculosidade)",
+  "regional": [
+   "[insalubridade] TRT1 (Rio, 2025-2026): 87% (235 x 36)",
+   "[periculosidade] TRT1 (Rio, 2025-2026): 79% (190 x 51)"
+  ]
  },
  "jornada": {
   "tese": "Jornada de trabalho",
@@ -444,7 +475,10 @@
    "Ponto de atenção: Descrever na inicial a jornada de cada período (presencial, remoto, híbrido): o TRT1 limitou a condenação ao período descrito",
    "DJEN dez/2024 a nov/2026: 657 favoráveis, 100 desfavoráveis, 76 extintas, 70 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (horas_extras_jornada)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (horas_extras_jornada)",
+  "regional": [
+   "TRT1 (Rio, 2025-2026): 81% (325 x 74)"
+  ]
  },
  "pejotizacao": {
   "tese": "Pejotização",
@@ -488,7 +522,10 @@
    "Ponto de atenção: TRT5: os Núcleos de Justiça 4.0 restringem a suspensão do Tema 1.389, mas há vara em Salvador aplicando com rigor",
    "DJEN dez/2024 a nov/2026: 32 favoráveis, 26 desfavoráveis, 9 extintas, 5 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (pejotizacao)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (pejotizacao)",
+  "regional": [
+   "TRT1 (Rio, 2025-2026): 40% (36 x 54)"
+  ]
  },
  "bpc": {
   "tese": "BPC/LOAS (pessoa com deficiência ou idosa de baixa renda)",
@@ -542,7 +579,13 @@
    "DJEN dez/2024 a nov/2026: 1000 favoráveis, 1104 desfavoráveis, 33 extintas (amostra de publicações, não estatística oficial)",
    "DJEN dez/2024 a nov/2026: 102 favoráveis, 82 desfavoráveis, 16 extintas, 3 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (bpc_deficiencia, bpc_idoso)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (bpc_deficiencia, bpc_idoso)",
+  "regional": [
+   "[bpc_deficiencia] TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "[bpc_deficiencia] TRF1-BA: 50% (666 x 672), Pará 42%. Taxa 50% (BA) vs 42% (PA).",
+   "[bpc_idoso] TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "[bpc_idoso] TRF1-BA: 66% (115 x 59), Pará 49%. Taxa 66% (BA) vs 49% (PA)."
+  ]
  },
  "incapacidade": {
   "tese": "Auxílio por incapacidade temporária ou aposentadoria por incapacidade permanente",
@@ -598,7 +641,15 @@
    "DJEN dez/2024 a nov/2026: 1148 favoráveis, 1130 desfavoráveis, 93 extintas, 121 acordos (amostra de publicações, não estatística oficial)",
    "DJEN dez/2024 a nov/2026: 532 favoráveis, 485 desfavoráveis, 9 extintas, 25 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (incapacidade_temporaria, incapacidade_restabelecimento, incapacidade_permanente)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (incapacidade_temporaria, incapacidade_restabelecimento, incapacidade_permanente)",
+  "regional": [
+   "[incapacidade_temporaria] TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "[incapacidade_temporaria] TRF1-BA: 38% (192 x 318), Pará 13%. Taxa 38% (BA) vs 13% (PA): muito melhor na BA.",
+   "[incapacidade_temporaria] TJRJ: 56% (33 x 26), Pará 13%. Sem leitura dedicada.",
+   "[incapacidade_restabelecimento] TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "[incapacidade_restabelecimento] TRF1-BA: 43% (293 x 389), Pará 49%. Taxa 43% (BA) vs 49% (PA); 66 acordos vs 22 no PA.",
+   "[incapacidade_restabelecimento] TJBA: 46% (16 x 19), Pará 49%. Acidentario TJBA; amostra pequena, sem leitura dedicada."
+  ]
  },
  "rural": {
   "tese": "Benefício rural (aposentadoria por idade rural e segurado especial)",
@@ -650,7 +701,13 @@
    "DJEN dez/2024 a nov/2026: 767 favoráveis, 1086 desfavoráveis, 308 extintas, 27 acordos (amostra de publicações, não estatística oficial)",
    "DJEN dez/2024 a nov/2026: 346 favoráveis, 534 desfavoráveis, 103 extintas, 12 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (rural_aposentadoria_idade, aposentadoria_hibrida)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (rural_aposentadoria_idade, aposentadoria_hibrida)",
+  "regional": [
+   "[rural_aposentadoria_idade] TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "[rural_aposentadoria_idade] TRF1-BA: 34% (258 x 494), Pará 44%. Taxa 34% (BA) vs 44% (PA): falta de inicio de prova material aparece em 285 de 456 desfavoraveis (contagem da primeira coleta); 42 acordos vs 4 no PA.",
+   "[aposentadoria_hibrida] TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "[aposentadoria_hibrida] TRF1-BA: 27% (43 x 115), Pará 39%. Taxa 27% (BA) vs 39% (PA)."
+  ]
  },
  "pensao": {
   "tese": "Pensão por morte",
@@ -703,7 +760,13 @@
    "DJEN dez/2024 a nov/2026: 521 favoráveis, 431 desfavoráveis, 90 extintas, 45 acordos (amostra de publicações, não estatística oficial)",
    "DJEN dez/2024 a nov/2026: 307 favoráveis, 216 desfavoráveis, 27 extintas, 18 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (pensao_conjuge_companheiro, pensao_filho_dependente)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (pensao_conjuge_companheiro, pensao_filho_dependente)",
+  "regional": [
+   "[pensao_conjuge_companheiro] TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "[pensao_conjuge_companheiro] TRF1-BA: 47% (206 x 232), Pará 53%. Taxa 47% (BA) vs 53% (PA); 123 acordos na BA (muito acima do PA, 12).",
+   "[pensao_filho_dependente] TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "[pensao_filho_dependente] TRF1-BA: 72% (46 x 18), Pará 62%. Taxa 72% (BA) vs 62% (PA)."
+  ]
  },
  "salario_maternidade": {
   "tese": "Salário-maternidade (principalmente da segurada rural)",
@@ -755,7 +818,13 @@
    "DJEN dez/2024 a nov/2026: 543 favoráveis, 608 desfavoráveis, 422 extintas, 3 acordos (amostra de publicações, não estatística oficial)",
    "DJEN dez/2024 a nov/2026: 127 favoráveis, 258 desfavoráveis, 23 extintas, 44 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (salario_maternidade_rural, salario_maternidade_urbana)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (salario_maternidade_rural, salario_maternidade_urbana)",
+  "regional": [
+   "[salario_maternidade_rural] TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "[salario_maternidade_rural] TRF1-BA: 41% (214 x 309), Pará 47%. Taxa 41% (BA) vs 47% (PA); 134 extintas.",
+   "[salario_maternidade_urbana] TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "[salario_maternidade_urbana] TRF1-BA: 39% (105 x 161), Pará 33%. Taxa 39% (BA) vs 33% (PA); 41 acordos e 68 indefinidas; sem leitura."
+  ]
  },
  "auxilio_acidente": {
   "tese": "Auxílio-acidente",
@@ -795,7 +864,13 @@
    "Ponto de atenção: No TJPA, 17% das sentenças foram extinções: cumprir exigências e esperar a decisão do INSS antes de ajuizar",
    "Ponto de atenção: Taxa de vitória ~35% no TRF1 e ~42% no TJPA (favoráveis sobre favoráveis+desfavoráveis)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (auxilio_acidente)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (auxilio_acidente)",
+  "regional": [
+   "TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "TRF1-BA: 27% (42 x 115), Pará 34%. Taxa 27% (BA) vs 34% (PA, TRF1).",
+   "TJBA: 15% (8 x 46), Pará 42%. Taxa 15% (TJBA) vs 42% (TJPA): a pericia judicial concluiu pela capacidade em 36 das 46 desfavoraveis.",
+   "TJRJ: 69% (65 x 29), Pará 42%. Taxa 69% (TJRJ) vs 42% (TJPA)."
+  ]
  },
  "aposentadoria": {
   "tese": "Aposentadoria (idade, tempo de contribuição, especial)",
@@ -853,7 +928,15 @@
    "DJEN dez/2024 a nov/2026: 726 favoráveis, 275 desfavoráveis, 150 extintas (amostra de publicações, não estatística oficial)",
    "DJEN dez/2024 a nov/2026: 346 favoráveis, 534 desfavoráveis, 103 extintas, 12 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (aposentadoria_idade_urbana, aposentadoria_tempo_contribuicao, aposentadoria_especial, aposentadoria_hibrida)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (aposentadoria_idade_urbana, aposentadoria_tempo_contribuicao, aposentadoria_especial, aposentadoria_hibrida)",
+  "regional": [
+   "[aposentadoria_idade_urbana] TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "[aposentadoria_idade_urbana] TRF1-BA: 68% (146 x 69), Pará 66%. Taxa 68% (BA) vs 66% (PA).",
+   "[aposentadoria_tempo_contribuicao] TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "[aposentadoria_tempo_contribuicao] TRF1-BA: 74% (98 x 34), Pará 71%. Taxa 74% (BA) vs 71% (PA).",
+   "[aposentadoria_especial] TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "[aposentadoria_especial] TRF1-BA: 79% (212 x 55), Pará 66%. Taxa 79% (BA) vs 66% (PA)."
+  ]
  },
  "juros": {
   "tese": "Revisão de contrato bancário por juros abusivos",
@@ -905,7 +988,15 @@
    "DJEN dez/2024 a nov/2026: 87 favoráveis, 234 desfavoráveis, 33 extintas (amostra de publicações, não estatística oficial)",
    "DJEN dez/2024 a nov/2026: 159 favoráveis, 722 desfavoráveis, 158 extintas, 2 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (revisao_juros_veiculo, revisao_juros_emprestimo_pessoal)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (revisao_juros_veiculo, revisao_juros_emprestimo_pessoal)",
+  "regional": [
+   "[revisao_juros_veiculo] TJBA: 36% (52 x 92), Pará 27%. Taxa 36% (BA) vs 27% (PA).",
+   "[revisao_juros_veiculo] TJRJ: 26% (305 x 872), Pará 27%. Taxa 26% (RJ) vs 27% (PA): semelhante. RJ usa mais pericia contabil (315 sentencas com a tag).",
+   "[revisao_juros_veiculo] nacional: 43% (23 x 31), Pará 27%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para.",
+   "[revisao_juros_emprestimo_pessoal] TJBA: 64% (54 x 31), Pará 18%. Taxa 64% (BA) vs 18% (PA), mas parte das vitorias e parcial (so seguro/venda casada).",
+   "[revisao_juros_emprestimo_pessoal] TJRJ: 36% (161 x 288), Pará 18%. Taxa 36% (RJ) vs 18% (PA): parte das varas do RJ usa a taxa media como teto.",
+   "[revisao_juros_emprestimo_pessoal] nacional: 35% (8 x 15), Pará 18%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "rmc": {
   "tese": "Cartão de crédito consignado (RMC/RCC) contratado sem saber",
@@ -944,7 +1035,11 @@
    "Ponto de atenção: Mesmo vencendo, o valor sacado costuma ser compensado",
    "DJEN dez/2024 a nov/2026: 236 favoráveis, 302 desfavoráveis, 125 extintas (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (rmc_rcc)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (rmc_rcc)",
+  "regional": [
+   "TJRJ: 34% (145 x 283), Pará 44%. Taxa de vitoria 34% (RJ) vs 44% (PA): o RJ valida mais o cartao consignado quando ha termo assinado; procedencias concentradas em Sao Goncalo/Baixada.",
+   "nacional: 50% (5 x 5), Pará 44%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "descontos": {
   "tese": "Descontos indevidos (empréstimo, seguro ou tarifa não contratados)",
@@ -996,7 +1091,15 @@
    "DJEN dez/2024 a nov/2026: 316 favoráveis, 268 desfavoráveis, 145 extintas, 1 acordos (amostra de publicações, não estatística oficial)",
    "DJEN dez/2024 a nov/2026: 676 favoráveis, 945 desfavoráveis, 261 extintas, 15 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (consignado_nao_contratado, descontos_tarifa_seguro)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (consignado_nao_contratado, descontos_tarifa_seguro)",
+  "regional": [
+   "[consignado_nao_contratado] TJBA: 72% (31 x 12), Pará 54%. Taxa de vitoria 72% (BA) vs 54% (PA); dano moral mediano R$ 5.000. Amostra pequena (43 decididas).",
+   "[consignado_nao_contratado] TJRJ: 74% (353 x 123), Pará 54%. Taxa de vitoria 74% (RJ) vs 54% (PA). Sumula 479/STJ e fortuito interno aparecem em quase toda procedencia; poucas extincoes (26 vs 145 no PA).",
+   "[consignado_nao_contratado] nacional: 66% (27 x 14), Pará 54%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para.",
+   "[descontos_tarifa_seguro] TJBA: 55% (27 x 22), Pará 42%. Taxa 55% (BA) vs 42% (PA); amostra pequena.",
+   "[descontos_tarifa_seguro] TJRJ: 74% (366 x 130), Pará 42%. Taxa de vitoria 74% (RJ) vs 42% (PA). Restituicao em dobro (Tema 929/STJ) aparece em 41 favoraveis; o ponto decisivo e o banco nao juntar o termo de adesao.",
+   "[descontos_tarifa_seguro] nacional: 45% (43 x 52), Pará 42%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "negativacao": {
   "tese": "Negativação indevida (nome no Serasa ou SPC)",
@@ -1033,7 +1136,12 @@
    "Ponto de atenção: Na região a tese vai bem: sudeste 127 x 34; núcleo 42 x 12",
    "DJEN dez/2024 a nov/2026: 478 favoráveis, 160 desfavoráveis, 70 extintas, 2 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (negativacao_indevida)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (negativacao_indevida)",
+  "regional": [
+   "TJBA: 60% (106 x 70), Pará 75%. Taxa 60% (BA) vs 75% (PA): massa de acoes sobre divida prescrita (prescricao em 38/70 desfavoraveis) e litigancia de ma-fe (33/70).",
+   "TJRJ: 81% (676 x 161), Pará 75%. Taxa 81% (RJ) vs 75% (PA); dano moral mediano R$ 5.500. Exigencia de tentativa previa de solucao aparece como causa de derrota no RJ.",
+   "nacional: 66% (43 x 22), Pará 75%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "aereo": {
   "tese": "Problema com voo (atraso, cancelamento, bagagem)",
@@ -1074,7 +1182,12 @@
    "Ponto de atenção: TJPA todo: 871 x 257; núcleo da região: 98 x 55 (bem menos favorável)",
    "DJEN dez/2024 a nov/2026: 871 favoráveis, 257 desfavoráveis, 200 extintas, 58 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (voo)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (voo)",
+  "regional": [
+   "TJBA: 81% (60 x 14), Pará 77%. Taxa 81% (BA) vs 77% (PA); dano moral mediano R$ 8.000 vs R$ 2.000-5.000 no PA.",
+   "TJRJ: 91% (271 x 26), Pará 77%. Taxa 91% (RJ) vs 77% (PA); dano moral mediano R$ 6.000. Manutencao nao programada tratada como fortuito interno (151 fav x 3 desf).",
+   "nacional: 70% (39 x 17), Pará 77%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "plano_saude": {
   "tese": "Plano de saúde (negativa de cobertura, reajuste)",
@@ -1111,7 +1224,12 @@
    "Ponto de atenção: A amostra mistura ações de família que mencionam plano de saúde; números com cautela",
    "DJEN dez/2024 a nov/2026: 290 favoráveis, 91 desfavoráveis, 70 extintas, 2 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (plano_saude)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (plano_saude)",
+  "regional": [
+   "TJBA: 87% (41 x 6), Pará 76%. Taxa 87% (BA) vs 76% (PA); dano moral mediano R$ 8.000.",
+   "TJRJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "nacional: 80% (8 x 2), Pará 76%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "consumo": {
   "tese": "Problema de consumo (produto, serviço, cobrança)",
@@ -1166,7 +1284,15 @@
    "DJEN dez/2024 a nov/2026: 155 favoráveis, 60 desfavoráveis, 22 extintas, 1 acordos (amostra de publicações, não estatística oficial)",
    "DJEN dez/2024 a nov/2026: 258 favoráveis, 112 desfavoráveis, 117 extintas, 12 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (produto_servico_defeito, telefonia_internet, energia_eletrica)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (produto_servico_defeito, telefonia_internet, energia_eletrica)",
+  "regional": [
+   "[produto_servico_defeito] TJBA: 80% (64 x 16), Pará 77%. Taxa 80% (BA) vs 77% (PA): semelhante.",
+   "[produto_servico_defeito] TJRJ: 70% (549 x 230), Pará 77%. Taxa 70% (RJ) vs 77% (PA); dano moral menor (R$ 3.000).",
+   "[produto_servico_defeito] nacional: 82% (23 x 5), Pará 77%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para.",
+   "[telefonia_internet] TJBA: taxa não medível no DJEN (publica só o dispositivo)",
+   "[telefonia_internet] TJRJ: 70% (173 x 73), Pará 72%. Taxa 70% (RJ) vs 72% (PA); dano moral menor (R$ 3.000).",
+   "[telefonia_internet] nacional: 78% (14 x 4), Pará 72%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "revisao": {
   "tese": "Revisão de benefício do INSS",
@@ -1227,7 +1353,10 @@
    "Ponto de atenção: TRT1 é bem mais rigoroso: 67 favoráveis x 58 desfavoráveis (no TRT8, 123 x 21). No Rio, entrar só com testemunha presencial e prova documental",
    "DJEN dez/2024 a nov/2026: 227 favoráveis, 95 desfavoráveis, 35 extintas, 4 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (assedio_moral)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (assedio_moral)",
+  "regional": [
+   "TRT1 (Rio, 2025-2026): 55% (156 x 128)"
+  ]
  },
  "assedio_sexual": {
   "tese": "Assédio sexual no trabalho",
@@ -1264,7 +1393,10 @@
    "Ponto de atenção: No TRT1 o assédio sexual teve 17 favoráveis x 12 desfavoráveis (no TRT8, 8 x 1): a testemunha precisa ter presenciado",
    "DJEN dez/2024 a nov/2026: 27 favoráveis, 14 desfavoráveis, 3 extintas (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (assedio_sexual)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (assedio_sexual)",
+  "regional": [
+   "TRT1 (Rio, 2025-2026): 58% (22 x 16)"
+  ]
  },
  "dispensa_discriminatoria": {
   "tese": "Dispensa discriminatória (Lei 9.029/95; Súmula 443 do TST)",
@@ -1309,7 +1441,10 @@
    "Ponto de atenção: Tema 254 do TST reafirmou a Súmula 443 (citado no TRT5)",
    "DJEN dez/2024 a nov/2026: 126 favoráveis, 97 desfavoráveis, 8 extintas (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (dispensa_discriminatoria)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (dispensa_discriminatoria)",
+  "regional": [
+   "TRT1 (Rio, 2025-2026): 36% (51 x 89)"
+  ]
  },
  "acidente_doenca_ocupacional": {
   "tese": "Acidente de trabalho / doença ocupacional (dano moral, material, estético, estabilidade art. 118)",
@@ -1363,7 +1498,10 @@
    "Ponto de atenção: Estabilidade de 12 meses após alta (art. 118 da Lei 8.213) também com concausa",
    "DJEN dez/2024 a nov/2026: 328 favoráveis, 92 desfavoráveis, 30 extintas, 79 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (acidente_doenca_ocupacional)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (acidente_doenca_ocupacional)",
+  "regional": [
+   "TRT1 (Rio, 2025-2026): 50% (104 x 103)"
+  ]
  },
  "acumulo_desvio_funcao": {
   "tese": "Acúmulo / desvio de função (plus salarial)",
@@ -1409,7 +1547,10 @@
    "Ponto de atenção: DIFERENÇA: no TRT1 o acúmulo perde mais do que ganha (155 favoráveis x 186 desfavoráveis; etiqueta do art. 456 em 101 desfavoráveis). No TRT8, 141 x 89",
    "DJEN dez/2024 a nov/2026: 342 favoráveis, 312 desfavoráveis, 186 extintas, 7 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (acumulo_desvio_funcao)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (acumulo_desvio_funcao)",
+  "regional": [
+   "TRT1 (Rio, 2025-2026): 49% (276 x 287)"
+  ]
  },
  "vinculo_sem_registro": {
   "tese": "Reconhecimento de vínculo / trabalho sem registro",
@@ -1461,7 +1602,10 @@
    "Ponto de atenção: Período pré-registro exige prova específica",
    "DJEN dez/2024 a nov/2026: 1297 favoráveis, 191 desfavoráveis, 108 extintas, 140 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (vinculo_sem_registro)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (vinculo_sem_registro)",
+  "regional": [
+   "TRT1 (Rio, 2025-2026): 73% (382 x 138)"
+  ]
  },
  "periculosidade": {
   "tese": "Adicional de periculosidade",
@@ -1502,7 +1646,10 @@
    "Ponto de atenção: Fora do TRT8 a periculosidade aparece bem mais favorável (TRT5 70 x 8; TRT1 128 x 29), em parte porque lá o texto integral permite classificar",
    "DJEN dez/2024 a nov/2026: 332 favoráveis, 59 desfavoráveis, 30 extintas (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (periculosidade)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (periculosidade)",
+  "regional": [
+   "TRT1 (Rio, 2025-2026): 79% (190 x 51)"
+  ]
  },
  "horas_extras_jornada": {
   "tese": "Horas extras, intervalos e jornada",
@@ -1546,7 +1693,10 @@
    "Ponto de atenção: Descrever na inicial a jornada de cada período (presencial, remoto, híbrido): o TRT1 limitou a condenação ao período descrito",
    "DJEN dez/2024 a nov/2026: 657 favoráveis, 100 desfavoráveis, 76 extintas, 70 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (horas_extras_jornada)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (horas_extras_jornada)",
+  "regional": [
+   "TRT1 (Rio, 2025-2026): 81% (325 x 74)"
+  ]
  },
  "verbas_rescisorias": {
   "tese": "Verbas rescisórias e multas dos arts. 467 e 477 da CLT",
@@ -1583,7 +1733,10 @@
    "Ponto de atenção: Ente público tomador como subsidiário aparece nos três tribunais (TRT5 163 favoráveis; TRT1 171)",
    "DJEN dez/2024 a nov/2026: 2436 favoráveis, 88 desfavoráveis, 38 extintas, 40 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (verbas_rescisorias)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (verbas_rescisorias)",
+  "regional": [
+   "TRT1 (Rio, 2025-2026): 93% (603 x 48)"
+  ]
  },
  "bpc_deficiencia": {
   "tese": "BPC/LOAS da pessoa com deficiência",
@@ -1625,7 +1778,11 @@
    "Ponto de atenção: Desfavoráveis superam favoráveis no PA/TO (415 x 295): avaliar bem antes de ajuizar",
    "DJEN dez/2024 a nov/2026: 1000 favoráveis, 1104 desfavoráveis, 33 extintas (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (bpc_deficiencia)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (bpc_deficiencia)",
+  "regional": [
+   "TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "TRF1-BA: 50% (666 x 672), Pará 42%. Taxa 50% (BA) vs 42% (PA)."
+  ]
  },
  "bpc_idoso": {
   "tese": "BPC/LOAS da pessoa idosa (65 anos ou mais)",
@@ -1665,7 +1822,11 @@
    "Ponto de atenção: PA/TO quase empatado (32 favoráveis x 33 desfavoráveis)",
    "DJEN dez/2024 a nov/2026: 102 favoráveis, 82 desfavoráveis, 16 extintas, 3 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (bpc_idoso)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (bpc_idoso)",
+  "regional": [
+   "TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "TRF1-BA: 66% (115 x 59), Pará 49%. Taxa 66% (BA) vs 49% (PA)."
+  ]
  },
  "incapacidade_temporaria": {
   "tese": "Auxílio por incapacidade temporária negado (pedido novo)",
@@ -1705,7 +1866,12 @@
    "Ponto de atenção: No PA/TO a taxa de improcedência é muito alta (511 desfavoráveis x 77 favoráveis nesta chave)",
    "DJEN dez/2024 a nov/2026: 218 favoráveis, 1380 desfavoráveis, 237 extintas, 25 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (incapacidade_temporaria)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (incapacidade_temporaria)",
+  "regional": [
+   "TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "TRF1-BA: 38% (192 x 318), Pará 13%. Taxa 38% (BA) vs 13% (PA): muito melhor na BA.",
+   "TJRJ: 56% (33 x 26), Pará 13%. Sem leitura dedicada."
+  ]
  },
  "incapacidade_restabelecimento": {
   "tese": "Restabelecimento de benefício por incapacidade cessado (alta programada / prorrogação)",
@@ -1743,7 +1909,13 @@
    "Ponto de atenção: Há bastante acordo (121 na amostra; 22 no PA/TO)",
    "DJEN dez/2024 a nov/2026: 1148 favoráveis, 1130 desfavoráveis, 93 extintas, 121 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (incapacidade_restabelecimento)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (incapacidade_restabelecimento)",
+  "regional": [
+   "TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "TRF1-BA: 43% (293 x 389), Pará 49%. Taxa 43% (BA) vs 49% (PA); 66 acordos vs 22 no PA.",
+   "TJBA: 46% (16 x 19), Pará 49%. Acidentario TJBA; amostra pequena, sem leitura dedicada.",
+   "TJRJ: 62% (56 x 35), Pará 49%. Acidentario TJRJ, sem leitura dedicada."
+  ]
  },
  "incapacidade_permanente": {
   "tese": "Aposentadoria por incapacidade permanente (condições pessoais, Súmula 47 TNU)",
@@ -1781,7 +1953,12 @@
    "Ponto de atenção: Checar ação anterior (coisa julgada) antes de ajuizar",
    "DJEN dez/2024 a nov/2026: 532 favoráveis, 485 desfavoráveis, 9 extintas, 25 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (incapacidade_permanente)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (incapacidade_permanente)",
+  "regional": [
+   "TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "TRF1-BA: 77% (79 x 23), Pará 55%. Taxa 77% (BA) vs 55% (PA).",
+   "TJRJ: 90% (9 x 1), Pará 55%. Amostra minima."
+  ]
  },
  "rural_aposentadoria_idade": {
   "tese": "Aposentadoria por idade rural (segurado especial)",
@@ -1822,7 +1999,11 @@
    "Ponto de atenção: Vínculo urbano no período e endereço urbano derrubam; avaliar híbrida",
    "DJEN dez/2024 a nov/2026: 767 favoráveis, 1086 desfavoráveis, 308 extintas, 27 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (rural_aposentadoria_idade)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (rural_aposentadoria_idade)",
+  "regional": [
+   "TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "TRF1-BA: 34% (258 x 494), Pará 44%. Taxa 34% (BA) vs 44% (PA): falta de inicio de prova material aparece em 285 de 456 desfavoraveis (contagem da primeira coleta); 42 acordos vs 4 no PA."
+  ]
  },
  "aposentadoria_hibrida": {
   "tese": "Aposentadoria por idade híbrida (rural + urbano, Tema 1007 STJ)",
@@ -1859,7 +2040,11 @@
    "Ponto de atenção: Após deixar o emprego urbano, precisa de documento público da volta à roça (1045177-02.2024.4.01.3900)",
    "DJEN dez/2024 a nov/2026: 346 favoráveis, 534 desfavoráveis, 103 extintas, 12 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (aposentadoria_hibrida)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (aposentadoria_hibrida)",
+  "regional": [
+   "TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "TRF1-BA: 27% (43 x 115), Pará 39%. Taxa 27% (BA) vs 39% (PA)."
+  ]
  },
  "aposentadoria_idade_urbana": {
   "tese": "Aposentadoria por idade urbana (carência, CNIS, períodos faltantes)",
@@ -1894,7 +2079,11 @@
    "Ponto de atenção: Juntar tudo já no requerimento administrativo",
    "DJEN dez/2024 a nov/2026: 291 favoráveis, 108 desfavoráveis, 23 extintas, 4 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (aposentadoria_idade_urbana)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (aposentadoria_idade_urbana)",
+  "regional": [
+   "TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "TRF1-BA: 68% (146 x 69), Pará 66%. Taxa 68% (BA) vs 66% (PA)."
+  ]
  },
  "aposentadoria_tempo_contribuicao": {
   "tese": "Aposentadoria por tempo de contribuição (regras de transição da EC 103, averbação)",
@@ -1931,7 +2120,11 @@
    "Ponto de atenção: Muitas procedências são só de averbação: explicar ao cliente que pode não sair a aposentadoria",
    "DJEN dez/2024 a nov/2026: 871 favoráveis, 326 desfavoráveis, 155 extintas (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (aposentadoria_tempo_contribuicao)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (aposentadoria_tempo_contribuicao)",
+  "regional": [
+   "TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "TRF1-BA: 74% (98 x 34), Pará 71%. Taxa 74% (BA) vs 71% (PA)."
+  ]
  },
  "aposentadoria_especial": {
   "tese": "Aposentadoria especial / tempo especial (PPP, LTCAT, ruído, agentes nocivos, EPI)",
@@ -1969,7 +2162,11 @@
    "Ponto de atenção: Só 261 sentenças do PA/TO: muitas leituras vieram de varas cíveis da SJPA",
    "DJEN dez/2024 a nov/2026: 726 favoráveis, 275 desfavoráveis, 150 extintas (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (aposentadoria_especial)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (aposentadoria_especial)",
+  "regional": [
+   "TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "TRF1-BA: 79% (212 x 55), Pará 66%. Taxa 79% (BA) vs 66% (PA)."
+  ]
  },
  "pensao_conjuge_companheiro": {
   "tese": "Pensão por morte de cônjuge/companheiro(a)",
@@ -2011,7 +2208,11 @@
    "Ponto de atenção: 45 acordos na amostra (12 no PA/TO)",
    "DJEN dez/2024 a nov/2026: 521 favoráveis, 431 desfavoráveis, 90 extintas, 45 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (pensao_conjuge_companheiro)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (pensao_conjuge_companheiro)",
+  "regional": [
+   "TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "TRF1-BA: 47% (206 x 232), Pará 53%. Taxa 47% (BA) vs 53% (PA); 123 acordos na BA (muito acima do PA, 12)."
+  ]
  },
  "pensao_filho_dependente": {
   "tese": "Pensão por morte a filho inválido ou com deficiência",
@@ -2047,7 +2248,11 @@
    "Ponto de atenção: Comparecer a todas as etapas da perícia",
    "DJEN dez/2024 a nov/2026: 307 favoráveis, 216 desfavoráveis, 27 extintas, 18 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (pensao_filho_dependente)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (pensao_filho_dependente)",
+  "regional": [
+   "TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "TRF1-BA: 72% (46 x 18), Pará 62%. Taxa 72% (BA) vs 62% (PA)."
+  ]
  },
  "salario_maternidade_rural": {
   "tese": "Salário-maternidade da segurada especial (rural)",
@@ -2085,7 +2290,11 @@
    "Ponto de atenção: Documento único e antigo, ou de outro parto, não basta",
    "DJEN dez/2024 a nov/2026: 543 favoráveis, 608 desfavoráveis, 422 extintas, 3 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (salario_maternidade_rural)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (salario_maternidade_rural)",
+  "regional": [
+   "TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "TRF1-BA: 41% (214 x 309), Pará 47%. Taxa 41% (BA) vs 47% (PA); 134 extintas."
+  ]
  },
  "salario_maternidade_urbana": {
   "tese": "Salário-maternidade urbano (desempregada no período de graça, contribuinte individual/MEI)",
@@ -2119,7 +2328,11 @@
    "Ponto de atenção: Não orientar pagar contribuições atrasadas depois do parto para 'criar' o direito: as sentenças não aceitam",
    "DJEN dez/2024 a nov/2026: 127 favoráveis, 258 desfavoráveis, 23 extintas, 44 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (salario_maternidade_urbana)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (salario_maternidade_urbana)",
+  "regional": [
+   "TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "TRF1-BA: 39% (105 x 161), Pará 33%. Taxa 39% (BA) vs 33% (PA); 41 acordos e 68 indefinidas; sem leitura."
+  ]
  },
  "auxilio_reclusao": {
   "tese": "Auxílio-reclusão (baixa renda, qualidade de segurado)",
@@ -2158,7 +2371,11 @@
    "Ponto de atenção: Regime semiaberto/aberto após 2019 não dá direito",
    "DJEN dez/2024 a nov/2026: 82 favoráveis, 115 desfavoráveis, 11 extintas, 1 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (auxilio_reclusao)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (auxilio_reclusao)",
+  "regional": [
+   "TRF2-RJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "TRF1-BA: 46% (11 x 13), Pará 35%. Amostra pequena (24 decididas)."
+  ]
  },
  "consignado_nao_contratado": {
   "tese": "Empréstimo consignado que o cliente diz não ter contratado",
@@ -2199,7 +2416,12 @@
    "Ponto de atenção: Muitas sentenças extintas sem mérito são parciais (ex.: ilegitimidade do INSS, Tema 183 da TNU citado); não significam perda do caso",
    "DJEN dez/2024 a nov/2026: 316 favoráveis, 268 desfavoráveis, 145 extintas, 1 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (consignado_nao_contratado)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (consignado_nao_contratado)",
+  "regional": [
+   "TJBA: 72% (31 x 12), Pará 54%. Taxa de vitoria 72% (BA) vs 54% (PA); dano moral mediano R$ 5.000. Amostra pequena (43 decididas).",
+   "TJRJ: 74% (353 x 123), Pará 54%. Taxa de vitoria 74% (RJ) vs 54% (PA). Sumula 479/STJ e fortuito interno aparecem em quase toda procedencia; poucas extincoes (26 vs 145 no PA).",
+   "nacional: 66% (27 x 14), Pará 54%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "rmc_rcc": {
   "tese": "Cartão de crédito consignado (RMC/RCC, cartão benefício)",
@@ -2238,7 +2460,11 @@
    "Ponto de atenção: Mesmo vencendo, o valor sacado costuma ser compensado",
    "DJEN dez/2024 a nov/2026: 236 favoráveis, 302 desfavoráveis, 125 extintas (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (rmc_rcc)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (rmc_rcc)",
+  "regional": [
+   "TJRJ: 34% (145 x 283), Pará 44%. Taxa de vitoria 34% (RJ) vs 44% (PA): o RJ valida mais o cartao consignado quando ha termo assinado; procedencias concentradas em Sao Goncalo/Baixada.",
+   "nacional: 50% (5 x 5), Pará 44%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "descontos_tarifa_seguro": {
   "tese": "Descontos em conta: cesta de serviços, tarifas, seguro, capitalização",
@@ -2276,7 +2502,12 @@
    "Ponto de atenção: Proporção regional: sudeste 247 x 298; núcleo 27 x 55",
    "DJEN dez/2024 a nov/2026: 676 favoráveis, 945 desfavoráveis, 261 extintas, 15 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (descontos_tarifa_seguro)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (descontos_tarifa_seguro)",
+  "regional": [
+   "TJBA: 55% (27 x 22), Pará 42%. Taxa 55% (BA) vs 42% (PA); amostra pequena.",
+   "TJRJ: 74% (366 x 130), Pará 42%. Taxa de vitoria 74% (RJ) vs 42% (PA). Restituicao em dobro (Tema 929/STJ) aparece em 41 favoraveis; o ponto decisivo e o banco nao juntar o termo de adesao.",
+   "nacional: 45% (43 x 52), Pará 42%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "revisao_juros_veiculo": {
   "tese": "Revisão de financiamento de veículo (juros, tarifas, seguro)",
@@ -2314,7 +2545,12 @@
    "Ponto de atenção: Calcular a taxa média do Bacen ANTES da reunião de fechamento",
    "DJEN dez/2024 a nov/2026: 87 favoráveis, 234 desfavoráveis, 33 extintas (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (revisao_juros_veiculo)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (revisao_juros_veiculo)",
+  "regional": [
+   "TJBA: 36% (52 x 92), Pará 27%. Taxa 36% (BA) vs 27% (PA).",
+   "TJRJ: 26% (305 x 872), Pará 27%. Taxa 26% (RJ) vs 27% (PA): semelhante. RJ usa mais pericia contabil (315 sentencas com a tag).",
+   "nacional: 43% (23 x 31), Pará 27%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "revisao_juros_emprestimo_pessoal": {
   "tese": "Revisão de empréstimo pessoal/crédito não consignado por juros abusivos",
@@ -2349,7 +2585,12 @@
    "Ponto de atenção: Só ajuizar com cálculo mostrando taxa acima de 1,5 vez a média",
    "DJEN dez/2024 a nov/2026: 159 favoráveis, 722 desfavoráveis, 158 extintas, 2 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (revisao_juros_emprestimo_pessoal)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (revisao_juros_emprestimo_pessoal)",
+  "regional": [
+   "TJBA: 64% (54 x 31), Pará 18%. Taxa 64% (BA) vs 18% (PA), mas parte das vitorias e parcial (so seguro/venda casada).",
+   "TJRJ: 36% (161 x 288), Pará 18%. Taxa 36% (RJ) vs 18% (PA): parte das varas do RJ usa a taxa media como teto.",
+   "nacional: 35% (8 x 15), Pará 18%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "defesa_busca_apreensao": {
   "tese": "Defesa em busca e apreensão de veículo (alienação fiduciária)",
@@ -2384,7 +2625,11 @@
    "Ponto de atenção: Não contestar leva à procedência (revelia)",
    "DJEN dez/2024 a nov/2026: 19 favoráveis, 94 desfavoráveis, 243 extintas, 28 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (defesa_busca_apreensao)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (defesa_busca_apreensao)",
+  "regional": [
+   "TJRJ: taxa não medível no DJEN (publica só o dispositivo)",
+   "nacional: 40% (8 x 12), Pará 17%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "negativacao_indevida": {
   "tese": "Negativação indevida (Serasa/SPC/CADIN)",
@@ -2421,7 +2666,12 @@
    "Ponto de atenção: Na região a tese vai bem: sudeste 127 x 34; núcleo 42 x 12",
    "DJEN dez/2024 a nov/2026: 478 favoráveis, 160 desfavoráveis, 70 extintas, 2 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (negativacao_indevida)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (negativacao_indevida)",
+  "regional": [
+   "TJBA: 60% (106 x 70), Pará 75%. Taxa 60% (BA) vs 75% (PA): massa de acoes sobre divida prescrita (prescricao em 38/70 desfavoraveis) e litigancia de ma-fe (33/70).",
+   "TJRJ: 81% (676 x 161), Pará 75%. Taxa 81% (RJ) vs 75% (PA); dano moral mediano R$ 5.500. Exigencia de tentativa previa de solucao aparece como causa de derrota no RJ.",
+   "nacional: 66% (43 x 22), Pará 75%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "fraude_bancaria_golpe": {
   "tese": "Fraude bancária e golpe (Pix, boleto, conta invadida, empréstimo por fraudador)",
@@ -2456,7 +2706,12 @@
    "Ponto de atenção: Núcleo da região: 30 x 35",
    "DJEN dez/2024 a nov/2026: 309 favoráveis, 158 desfavoráveis, 77 extintas (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (fraude_bancaria_golpe)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (fraude_bancaria_golpe)",
+  "regional": [
+   "TJBA: 75% (52 x 17), Pará 66%. Taxa 75% (BA) vs 66% (PA).",
+   "TJRJ: 76% (552 x 178), Pará 66%. Taxa 76% (RJ) vs 66% (PA).",
+   "nacional: 65% (32 x 17), Pará 66%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "energia_eletrica": {
   "tese": "Energia elétrica (Equatorial): recuperação de consumo/TOI, corte, cobrança excessiva",
@@ -2493,7 +2748,12 @@
    "Ponto de atenção: Na região a tese vai bem: sudeste 66 x 20; núcleo 17 x 6",
    "DJEN dez/2024 a nov/2026: 258 favoráveis, 112 desfavoráveis, 117 extintas, 12 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (energia_eletrica)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (energia_eletrica)",
+  "regional": [
+   "TJBA: 74% (28 x 10), Pará 70%. Taxa 74% (BA) vs 70% (PA): semelhante.",
+   "TJRJ: 83% (412 x 82), Pará 70%. Taxa 83% (RJ) vs 70% (PA); pericia aparece em 263 favoraveis.",
+   "nacional: 58% (11 x 8), Pará 70%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "telefonia_internet": {
   "tese": "Telefonia e internet: cobrança indevida, serviço não contratado, suspensão",
@@ -2524,7 +2784,12 @@
    "Ponto de atenção: Não li desfavoráveis válidas (as duas sorteadas eram embargos à execução fiscal de multa do Procon); o 'o que derrubou' fica vazio",
    "DJEN dez/2024 a nov/2026: 155 favoráveis, 60 desfavoráveis, 22 extintas, 1 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (telefonia_internet)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (telefonia_internet)",
+  "regional": [
+   "TJBA: taxa não medível no DJEN (publica só o dispositivo)",
+   "TJRJ: 70% (173 x 73), Pará 72%. Taxa 70% (RJ) vs 72% (PA); dano moral menor (R$ 3.000).",
+   "nacional: 78% (14 x 4), Pará 72%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "voo": {
   "tese": "Voo: atraso, cancelamento, bagagem, pacote",
@@ -2565,7 +2830,12 @@
    "Ponto de atenção: TJPA todo: 871 x 257; núcleo da região: 98 x 55 (bem menos favorável)",
    "DJEN dez/2024 a nov/2026: 871 favoráveis, 257 desfavoráveis, 200 extintas, 58 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (voo)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (voo)",
+  "regional": [
+   "TJBA: 81% (60 x 14), Pará 77%. Taxa 81% (BA) vs 77% (PA); dano moral mediano R$ 8.000 vs R$ 2.000-5.000 no PA.",
+   "TJRJ: 91% (271 x 26), Pará 77%. Taxa 91% (RJ) vs 77% (PA); dano moral mediano R$ 6.000. Manutencao nao programada tratada como fortuito interno (151 fav x 3 desf).",
+   "nacional: 70% (39 x 17), Pará 77%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "produto_servico_defeito": {
   "tese": "Vício/defeito de produto ou serviço, rescisão e devolução",
@@ -2602,7 +2872,12 @@
    "Ponto de atenção: Sem prova do defeito além da nota fiscal, o caso perde",
    "DJEN dez/2024 a nov/2026: 345 favoráveis, 105 desfavoráveis, 70 extintas (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (produto_servico_defeito)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (produto_servico_defeito)",
+  "regional": [
+   "TJBA: 80% (64 x 16), Pará 77%. Taxa 80% (BA) vs 77% (PA): semelhante.",
+   "TJRJ: 70% (549 x 230), Pará 77%. Taxa 70% (RJ) vs 77% (PA); dano moral menor (R$ 3.000).",
+   "nacional: 82% (23 x 5), Pará 77%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "dano_moral_acidente_transito": {
   "tese": "Acidente de trânsito: danos materiais e morais",
@@ -2645,7 +2920,12 @@
    "Ponto de atenção: Excluí as ações de DPVAT da amostra",
    "DJEN dez/2024 a nov/2026: 105 favoráveis, 68 desfavoráveis, 54 extintas, 1 acordos (amostra de publicações, não estatística oficial)"
   ],
-  "fonte": "base DJEN 06-memoria/semantica/teses-djen (dano_moral_acidente_transito)"
+  "fonte": "base DJEN 06-memoria/semantica/teses-djen (dano_moral_acidente_transito)",
+  "regional": [
+   "TJBA: taxa não medível no DJEN (publica só o dispositivo)",
+   "TJRJ: 59% (22 x 15), Pará 61%. Taxa 59% (RJ) vs 61% (PA): semelhante; abaixo de 100 sentencas mesmo mes a mes (a frase da tese e rara no TJRJ).",
+   "nacional: 50% (8 x 8), Pará 61%. Amostra pequena e concentrada em TJES/TJCE/TJPI/TJMT; o DJEN sem siglaTribunal quase nao devolve TJSP/TJMG. Baixa confianca para comparar com o Para."
+  ]
  },
  "bloqueio_conta_retencao_salario": {
   "tese": "Bloqueio/encerramento de conta ou retenção de saldo/salário sem justificativa (inclui portabilidade salarial com salário retido)",
@@ -3130,7 +3410,10 @@
    "DJEN dez/2024 a nov/2026: 111 favoráveis, 67 desfavoráveis, 38 extintas (amostra de publicações, não estatística oficial)"
   ],
   "fonte": "base DJEN 06-memoria/semantica/teses-djen (simples_exclusao)",
-  "portfolio": "talvez: Serviço de urgência para PME com honorário fixo, não de êxito em restituição; procedência média (62%) e baixa no PA (3 x 4). Bom como porta de entrada de clientes empresariais."
+  "portfolio": "talvez: Serviço de urgência para PME com honorário fixo, não de êxito em restituição; procedência média (62%) e baixa no PA (3 x 4). Bom como porta de entrada de clientes empresariais.",
+  "regional": [
+   "TJRJ (Rio, 2025-2026): 55% (29 x 24)"
+  ]
  },
  "pis_cofins_monofasico_simples": {
   "tese": "PIS/COFINS monofásico (Simples: segregação e restituição; demais regimes: créditos)",
@@ -3258,7 +3541,11 @@
    "DJEN dez/2024 a nov/2026: 502 favoráveis, 16 desfavoráveis, 55 extintas (amostra de publicações, não estatística oficial)"
   ],
   "fonte": "base DJEN 06-memoria/semantica/teses-djen (execucao_fiscal_defesa)",
-  "portfolio": "incluir: Maior volume em todos os tribunais (TJPA 132; TRF1 PA/TO 55) e demanda constante de PF/PME com bloqueio; mas sucumbência rara (Tema 1229): cobrar honorário contratual fixo. Rende mais em execuções antigas no TJPA (municipais) e TRF2."
+  "portfolio": "incluir: Maior volume em todos os tribunais (TJPA 132; TRF1 PA/TO 55) e demanda constante de PF/PME com bloqueio; mas sucumbência rara (Tema 1229): cobrar honorário contratual fixo. Rende mais em execuções antigas no TJPA (municipais) e TRF2.",
+  "regional": [
+   "TRF2-RJ (Rio, 2025-2026): 98% (568 x 9)",
+   "TJRJ (Rio, 2025-2026): 100% (265 x 0). Quase tudo é extinção por prescrição ou cancelamento; sem desfavoráveis classificadas."
+  ]
  },
  "taxas_iptu_municipais": {
   "tese": "Taxas municipais (lixo, iluminação pública/CIP-COSIP) e IPTU majorado ou ilegal",
@@ -3288,7 +3575,10 @@
    "DJEN dez/2024 a nov/2026: 41 favoráveis, 16 desfavoráveis, 7 extintas (amostra de publicações, não estatística oficial)"
   ],
   "fonte": "base DJEN 06-memoria/semantica/teses-djen (taxas_iptu_municipais)",
-  "portfolio": "talvez: Funciona caso a caso (CIP em Xinguara, IPTU por decreto em Belém), mas valor baixo e tese dependente da lei de cada município; estudar as leis de Parauapebas, Marabá e Canaã antes de ofertar."
+  "portfolio": "talvez: Funciona caso a caso (CIP em Xinguara, IPTU por decreto em Belém), mas valor baixo e tese dependente da lei de cada município; estudar as leis de Parauapebas, Marabá e Canaã antes de ofertar.",
+  "regional": [
+   "TJRJ (Rio, 2025-2026): 60% (121 x 79). Amostra contaminada (rateio de associação de moradores/condomínio aparece como 'taxa'): não usar a taxa."
+  ]
  },
  "itbi_base_calculo": {
   "tese": "ITBI: base de cálculo é o valor declarado da transação, não o valor de referência do município (Tema 1113 STJ)",
@@ -3320,7 +3610,10 @@
    "DJEN dez/2024 a nov/2026: 91 favoráveis, 11 desfavoráveis (amostra de publicações, não estatística oficial)"
   ],
   "fonte": "base DJEN 06-memoria/semantica/teses-djen (itbi_base_calculo)",
-  "portfolio": "incluir: 89% de procedência, sentença em ~9 meses e já há vitória em Parauapebas; valor modesto (mediana ~R$ 10 mil), mas o caso é simples e escalável com corretores e cartórios. Rende mais no RJ (mediana ~R$ 20 mil); volume maior na BA."
+  "portfolio": "incluir: 89% de procedência, sentença em ~9 meses e já há vitória em Parauapebas; valor modesto (mediana ~R$ 10 mil), mas o caso é simples e escalável com corretores e cartórios. Rende mais no RJ (mediana ~R$ 20 mil); volume maior na BA.",
+  "regional": [
+   "TJRJ (Rio, 2025-2026): 72% (171 x 65). Parte das desfavoráveis é contaminação (alienação fiduciária); a derrota lida da tese foi valor declarado muito antigo (transação de 1998)."
+  ]
  },
  "isencao_pcd_veiculo": {
   "tese": "Isenção de IPI/IPVA/ICMS na compra de veículo por pessoa com deficiência (inclusive autismo)",
@@ -3373,6 +3666,9 @@
    "DJEN dez/2024 a nov/2026: 27 favoráveis, 409 desfavoráveis, 22 extintas (amostra de publicações, não estatística oficial)"
   ],
   "fonte": "base DJEN 06-memoria/semantica/teses-djen (icms_energia_tusd)",
-  "portfolio": "não incluir: 94% de improcedência após o Tema 986 (TJPA 99 desf x 8 fav)."
+  "portfolio": "não incluir: 94% de improcedência após o Tema 986 (TJPA 99 desf x 8 fav).",
+  "regional": [
+   "TJRJ (Rio, 2025-2026): 11% (61 x 471). As 'favoráveis' lidas são só o período da tutela até o Tema 986 (modulação), não vitória da tese."
+  ]
  }
 }
