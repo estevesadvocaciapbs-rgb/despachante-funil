@@ -318,7 +318,7 @@ def olhar_autocorrecao(msgs, agora):
 # Desde 03/12/2026 a rotina na nuvem "Em alta da sexta, pergunta" (segunda 8h20) pesquisa o tema e pergunta no
 # privado dele se pode produzir (antes era a tarefa local "em-alta-da-sexta"). Ele responde começando por "EA"
 # (EA SIM, EA SIM AGENDA, EA RESERVA, EA GRAVO, EA AJUSTE ..., EA NÃO). O porteiro grava só o código da resposta e a hora em em_alta.json (ramo "sinal"); a rotina na nuvem
-# "Em alta da sexta, produção" (a cada 30 min) lê esse arquivo e o texto inteiro pela Za.Ia. Nenhum texto dele
+# "Em alta da sexta, produção" (de hora em hora) lê esse arquivo e o texto inteiro pela Za.Ia. Nenhum texto dele
 # vai ao repositório.
 ARQUIVO_EM_ALTA = "em_alta.json"
 RE_EM_ALTA = re.compile(r"^\s*\*?ea\b[\s:.,;!*-]*(.*)$", re.S)
@@ -382,8 +382,8 @@ def olhar_em_alta(zaia, msgs, agora):
         _log(f"em alta: resposta {cmd} gravada")
         try:
             zaia.chamar("enviar_mensagem", assinatura="ia", numero=LUCAS_TEL,
-                        texto=f"🤖 Recebido: {DESCRICAO_EM_ALTA[cmd]}. A rotina na nuvem assume em até 30 minutos "
-                              "(dias úteis, 8h às 20h30).")
+                        texto=f"🤖 Recebido: {DESCRICAO_EM_ALTA[cmd]}. A rotina na nuvem assume em até 1 hora "
+                              "(dias úteis, das 8h às 20h).")
         except Exception as erro:
             _log(f"em alta: confirmação não enviada: {type(erro).__name__}")
 
