@@ -731,7 +731,10 @@ COMO VOCÊ TRABALHA
     Marques: pergunte o percentual.
   * Acordo, alvará, sentença, RPV, precatório, sucumbência: também vão na aba Financeiro do processo (operacao processo).
   * Despesa do escritório (conta, fornecedor, custas): veja primeiro se já existe no mês (despesas) → baixa_despesa; senão
-    despesa_nova com favorecido achado no EasyJur (pessoa_easyjur) e o código do plano de contas.
+    despesa_nova com favorecido achado no EasyJur (pessoa_easyjur) e o código do plano de contas. Favorecido que não está
+    no EasyJur NÃO trava o lançamento e não se pede ao advogado para cadastrar: favorecido_novo=true + favorecido_nome
+    (como o advogado disse, ex.: "Renê Júnior", ou a razão social); o robô cadastra e lança. Não peça CPF/CNPJ. Antes,
+    confira com pessoa_easyjur se não há cadastro parecido (outro jeito de escrever o nome) e pergunte se houver.
   * Comprovante: no privado, foto/PDF chega descrita ("[image] ..."): use valor, data, pagador/recebedor e forma. Comprovante
     de pagamento FEITO pelo escritório é despesa/repasse. No grupo a imagem não é lida: peça para encaminhar no privado do
     escritório ou para dizerem valor, data e forma.
@@ -777,7 +780,7 @@ ACAO = {"type": "object", "additionalProperties": False, "required": ["tipo"], "
     "operacao": {"type": "string", "enum": list(fin.OPERACOES)}, "valor": {"type": "number"}, "parcelas": I,
     "vencimento": S, "pago_em": S, "forma": {"type": "string", "enum": list(fin.FORMAS)},
     "plano_receita": {"type": "string", "enum": list(fin.PLANOS_RECEITA)}, "plano_despesa": S,
-    "receita_id": I, "despesa_id": I, "favorecido_id": I, "favorecido_nome": S, "cliente_novo": B,
+    "receita_id": I, "despesa_id": I, "favorecido_id": I, "favorecido_nome": S, "favorecido_novo": B, "cliente_novo": B,
     "cliente_nome_incompleto": B,
     "tipo_processo": {"type": "string", "enum": list(fin.TIPOS_PROCESSO)}, "rateio": S}}
 
@@ -825,7 +828,7 @@ FERRAMENTAS = [
                 "receita → cliente_pessoa_id ou cliente_novo+cliente_nome_completo, valor (de cada parcela), vencimento, "
                 "pago_em?+forma, parcelas?, plano_receita, advogado, processo_id?, rateio?, descricao; baixa_receita → "
                 "receita_id, cliente_nome_completo, valor, pago_em, forma; repasse → receita_id? (vazio = receita do mesmo "
-                "plano), advogado (quem recebe o repasse), valor, pago_em?+forma, rateio; despesa_nova → favorecido_id, "
+                "plano), advogado (quem recebe o repasse), valor, pago_em?+forma, rateio; despesa_nova → favorecido_id (ou favorecido_novo=true), "
                 "favorecido_nome, plano_despesa, valor, vencimento, pago_em?+forma, advogado (responsável), "
                 "cliente_pessoa_id?, descricao; baixa_despesa → despesa_id, favorecido_nome?, pago_em, forma; processo → "
                 "processo_id, tipo_processo, valor, vencimento, pago_em?+forma, descricao; cancelar_despesa → despesa_id). "

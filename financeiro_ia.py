@@ -260,8 +260,10 @@ def validar(a, plano_acoes=()):
         if not (a.get("rateio") or "").strip():
             raise ValueError("escreva o rateio do repasse (ex.: 70% Dra. Fernanda / 30% Dra. Danielle)")
     elif op == "despesa_nova":
-        if not a.get("favorecido_id"):
-            raise ValueError("falta o favorecido (pessoa do EasyJur, consultada)")
+        if not (a.get("favorecido_id") or (a.get("favorecido_novo")
+                                           and len(re.sub(r"\W", "", a.get("favorecido_nome") or "")) >= 3)):
+            raise ValueError("falta o favorecido: favorecido_id da consulta, ou favorecido_novo=true com o nome "
+                             "(o robô cadastra; CPF/CNPJ não é preciso)")
         if not re.match(r"^\d+(\.\d+){1,3}$", str(a.get("plano_despesa") or "")):
             raise ValueError("plano_despesa precisa do código (ex.: 3.2.03)")
         if str(a["plano_despesa"]).startswith("3.4.0"):
@@ -308,7 +310,8 @@ def descrever(a):
                  f"{'já pago em ' + _br(a['pago_em']) + ' por ' + FORMAS[a['forma']] if a.get('pago_em') else 'a pagar'}"
                  f" · rateio {a['rateio']}")
     elif op == "despesa_nova":
-        texto = (f"Lançar despesa de *{reais(a['valor'])}* para *{a.get('favorecido_nome') or 'favorecido'}* "
+        novo = " (fornecedor novo, cadastro junto)" if a.get("favorecido_novo") and not a.get("favorecido_id") else ""
+        texto = (f"Lançar despesa de *{reais(a['valor'])}* para *{a.get('favorecido_nome') or 'favorecido'}*{novo} "
                  f"(plano {a['plano_despesa']}): {_pagamento(a)}")
     elif op == "baixa_despesa":
         texto = (f"Dar baixa na despesa nº {a['despesa_id']}"
@@ -334,12 +337,20 @@ def _itens(acoes):
     for a in acoes:
         if a["operacao"] == "receita" and a.get("cliente_novo"):
             itens.append(("cliente", a))
+        if a["operacao"] == "despesa_nova" and _fornecedor_novo(a):
+            itens.append(("fornecedor", a))  # 03/12 (Renê Júnior): o robô cadastra o favorecido e lança a despesa
         itens.append((a["operacao"], a))
-    ordem = {"cliente": 0, "receita": 1}
+    ordem = {"cliente": 0, "fornecedor": 0, "receita": 1}
     return sorted(itens, key=lambda x: ordem.get(x[0], 2))
 
 
+def _fornecedor_novo(a):
+    return bool(a.get("favorecido_novo") and not a.get("favorecido_id"))
+
+
 def _linha(tipo, a):
+    if tipo == "fornecedor":
+        return ["FORNECEDOR", f"nome {_limpo(a['favorecido_nome'])}"]
     if tipo == "cliente":
         return ["CLIENTE", f"nome {_limpo(nome_cliente(a))}"]
     if tipo == "receita":
@@ -355,7 +366,7 @@ def _linha(tipo, a):
         alvo = f"receita {int(a['receita_id'])}" if a.get("receita_id") else "receita lançada acima"
         return ["REPASSE", alvo, f"advogado {ADV_EJ[a['advogado']]}", reais(a["valor"])] + _pago(a)
     if tipo == "despesa_nova":
-        return (["NOVA", f"favorecido {int(a['favorecido_id'])}", f"plano {a['plano_despesa']}",
+        return (["NOVA", f"favorecido {'novo' if _fornecedor_novo(a) else int(a['favorecido_id'])}", f"plano {a['plano_despesa']}",
                  reais(a["valor"]), f"venc {_br(a['vencimento'])}"] + _pago(a)
                 + [f"responsavel {ADV_EJ[a['advogado']]}",
                    f"cliente {int(a['cliente_pessoa_id']) if a.get('cliente_pessoa_id') else '-'}",

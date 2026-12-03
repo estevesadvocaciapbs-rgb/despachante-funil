@@ -441,5 +441,32 @@ ok(fin._linha("cliente", lead) == ["CLIENTE", "nome João (lead - completar nome
 ok("João (lead - completar nome)" in fin.descrever(lead), fin.descrever(lead))
 ok(fin.nome_cliente(dict(lead, cliente_nome_completo="João Pereira Lima")) == "João Pereira Lima", "nome completo ganhou marca")
 
+# 20. caso de 03/12 (Renê Júnior): favorecido sem cadastro não trava; o robô cadastra (FORNECEDOR) e lança a despesa
+NOVO = {"tipo": "lancamento", "operacao": "despesa_nova", "favorecido_novo": True, "favorecido_nome": "Renê Júnior",
+        "plano_despesa": "3.0.01", "valor": 150, "vencimento": "03/12/2026", "pago_em": "03/12/2026", "forma": "pix",
+        "advogado": "danielle", "descricao": "Manutenção do escritório (troca de lâmpadas)"}
+try:
+    fin.validar(dict(NOVO, favorecido_novo=False))
+    ok(False, "despesa sem favorecido passou")
+except ValueError:
+    pass
+fin.validar(dict(NOVO))
+itens = fin._itens([dict(NOVO)])
+ok([tp for tp, _ in itens] == ["fornecedor", "despesa_nova"], f"{itens}")
+ok(fin._linha("fornecedor", NOVO) == ["FORNECEDOR", "nome Renê Júnior"], f"{fin._linha('fornecedor', NOVO)}")
+ok(fin._linha("despesa_nova", NOVO)[1] == "favorecido novo", f"{fin._linha('despesa_nova', NOVO)}")
+ok("fornecedor novo" in fin.descrever(NOVO), fin.descrever(NOVO))
+n_g = len(z.no_grupo())
+modelo.roteiro = [[ferr("propor_plano", {"acoes": [NOVO]})], [texto("Deixa eu ver se entendi:")]]
+z.msg(LUCAS, "CONTACT", "paguei 150 ao Renê Júnior hoje no pix, manutenção", AGORA[0] + timedelta(seconds=5))
+volta(30)
+z.msg(LUCAS, "CONTACT", "sim", AGORA[0] + timedelta(seconds=5))
+volta(30)
+g = z.no_grupo()[-1] if len(z.no_grupo()) > n_g else ""
+ok("· FORNECEDOR · nome Renê Júnior" in g and "· NOVA · favorecido novo ·" in g
+   and g.index("FORNECEDOR") < g.index("NOVA"), f"{g!r}")
+if fichas_robo:
+    ok(any(fichas_robo.pendentes(z.grupo, AGORA[0]).values()), "o robô não leu a ficha do fornecedor novo")
+
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)
