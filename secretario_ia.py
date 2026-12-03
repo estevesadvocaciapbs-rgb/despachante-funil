@@ -1173,7 +1173,13 @@ def rodada(s, cliente, e, agora):
             if any(m.get("contentType") in ("PTT", "AUDIO") and not (m.get("content") or "").strip()
                    and agora - ler_iso(m["createdAt"]) < timedelta(minutes=2) for m in novas):
                 continue  # áudio ainda sem transcrição
-            pedido = [m for m in novas if e_pedido(m, adv)]
+            revisao = []
+            if adv == "danielle":  # 03/12 (D60): resposta à revisão dos blocos do montador não é pedido
+                import revisao_blocos
+                revisao = [m for m in novas if revisao_blocos.e_resposta(m, msgs, agora)]
+                if revisao:
+                    s.enviar_interno(tel, f"{MARCA} 📚 Anotado")
+            pedido = [m for m in novas if m not in revisao and e_pedido(m, adv)]
             if pedido:
                 resposta = atender(s, cliente, adv, msgs, pedido, e, agora)
                 if resposta:

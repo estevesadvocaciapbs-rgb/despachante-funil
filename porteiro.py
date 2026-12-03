@@ -163,6 +163,17 @@ def pedido_no_privado(m, quem):
     return not resolvido_pelo_codigo(m.get("content"), quem)
 
 
+def _resposta_revisao(m, msgs, quem, agora):
+    """Resposta da Dra. Danielle a um "📚 Bloco" do montador: vai para revisao_blocos.json, não acorda IA (D60)."""
+    if quem != "danielle":
+        return False
+    try:
+        import revisao_blocos
+        return revisao_blocos.e_resposta(m, msgs, agora)
+    except Exception:
+        return False
+
+
 def pedido_no_grupo(m):
     if not e_advogado_em_grupo(m):
         return False
@@ -662,6 +673,12 @@ def rodada(zaia, agora=None, contagem=None, conversas_lidas=None):
                 if not ultima or ler_iso(ultima) <= base:
                     continue
                 msgs = (zaia.chamar("ler_conversa", conversaId=conv["id"]) or {}).get("messages", [])
+            if quem == "danielle":  # 03/12 (D60): respostas dela à revisão dos blocos do montador → revisao_blocos.json
+                try:
+                    import revisao_blocos
+                    revisao_blocos.olhar(msgs, agora, gravar_no_ramo, _log)
+                except Exception as erro:
+                    _log(f"revisão de blocos não gravada: {type(erro).__name__}")
             if tel == LUCAS_TEL:  # olha 3 h para trás: resposta EA mandada na troca de plantão não se perde
                 olhar_em_alta(zaia, [m for m in msgs if ler_iso(m["createdAt"]) > agora - JANELA_EM_ALTA], agora)
             recentes = novos(msgs, _estado["desde"], "p" + tel)
@@ -671,7 +688,7 @@ def rodada(zaia, agora=None, contagem=None, conversas_lidas=None):
                                   for m in recentes):
                 _estado["fin_pendente"] = True  # sem o secretário no ar: acorda a rotina financeira da nuvem
             achou += sum(1 for m in recentes if pedido_no_privado(m, quem)
-                         and not (com_ia and secretario_ia.cuida(m)))
+                         and not (com_ia and secretario_ia.cuida(m)) and not _resposta_revisao(m, msgs, quem, agora))
         except Exception as erro:
             _log(f"privado ({quem}) não lido: {type(erro).__name__}")
     for g in GRUPOS:

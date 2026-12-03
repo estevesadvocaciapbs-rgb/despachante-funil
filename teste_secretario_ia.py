@@ -320,5 +320,19 @@ criados = [a for f, a in z.feito if f == "criar_contato"]
 ok(criados == [{"nome": "Indicado Fictício", "telefone": INDICADO}], f"contato salvo errado: {criados}")
 ok(z.enviados(INDICADO) and z.enviados(INDICADO)[0]["texto"].startswith("*Dr. Lucas*:"), "não escreveu ao indicado")
 
+# 17. resposta da Dra. Danielle à revisão de blocos (D60): só "📚 Anotado", sem chamar o modelo
+z.msg(DANI, "USER", "*Dr. Lucas*:\n📚 Bloco 1 (rodada 1)\nTexto do bloco.\nPode usar?", AGORA[0])
+z.msg(DANI, "USER", "*Dr. Lucas*:\n📚 Bloco 2 (rodada 1)\nTexto do bloco.\nPode usar?", AGORA[0])
+volta(30)
+n_modelo = len(modelo.recebido)
+z.msg(DANI, "CONTACT", "1 ok, 2 troca a última frase", AGORA[0] + timedelta(seconds=5))
+volta(30)
+ok(ultima_para(DANI).endswith("📚 Anotado") and len(modelo.recebido) == n_modelo,
+   f"resposta de bloco virou pedido: {ultima_para(DANI)!r}")
+modelo.roteiro = [[bloco_texto("Amanhã a senhora tem 1 audiência.")]]
+z.msg(DANI, "CONTACT", "o que tenho amanhã?", AGORA[0] + timedelta(seconds=5))
+volta(30)
+ok(len(modelo.recebido) == n_modelo + 1 and "audiência" in ultima_para(DANI), "pedido normal depois do bloco parou")
+
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)
