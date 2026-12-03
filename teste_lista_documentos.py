@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 TMP = tempfile.mkdtemp()
 os.environ["REUNIOES_DIR"] = TMP
+os.environ["ESTADO_DIR"] = tempfile.mkdtemp()
 os.environ.setdefault("ANTHROPIC_API_KEY", "teste")
 
 import lista_documentos as L  # noqa: E402
@@ -285,8 +286,36 @@ print("fluxo em conversa: ok")
 shutil.rmtree(ESTADO, ignore_errors=True)
 shutil.rmtree(TMP, ignore_errors=True)
 
-# 14. lead sem pasta: a área sai da conversa quando está clara; senão vão todas as teses
-assert L.area_provavel("o INSS negou o benefício, a perícia do INSS disse que posso trabalhar, auxílio cortado, inss") == "PREVIDENCIARIO"
-assert L.area_provavel("trabalhei na empresa sem carteira assinada, o patrão não pagou FGTS nem salário, fui demitido") == "TRABALHISTA"
-assert L.area_provavel("o banco e o INSS") == ""
-print("área do lead: ok")
+# 14. lead sem pasta (03/12): área pela triagem da Za.Ia, nunca "todas as teses"; tese apontada e gravada
+assert "(chave: " not in L.conhecimento("") and "(chave: " in L.conhecimento("TRABALHISTA")
+BRIEF = "🆕 NOVA OPORTUNIDADE\nÁREA: Trabalhista — Rescisão Indireta: Outros Motivos\nLead: Maria Aparecida Souza"
+D.GRUPO = "claude-grupo-1"
+D.leads_recentes = lambda g, t, a, janela_h=0: [{"nome": "Maria Aparecida Souza", "tel": TEL_CLI, "texto": BRIEF}]
+D.classificar = lambda texto: ("trabalhista", None) if "Trabalhista" in texto else (None, None)
+LEAD = dict(REUNIAO, area="", lead=True, cliente="Maria Aparecida Souza")
+RESP3 = dict(RESPOSTA2, tese_principal="rescisao_indireta", teses_secundarias=["inexistente", "rescisao_indireta"])
+ia = FakeIA(RESP3)
+z = FakeZ()
+L.montar = lambda r, c=None: L.montar_original(r, ia)
+info = L.processar(z, LEAD, D, agora=AGORA)
+corpo = ia.pedidos[0]["messages"][0]["content"]
+assert corpo.startswith("ÁREA: trabalhista") and "TRIAGEM DA ZA.IA (roteiro em que a Annie encaixou o lead): Trabalhista" in corpo
+assert "(chave: rescisao_indireta)" in ia.pedidos[0]["system"][1]["text"]
+reg = L.ler_teses(TEL_CLI)
+assert reg["area"] == "trabalhista" and reg["principal"] == "rescisao_indireta" and reg["secundarias"] == [], reg
+msg = z.enviadas[0][1]
+assert "o caso se encaixa principalmente em *" in msg, msg[:300]
+# na próxima reunião do mesmo cliente, a tese gravada volta como ponto de partida (sem ler a Za.Ia)
+D.leads_recentes = lambda *a, **k: (_ for _ in ()).throw(AssertionError("não devia ler a triagem"))
+ia2 = FakeIA(RESP3)
+L.montar = lambda r, c=None: L.montar_original(r, ia2)
+e = sia.ler_estado(); e["planos"].pop("danielle", None); sia.gravar_estado(e)
+L.processar(FakeZ(), dict(REUNIAO, area="", lead=True, cliente="Maria Aparecida Souza"), D, agora=AGORA)
+assert "TESES JÁ APONTADAS (fechador ou roteiro): rescisao_indireta" in ia2.pedidos[0]["messages"][0]["content"]
+print("tese do lead: ok")
+
+# 15. a linha que o roteiro de atendimento grava no briefing da Za.Ia
+assert L.teses_marcadas("ÁREA: Trabalhista\n🎯 TESES DO CASO: principal=rescisao_indireta; secundarias=jornada, xyz") == (
+    "rescisao_indireta", ["jornada"])
+assert L.teses_marcadas("sem marca") == ("", [])
+print("marca do roteiro: ok")

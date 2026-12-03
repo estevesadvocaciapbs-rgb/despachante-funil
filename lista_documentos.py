@@ -51,6 +51,8 @@ ESQUEMA = {
     "properties": {
         "e_reuniao_de_caso": {"type": "boolean"},
         "assunto": {"type": "string"},
+        "tese_principal": {"type": "string"},
+        "teses_secundarias": {"type": "array", "items": {"type": "string"}},
         "documentos": {"type": "array", "items": {
             "type": "object",
             "properties": {"documento": {"type": "string"}, "detalhe": {"type": "string"},
@@ -59,7 +61,8 @@ ESQUEMA = {
             "required": ["documento", "detalhe", "para_provar", "prioridade"], "additionalProperties": False}},
         "para_o_advogado": {"type": "string"},
     },
-    "required": ["e_reuniao_de_caso", "assunto", "documentos", "para_o_advogado"],
+    "required": ["e_reuniao_de_caso", "assunto", "tese_principal", "teses_secundarias", "documentos",
+                 "para_o_advogado"],
     "additionalProperties": False,
 }
 
@@ -84,30 +87,102 @@ quem, onde conseguir), com até 10 palavras e letra minúscula no começo; senã
 - e_reuniao_de_caso = false (e documentos vazio) quando não for reunião sobre um caso de cliente: teste, conversa \
 interna da equipe, ligação que caiu, assunto que não pede documento.
 - assunto: o tipo de caso em poucas palavras, sem nomes (ex.: "rescisão indireta", "aposentadoria por idade").
+- tese_principal: a chave (o que vem em "chave:" no título) da tese da BASE em que o caso mais se encaixa; \
+teses_secundarias: outras chaves que também se aplicam (no máximo 3). Use as TESES JÁ APONTADAS, se vierem, como \
+ponto de partida, mas corrija se a reunião mostrar outra coisa. Sem tese que se encaixe: "" e [].
 - para_o_advogado: até 35 palavras com o que o advogado deve saber antes de enviar: prova importante que o cliente \
 disse não ter (e a alternativa), risco que a base mostra para esse tipo de caso, dúvida da transcrição; ou "".
 """
 
 
+def _arq_teses():
+    p = os.environ.get("ESTADO_DIR") or os.path.expanduser("~/despachante/estado")
+    os.makedirs(p, exist_ok=True)
+    return os.path.join(p, "teses_do_caso.json")
+
+
+def ler_teses(tel=None):
+    """Área e teses de cada caso, por celular: {tel: {area, principal, secundarias, origem, quando}}.
+    Quem grava: o fechador (no começo do atendimento) e esta lista (depois da reunião)."""
+    try:
+        with open(_arq_teses(), encoding="utf-8") as f:
+            dados = json.load(f)
+    except (OSError, ValueError):
+        dados = {}
+    return dados.get(tel) if tel else dados
+
+
+def gravar_teses(tel, area, principal, secundarias, origem, agora):
+    if not tel or not (area or principal):
+        return
+    dados = ler_teses()
+    limite = (agora - timedelta(days=365)).isoformat()
+    dados = {k: v for k, v in dados.items() if (v.get("quando") or "") >= limite}
+    dados[tel] = {"area": area or (dados.get(tel) or {}).get("area", ""), "principal": principal or "",
+                  "secundarias": list(secundarias or [])[:3], "origem": origem, "quando": agora.isoformat()}
+    tmp = _arq_teses() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(dados, f, ensure_ascii=False)
+    os.replace(tmp, _arq_teses())
+
+
+def chaves_de_tese():
+    try:
+        with open(os.path.join(AQUI, "provas_teses.json"), encoding="utf-8") as f:
+            return {k: (v.get("tese") or k) for k, v in json.load(f).items()}
+    except (OSError, ValueError):
+        return {}
+
+
+def triagem_do_lead(zaia, r, contato, d, agora):
+    """Lead sem pasta: a área (e a tese, se já apontada) vêm da triagem da Annie, que já escolheu o roteiro.
+    1) o registro de teses (fechador ou lista anterior); 2) o briefing da Za.Ia (tarefa ou grupo Firma 2026)."""
+    tel = (contato or {}).get("tel")
+    salvo = ler_teses(tel) if tel else None
+    if salvo and salvo.get("area"):
+        return {"area": salvo["area"], "principal": salvo.get("principal", ""),
+                "secundarias": salvo.get("secundarias", []), "triagem": ""}
+    try:
+        grupo = zaia.chamar("ler_grupo", grupoId=d.GRUPO, limit=80) or {}
+        tarefas = (zaia.chamar("listar_tarefas", limit=100) or {}).get("tarefas", [])
+        leads = d.leads_recentes(grupo, tarefas, agora, janela_h=24 * 30)
+    except Exception as erro:
+        _log(d, f"triagem do lead não lida ({type(erro).__name__})")
+        return None
+    palavras = [w for w in _palavras(r.get("cliente"), d) if w not in FORA_DO_NOME]
+    achados = [x for x in leads if tel and x.get("tel") == tel]
+    if not achados and len(palavras) >= 2:
+        achados = [x for x in leads if _bate(palavras, x.get("nome"), d)]
+    if len(achados) != 1:
+        return None
+    texto = achados[0].get("texto") or ""
+    area = d.classificar(texto)[0] or ""
+    principal, secundarias = teses_marcadas(texto)
+    linha = re.search(r"(?:ÁREA|AREA|Área|Area)\s*:\s*([^\n*]+)", texto)
+    return {"area": area if area != "vd" else "familia", "principal": principal, "secundarias": secundarias,
+            "triagem": mascarar(linha.group(1).strip()) if linha else ""}
+
+
+RE_MARCA_TESES = re.compile(r"🎯\s*TESES DO CASO[^\n]*", re.I)
+
+
+def teses_marcadas(texto):
+    """A linha que a skill roteiro-atendimento (e o fechador) escreve no briefing do lead na Za.Ia:
+    "🎯 TESES DO CASO: principal=rescisao_indireta; secundarias=horas_extras_jornada, assedio_moral"."""
+    m = RE_MARCA_TESES.search(texto or "")
+    if not m:
+        return "", []
+    validas = chaves_de_tese()
+    p = re.search(r"principal\s*[=:]\s*([a-z0-9_]+)", m.group(0))
+    sec = re.search(r"secund[aá]rias\s*[=:]\s*([a-z0-9_, ]+)", m.group(0))
+    principal = p.group(1) if p and p.group(1) in validas else ""
+    outras = [x.strip() for x in (sec.group(1).split(",") if sec else []) if x.strip() in validas]
+    return principal, [x for x in outras if x != principal][:3]
+
+
 def d_sem_acento(t):
     import unicodedata
     return "".join(c for c in unicodedata.normalize("NFD", t) if unicodedata.category(c) != "Mn")
-
-
-PISTAS_AREA = {  # lead sem pasta: a área mais provável pela conversa, para não mandar as 86 teses à IA
-    "TRABALHISTA": r"carteira assinada|patr[aã]o|empresa|fgts|demiss|demitid|rescis|hora extra|sal[aá]rio",
-    "PREVIDENCIARIO": r"\binss\b|benef[ií]cio|aposentad|per[ií]cia|\bbpc\b|\bloas\b|aux[ií]lio|pens[aã]o por morte",
-    "CIVEL": r"\bbanco\b|empr[eé]stimo|consignado|cart[aã]o de cr[eé]dito|serasa|negativ|fatura|juros|golpe|pix",
-    "TRIBUTARIO": r"imposto|receita federal|\bitbi\b|\biptu\b|declara[cç][aã]o de (imposto|ir)|\bcnpj\b|simples nacional",
-}
-
-
-def area_provavel(texto):
-    t = (texto or "").lower()
-    pontos = sorted(((len(re.findall(rx, t)), a) for a, rx in PISTAS_AREA.items()), reverse=True)
-    if pontos[0][0] >= 5 and pontos[0][0] >= 2 * pontos[1][0]:
-        return pontos[0][1]
-    return ""
 
 
 def conhecimento(area):
@@ -125,7 +200,7 @@ def conhecimento(area):
         teses = {}
     a = d_sem_acento((area or "").upper())
     if not a.strip():
-        alvo = ""                                   # lead sem pasta: todas as teses
+        alvo = "nenhuma"                            # sem área (nem pasta nem triagem): só a base em texto
     elif "PREV" in a or "INSS" in a:
         alvo = "previdenciario"
     elif re.search(r"CIVEL|CONSUM|BANC", a):
@@ -143,7 +218,7 @@ def conhecimento(area):
                 "previdenciario" if chave in GRUPOS_TESE["PREV"] else "civel" if chave in todos else "trabalhista")
             if area_tese != alvo:
                 continue
-        linhas = [f"### {t.get('tese') or chave}"]
+        linhas = [f"### {t.get('tese') or chave} (chave: {chave})"]
         for titulo_, k in (("Requisitos", "requisitos"), ("Documentos para ajuizar", "documentos_para_ajuizar"),
                            ("Provas que ganharam", "provas_que_ganharam"), ("O que derrubou", "o_que_derrubou")):
             if isinstance(t.get(k), list) and t[k]:
@@ -257,7 +332,10 @@ def montar(r, cliente=None):
         cliente = anthropic.Anthropic(max_retries=3)
     docs = r.get("docs") or []
     entregues = "\n".join(f"- {x}" for x in docs[:200]) or "(nenhum arquivo na pasta)"
-    corpo = (f"ÁREA (pasta do cliente): {r.get('area') or 'não informada'}\n"
+    previas = ", ".join(x for x in [r.get("tese_previa")] + list(r.get("teses_previas") or []) if x)
+    corpo = (f"ÁREA: {r.get('area') or 'não informada'}\n"
+             f"{'TRIAGEM DA ZA.IA (roteiro em que a Annie encaixou o lead): ' + r['triagem'] + chr(10) if r.get('triagem') else ''}"
+             f"{'TESES JÁ APONTADAS (fechador ou roteiro): ' + previas + chr(10) if previas else ''}"
              f"{'O cliente ainda é lead (contrato talvez não assinado).' if r.get('lead') else ''}\n"
              f"ARQUIVOS QUE O CLIENTE JÁ ENTREGOU:\n{entregues}\n\n"
              f"TRANSCRIÇÃO DA REUNIÃO:\n{mascarar(r.get('texto') or '')[:LIMITE_TEXTO]}")
@@ -266,8 +344,7 @@ def montar(r, cliente=None):
         max_tokens=16000,
         output_config={"effort": ESFORCO, "format": {"type": "json_schema", "schema": ESQUEMA}},
         system=[{"type": "text", "text": INSTRUCOES},
-                {"type": "text", "text": "BASE DO ESCRITÓRIO\n\n" + conhecimento(
-                    r.get("area") or area_provavel(r.get("texto")))}],
+                {"type": "text", "text": "BASE DO ESCRITÓRIO\n\n" + conhecimento(r.get("area"))}],
         messages=[{"role": "user", "content": corpo}],
     )
     if resp.stop_reason == "refusal":
@@ -278,6 +355,10 @@ def montar(r, cliente=None):
     docs = [x for x in res.get("documentos") or [] if (x.get("documento") or "").strip()]
     docs.sort(key=lambda x: x.get("prioridade") == "recomendavel")  # estável: imprescindíveis primeiro
     res["documentos"] = docs[:MAX_ITENS]
+    validas = chaves_de_tese()
+    res["tese_principal"] = res.get("tese_principal") if res.get("tese_principal") in validas else ""
+    res["teses_secundarias"] = [x for x in res.get("teses_secundarias") or []
+                                if x in validas and x != res["tese_principal"]][:3]
     return res
 
 
@@ -382,6 +463,11 @@ def mensagem_natural(r, res, contato, gravou, adv, marca="🧭"):
     if gravou:
         abre += f", gravada por {gravou}"
     linhas = [abre + "."]
+    nomes = chaves_de_tese()
+    if res.get("tese_principal") in nomes:
+        frase = f"Pelo que conversaram, o caso se encaixa principalmente em *{nomes[res['tese_principal']]}*"
+        outras = [nomes[x] for x in res.get("teses_secundarias") or [] if x in nomes]
+        linhas.append(frase + (f" (e também: {'; '.join(outras)})" if outras else "") + ".")
     if r.get("lead"):
         linhas.append("_Ainda é lead: talvez o contrato não esteja assinado._")
     prim = [x for x in res["documentos"] if x.get("prioridade") != "recomendavel"]
@@ -425,9 +511,8 @@ def plano_da_lista(r, res, contato, adv, agora):
                       {"tipo": "nota", "contato_id": contato["id"], "texto": texto_nota(texto, adv, agora)}]}
 
 
-def entregar_natural(zaia, sec, r, res, adv, gravou, d, ej_fn, agora):
+def entregar_natural(zaia, sec, r, res, adv, gravou, d, contato, agora):
     """Põe a lista como plano do Secretário e conta ao advogado. False = ele já tem outro plano esperando (tenta depois)."""
-    contato = contato_do_cliente(zaia, r.get("cliente"), d, ej_fn)
     msg = mensagem_natural(r, res, contato, gravou, adv, sec.MARCA)
     with sec._trava:
         e = sec.ler_estado()
@@ -537,11 +622,29 @@ def registrar_aprovada(zaia, tel, texto, adv, agora=None):
 def processar(zaia, r, d, ej_fn=None, cliente_ia=None, agora=None):
     """Monta e manda ao advogado. Devolve o registro (sem texto)."""
     adv, gravou = advogado_de(r.get("advogado"), d)
+    agora = agora or datetime.now(timezone.utc)
+    contato = r.get("_contato") if "_contato" in r else contato_do_cliente(zaia, r.get("cliente"), d, ej_fn)
+    r["_contato"] = contato
+    if not r.get("_res"):
+        salvo = ler_teses(contato["tel"]) if contato else None
+        if r.get("lead") or not r.get("area"):
+            tri = triagem_do_lead(zaia, r, contato, d, agora) or {}
+            r["area"] = r.get("area") or tri.get("area", "")
+            r["triagem"] = tri.get("triagem", "")
+            salvo = salvo or tri
+        if salvo:
+            r["tese_previa"], r["teses_previas"] = salvo.get("principal", ""), salvo.get("secundarias", [])
     res = r.get("_res") or montar(r, cliente_ia)
+    if contato and res.get("e_reuniao_de_caso") and not d.DRY_RUN:
+        try:
+            gravar_teses(contato["tel"], r.get("area", ""), res.get("tese_principal"), res.get("teses_secundarias"),
+                         "lista_documentos", agora)
+        except OSError as erro:
+            _log(d, f"teses não gravadas ({type(erro).__name__})")
     sec = secretario_no_ar()
     if sec and res.get("e_reuniao_de_caso") and res["documentos"]:
         r["_res"] = res  # se ele estiver com outro plano, a lista espera sem chamar a IA de novo
-        contato = entregar_natural(zaia, sec, r, res, adv, gravou, d, ej_fn, agora or datetime.now(timezone.utc))
+        contato = entregar_natural(zaia, sec, r, res, adv, gravou, d, contato, agora)
         if contato is False:
             return None
         return {"item": "conversa", "advogado": adv["chave"], "itens": len(res["documentos"]),
@@ -549,7 +652,7 @@ def processar(zaia, r, d, ej_fn=None, cliente_ia=None, agora=None):
     if not res.get("e_reuniao_de_caso") or not res["documentos"]:
         msg, n, tel = mensagem_sem_lista(r, gravou), None, None
     else:
-        tel = telefone_do_cliente(zaia, r.get("cliente"), d, ej_fn)
+        tel = (contato or {}).get("tel")
         n = proximo_numero()
         msg = mensagem_advogado(n, r, res, tel, gravou)
     if d.DRY_RUN:
@@ -602,7 +705,7 @@ def rodada(zaia, agora, contagem, d, ej_fn=None):
         if info is None:  # o advogado está com outro plano esperando: guarda a lista já pronta e tenta depois
             if "_res" in r and not d.DRY_RUN:
                 with open(caminho, "w", encoding="utf-8") as f:
-                    json.dump(r, f, ensure_ascii=False)
+                    json.dump(r, f, ensure_ascii=False)  # inclui o contato achado (fica no VPS, apagado ao sair)
             continue
         if d.DRY_RUN:
             continue
