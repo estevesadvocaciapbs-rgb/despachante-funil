@@ -26,3 +26,9 @@
 0 21 * * 1-5 /home/escritorio/despachante/rotina.sh lembrete-cronometro lembrete_cronometro.py --enviar
 # Painel de Gestão, movimentações por cliente (1h, 2h e 3h de Belém; uma fatia por rodada, teto de 80 chamadas/h)
 10 4,5,6 * * * /home/escritorio/despachante/rotina.sh painel-andamentos painel_easyjur.py --andamentos
+# Robô do EasyJur, plantão principal (02/12): a cada 10 min; o PC é a reserva (script fora deste repositório: ~/robo/plantao.sh)
+*/10 * * * * /home/escritorio/robo/plantao.sh
+@reboot sleep 60; /home/escritorio/robo/plantao.sh
+# Robô do EasyJur, vigia do runner do GitHub (sobe o runner se cair; script ~/actions-runner/vigia.sh)
+@reboot sleep 30; /home/escritorio/actions-runner/vigia.sh
+*/5 * * * * /home/escritorio/actions-runner/vigia.sh
