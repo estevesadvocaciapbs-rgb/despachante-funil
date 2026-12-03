@@ -96,7 +96,7 @@ def modelo(abrir=urllib.request.urlopen):
     return _cache["modelo"]
 
 
-def criar_kit(cliente, tel, ref, hoje=None, abrir=urllib.request.urlopen, exigir=None):
+def criar_kit(cliente, tel, ref, hoje=None, abrir=urllib.request.urlopen, exigir=None, modelo_id=None):
     """Cria o kit no ZapSign. cliente: dict com os campos do modelo; tel: 55DDDNÚMERO; ref: id nosso (external_id).
     exigir: campos sem os quais não cria (padrão OBRIGATORIOS); campo vazio não vai no data e o próprio cliente
     preenche no link (signer_has_incomplete_fields). Devolve {"doc": token do documento, "link": link de assinatura
@@ -112,7 +112,7 @@ def criar_kit(cliente, tel, ref, hoje=None, abrir=urllib.request.urlopen, exigir
     campos["EMAIL_CLIENTE"] = (campos.get("EMAIL_CLIENTE") or "").strip() or "não informado"
     campos["DATA"] = data_extenso(hoje or date.today())
     corpo = {
-        "template_id": modelo(abrir),
+        "template_id": modelo_id or modelo(abrir),  # modelo_id: kit de outra área do fechador (02/12)
         "signer_name": campos["NOME_COMPLETO"].strip(),
         "signer_phone_country": "55",
         "signer_phone_number": numero,

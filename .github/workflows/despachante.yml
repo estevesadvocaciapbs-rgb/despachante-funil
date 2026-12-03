@@ -57,6 +57,8 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           CRITERIOS_TRIAGEM: ${{ secrets.CRITERIOS_TRIAGEM }}
+          CRITERIOS_PREVIDENCIARIO: ${{ secrets.CRITERIOS_PREVIDENCIARIO }}
+          CRITERIOS_CIVEL: ${{ secrets.CRITERIOS_CIVEL }}
           EASYJUR_TOKEN: ${{ secrets.EASYJUR_TOKEN }}
           TELEFONES_EQUIPE: ${{ secrets.TELEFONES_EQUIPE }}
           GH_TOKEN: ${{ github.token }}

@@ -29,6 +29,8 @@ _estado = {"feitos": set(), "dia": None, "no_dia": 0}
 
 DECISOES = {"ACAO_JUDICIAL": "✅ Cabe ação judicial", "SEM_ACAO": "🟡 Não precisa de ação (só orientação)",
             "NAO_INTERESSA": "⛔ Não interessa ao escritório", "FALTA_INFORMACAO": "❓ Falta informação para decidir"}
+# o esquema do trabalhista fica com as 4 de sempre; o previdenciário acrescenta o pedido no INSS antes da ação
+TODAS_DECISOES = {**DECISOES, "PEDIDO_ADMINISTRATIVO": "📋 Cabe pedido administrativo antes (INSS)"}
 
 ESQUEMA = {
     "type": "object",
@@ -111,17 +113,27 @@ def transcricao(msgs, d):
     return "\n".join(linhas)
 
 
-def analisar(conversa, briefing, cliente=None, provas=None):
+def analisar(conversa, briefing, cliente=None, provas=None, criterios=None, area=None, decisoes=None):
     """Chama o Claude e devolve o parecer (dict no ESQUEMA). provas: o que ganha a tese (fechador, relatório do DJEN
-    de 28/11). cliente: para testes."""
+    de 28/11). cliente: para testes. criterios/area/decisoes: fechador das outras áreas (02/12); sem eles, é o
+    trabalhista de sempre, com o segredo CRITERIOS_TRIAGEM."""
     if cliente is None:
         import anthropic
         cliente = anthropic.Anthropic(max_retries=3)
+    instr, schema = INSTRUCOES, ESQUEMA
+    if area:
+        instr = INSTRUCOES.replace("escritório de advocacia trabalhista", f"escritório de advocacia (área: {area})")
+        instr = instr.replace("se o caso merece ação judicial.", "se o caso merece ação judicial. PEDIDO_ADMINISTRATIVO "
+                              "(quando existir na lista) é o caso bom que ainda precisa do pedido no órgão, como o INSS, "
+                              "antes da ação.")
+    if decisoes:
+        schema = json.loads(json.dumps(ESQUEMA))
+        schema["properties"]["decisao"]["enum"] = list(decisoes)
     resp = cliente.messages.create(
         model=MODELO,
         max_tokens=16000,
-        output_config={"effort": "medium", "format": {"type": "json_schema", "schema": ESQUEMA}},
-        system=[{"type": "text", "text": INSTRUCOES + os.environ["CRITERIOS_TRIAGEM"],
+        output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema}},
+        system=[{"type": "text", "text": instr + (criterios or os.environ["CRITERIOS_TRIAGEM"]),
                  "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": (
             f"RESUMO DA TRIAGEM (briefing da Annie):\n{briefing}\n\nCONVERSA COMPLETA:\n{conversa}"

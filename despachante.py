@@ -1174,8 +1174,8 @@ def ofertar(zaia, conversas, agenda_fn, leads, agora, contagem, grupo):
         if any(MARCA_OFERTA in (m.get("content") or "") or MARCA_CONFIRMACAO in (m.get("content") or "")
                for m in recentes):
             continue
-        import fechador  # lead trabalhista novo é do fechador (28/11); a oferta só sai no REUNIAO ou se ele devolver
-        do_fechador = area == "trabalhista" and fechador.cuida(lead, sys.modules[__name__])
+        import fechador  # lead novo é do fechador (trabalhista 28/11; outras áreas quando ligadas, D50 02/12); a oferta
+        do_fechador = fechador.cuida(lead, sys.modules[__name__])  # só sai no REUNIAO ou se ele devolver
         liberado_f = do_fechador and fechador.libera_oferta(lead, msgs, grupo)
         if do_fechador and not liberado_f and not liberado_pelo_grupo(lead, grupo):
             continue
