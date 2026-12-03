@@ -1,0 +1,515 @@
+"""Financeiro do secretário com IA, sem códigos (pedido do Dr. Lucas, 02/12/2026, D54).
+
+O advogado pede em linguagem natural (texto, áudio ou foto do comprovante no privado) ou escreve no grupo
+"Financeiro Escritório". O secretário consulta o EasyJur e PROPÕE o lançamento em português claro
+("Deixa eu ver se entendi: vou lançar a entrada de R$ 500,00 da Maria, paga hoje por Pix, conta Nubank. Posso?").
+Com o "sim" (no privado, do próprio advogado; no grupo, de qualquer dos três), o CÓDIGO:
+- numera o lançamento por dentro (F do dia; o advogado nunca vê nem digita código);
+- publica no grupo a aprovação "✅ F[n] lançamento aprovado por ..." com as linhas 🤖 no formato fixo que o robô
+  do EasyJur já lê (robo-easyjur/fichas.py) — o robô continua sendo quem grava no EasyJur;
+- acompanha o "🧾 F[n] de dd/mm" do robô e avisa quem pediu, em texto corrido.
+
+Regras que ficam no CÓDIGO (não no prompt):
+- só ids (cliente, receita, despesa, processo, favorecido) que vieram de uma consulta ao EasyJur nesta conversa;
+- valor positivo, datas válidas, pagamento não no futuro, forma conhecida, plano de receita da tabela;
+- repasse só na receita (nunca despesa avulsa) e só para Dra. Danielle, Dr. Lucas ou Dra. Fernanda;
+- caso da Dra. Fernanda exige o rateio escrito (regra de 15/11, skill easyjur-assistente);
+- baixa de receita com valor diferente da parcela consultada não passa.
+Nada de dado de cliente em log.
+"""
+
+import json
+import re
+from datetime import datetime, timedelta, timezone
+
+BRT = timezone(timedelta(hours=-3))
+GRUPO = "claude-grupo-18"                      # "Financeiro Escritório" (os três advogados)
+TITULO_COMPROVANTE = "🧾 *COMPROVANTE DE CLIENTE"
+INTERVALO_ACOMPANHAR = timedelta(minutes=2)
+AVISO_SEM_ROBO = timedelta(hours=3)            # sem 🧾 nesse tempo (horário do robô): avisa quem pediu
+JANELA_ABERTOS = timedelta(days=7)
+ADV_EJ = {"lucas": 344268, "danielle": 344269, "fernanda": 378457, "diva": 372515}
+NOME_ADV = {"lucas": "Dr. Lucas", "danielle": "Dra. Danielle", "fernanda": "Dra. Fernanda", "diva": "Dra. Diva"}
+PLANOS_RECEITA = {"pro_labore": ("363", "Honorários iniciais (pró-labore)"), "exito": ("3", "Êxito"),
+                  "por_ato": ("295", "Por ato"), "honorarios_gerais": ("8957", "Honorários (geral)")}
+FORMAS = {"pix": "Pix", "boleto": "Boleto", "ted": "TED", "transferencia": "Transferência", "deposito": "Depósito",
+          "dinheiro": "Dinheiro", "cartao_credito": "Cartão de crédito", "cartao_debito": "Cartão de débito",
+          "debito_automatico": "Débito automático", "cheque": "Cheque"}
+TIPOS_PROCESSO = {"acordo": "acordo", "alvara": "alvará", "sentenca": "pagamento de sentença", "rpv": "RPV",
+                  "precatorio": "precatório", "sucumbencia": "honorários de sucumbência"}
+OPERACOES = ("receita", "baixa_receita", "repasse", "despesa_nova", "baixa_despesa", "processo", "cancelar_despesa")
+RE_ID = re.compile(r'"(?:id|id_\w+|\w+_id)"\s*:\s*"?(\d{2,})')
+RE_F = re.compile(r"\bF(\d{1,3})\b")
+RE_PARECE_COMPROVANTE = re.compile(r"comprovante|pix|transferencia|deposito|\bted\b|boleto|pagamento|transacao|recibo")
+
+_estado = {"ids": set(), "valor_receita": {}, "acompanhado_em": None}
+
+
+def norm(t):
+    import unicodedata
+    t = unicodedata.normalize("NFD", t or "")
+    return "".join(c for c in t if unicodedata.category(c) != "Mn").lower().strip()
+
+
+def ler_iso(t):
+    return datetime.fromisoformat(str(t).replace("Z", "+00:00"))
+
+
+def iso(dt):
+    return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def reais(v):
+    return "R$ " + f"{float(v):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def parece_comprovante(m):
+    """Foto/PDF no privado que a Za.Ia descreveu como comprovante (o resto segue com as rotinas da nuvem)."""
+    t = norm(m.get("content"))
+    return bool(m.get("contentType") in ("IMAGE", "DOCUMENT") and RE_PARECE_COMPROVANTE.search(t)
+                and re.search(r"r\$\s*\d", t))
+
+
+# ------------------------------------------------------------------ ids vistos nas consultas
+def anotar_ids(resultado):
+    """Guarda os ids que o EasyJur devolveu: só eles valem num lançamento (o modelo não inventa número)."""
+    texto = resultado if isinstance(resultado, str) else json.dumps(resultado, ensure_ascii=False, default=str)
+    _estado["ids"].update(int(x) for x in RE_ID.findall(texto))
+
+
+def _visto(n):
+    return int(n) in _estado["ids"]
+
+
+def _lista(r):
+    if isinstance(r, dict):
+        for k in ("data", "items", "receitas", "despesas", "financeiros"):
+            if isinstance(r.get(k), list):
+                return r[k]
+    return r if isinstance(r, list) else []
+
+
+def _compacto(item):
+    """Item do EasyJur só com os campos simples (objeto vira o nome), sem vazio, textos curtos."""
+    saida = {}
+    for k, v in (item or {}).items():
+        if v in (None, "", [], {}) or k in ("cpf", "cnpj", "rg", "agencia", "conta"):
+            continue
+        if isinstance(v, dict):
+            v = v.get("nome") or v.get("descricao") or v.get("name") or v.get("id")
+        elif isinstance(v, list):
+            continue
+        if isinstance(v, str):
+            v = re.sub(r"<[^>]+>", " ", v)[:140]
+        saida[k] = v
+    return saida
+
+
+def _valor(item):
+    for k in ("valor", "valor_parcela", "valor_total"):
+        try:
+            return round(float(str(item[k]).replace(",", ".")), 2)
+        except (KeyError, TypeError, ValueError):
+            continue
+    return None
+
+
+# ------------------------------------------------------------------ consultas
+def f_receitas_do_cliente(s, adv, a):
+    args = {"id_cliente": int(a["pessoa_id"]), "page_size": 50, "ordenar_por": "data_vencimento"}
+    sit = a.get("situacao") or "abertas"
+    saida = []
+    for st in {"abertas": ("A", "V"), "pagas": ("P",), "todas": (None,)}[sit]:
+        r = _lista(s.ej("list_receitas", **(dict(args, status=st) if st else args)))
+        for i in r:
+            c = _compacto(i)
+            if c.get("id") and _valor(i) is not None:
+                _estado["valor_receita"][int(c["id"])] = _valor(i)
+            if c not in saida:
+                saida.append(c)
+    return saida[:40] or "nenhuma receita nessa situação para esse cliente"
+
+
+def f_despesas(s, adv, a):
+    args = {"page_size": 40}
+    for k_in, k_out in (("cliente_id", "id_cliente"), ("favorecido_id", "id_fornecedor")):
+        if a.get(k_in):
+            args[k_out] = int(a[k_in])
+    if a.get("de"):
+        args["data_vencimento_inicio"] = _data_iso(a["de"])
+        args["data_vencimento_fim"] = _data_iso(a.get("ate") or a["de"])
+    if a.get("so_repasses"):
+        args["despesa_comissao"] = "sim"
+    if a.get("situacao") in ("A", "P"):
+        args["status"] = a["situacao"]
+    if len(args) == 1:
+        return "diga o cliente, o favorecido ou o período (de/ate)"
+    return [_compacto(i) for i in _lista(s.ej("list_despesas", **args))][:40] or "nenhuma despesa encontrada"
+
+
+def f_financeiro_do_processo(s, adv, a):
+    r = _lista(s.ej("list_processo_financeiros", processo_id=int(a["processo_id"]), page_size=50))
+    return [_compacto(i) for i in r][:40] or "nada lançado na aba Financeiro desse processo"
+
+
+# ------------------------------------------------------------------ validação e descrição do lançamento
+def _data_iso(t):
+    t = str(t).strip()
+    m = re.match(r"^(\d{2})/(\d{2})/(\d{4})$", t)
+    if m:
+        return f"{m.group(3)}-{m.group(2)}-{m.group(1)}"
+    datetime.strptime(t, "%Y-%m-%d")
+    return t
+
+
+def _data(t):
+    return datetime.strptime(_data_iso(t), "%Y-%m-%d").date()
+
+
+def _br(t):
+    return f"{_data(t):%d/%m/%Y}"
+
+
+def _limpo(t, n=120):
+    return re.sub(r"\s+", " ", str(t or "").replace("·", "-").replace("🤖", "")).strip()[:n]
+
+
+def validar(a, plano_acoes=()):
+    op = a.get("operacao")
+    if op not in OPERACOES:
+        raise ValueError(f"operacao inválida: {op}")
+    hoje = (_estado.get("agora") or datetime.now(timezone.utc)).astimezone(BRT).date()
+    if op in ("receita", "repasse", "despesa_nova", "processo") and (not a.get("valor") or float(a["valor"]) <= 0):
+        raise ValueError("falta o valor (maior que zero)")
+    if a.get("pago_em"):
+        if _data(a["pago_em"]) > hoje:
+            raise ValueError("data de pagamento no futuro: só se lança o que já entrou ou saiu do banco")
+        if a.get("forma") not in FORMAS:
+            raise ValueError("pagamento sem a forma (pix, boleto, ted...)")
+    for k in ("vencimento",):
+        if a.get(k):
+            _data(a[k])
+    for k in ("receita_id", "despesa_id", "processo_id", "favorecido_id", "cliente_pessoa_id"):
+        if a.get(k) and not _visto(a[k]):
+            raise ValueError(f"{k} {a[k]} não veio de uma consulta ao EasyJur: consulte antes (não invente número)")
+    if op == "receita":
+        if a.get("plano_receita") not in PLANOS_RECEITA:
+            raise ValueError("plano_receita inválido (pro_labore, exito, por_ato ou honorarios_gerais)")
+        if not a.get("vencimento"):
+            raise ValueError("falta o vencimento (para receita paga, o dia do pagamento)")
+        if not (a.get("cliente_pessoa_id") or (a.get("cliente_novo") and len((a.get("cliente_nome_completo") or "")
+                                                                               .split()) >= 2)):
+            raise ValueError("falta o cliente: cliente_pessoa_id da consulta, ou cliente_novo com o nome completo")
+        if (a.get("advogado") or "") not in ADV_EJ:
+            raise ValueError("falta o advogado do caso (lucas, danielle, fernanda ou diva)")
+        if a.get("parcelas") and not 1 <= int(a["parcelas"]) <= 120:
+            raise ValueError("parcelas inválidas")
+        if a["advogado"] == "fernanda" and not (a.get("rateio") or "").strip():
+            raise ValueError("caso da Dra. Fernanda: escreva o rateio (70/30, 50/50 ou o que o advogado disse); "
+                             "se a área não tiver regra, pergunte antes")
+    elif op == "baixa_receita":
+        if not a.get("receita_id") or not a.get("pago_em"):
+            raise ValueError("baixa precisa da receita_id (consultada) e de pago_em")
+        esperado = _estado["valor_receita"].get(int(a["receita_id"]))
+        if a.get("valor") and esperado is not None and abs(float(a["valor"]) - esperado) > 0.01:
+            raise ValueError(f"o valor pago ({reais(a['valor'])}) é diferente da parcela ({reais(esperado)}): não dá "
+                             "baixa; diga a diferença ao advogado e pergunte como lançar")
+    elif op == "repasse":
+        if a.get("advogado") not in ("lucas", "danielle", "fernanda"):
+            raise ValueError("repasse pelo robô só para danielle, lucas ou fernanda; outro associado: diga que é pela tela")
+        tem_receita = any(x.get("operacao") == "receita" for x in plano_acoes)
+        if not a.get("receita_id") and not tem_receita:
+            raise ValueError("repasse vai DENTRO da receita: falta receita_id (consultada) ou a receita no mesmo plano")
+        if not (a.get("rateio") or "").strip():
+            raise ValueError("escreva o rateio do repasse (ex.: 70% Dra. Fernanda / 30% Dra. Danielle)")
+    elif op == "despesa_nova":
+        if not a.get("favorecido_id"):
+            raise ValueError("falta o favorecido (pessoa do EasyJur, consultada)")
+        if not re.match(r"^\d+(\.\d+){1,3}$", str(a.get("plano_despesa") or "")):
+            raise ValueError("plano_despesa precisa do código (ex.: 3.2.03)")
+        if str(a["plano_despesa"]).startswith("3.4.0"):
+            raise ValueError("repasse de honorários vai na receita (operacao repasse), nunca como despesa avulsa")
+        if not a.get("vencimento") or (a.get("advogado") or "") not in ADV_EJ:
+            raise ValueError("despesa nova precisa de vencimento e do advogado responsável")
+    elif op == "baixa_despesa":
+        if not a.get("despesa_id") or not a.get("pago_em"):
+            raise ValueError("baixa de despesa precisa da despesa_id (consultada) e de pago_em")
+    elif op == "processo":
+        if not a.get("processo_id") or a.get("tipo_processo") not in TIPOS_PROCESSO or not a.get("vencimento"):
+            raise ValueError("aba do processo precisa de processo_id (consultado), tipo_processo e vencimento")
+    elif op == "cancelar_despesa":
+        if not a.get("despesa_id"):
+            raise ValueError("falta a despesa_id (consultada)")
+
+
+def _pagamento(a):
+    if a.get("pago_em"):
+        return f"já pago em {_br(a['pago_em'])} por {FORMAS[a['forma']]}, conta Nubank"
+    return "a receber/pagar" + (f", vencimento {_br(a['vencimento'])}" if a.get("vencimento") else "")
+
+
+def descrever(a):
+    op = a["operacao"]
+    quem = a.get("cliente_nome_completo") or "cliente"
+    if op == "receita":
+        n = int(a.get("parcelas") or 1)
+        valor = (f"{n} parcelas de *{reais(a['valor'])}*" if n > 1 else f"*{reais(a['valor'])}*")
+        venc = f", 1º vencimento {_br(a['vencimento'])}" if n > 1 else ""
+        pag = _pagamento(a) if a.get("pago_em") else f"a receber{venc or ', vencimento ' + _br(a['vencimento'])}"
+        texto = (f"Lançar receita de {valor} de *{quem}*{' (cliente novo, cadastro junto)' if a.get('cliente_novo') else ''}"
+                 f": {pag} · {PLANOS_RECEITA[a['plano_receita']][1]} · {NOME_ADV[a['advogado']]}")
+        if a.get("rateio"):
+            texto += f" · rateio {a['rateio']}"
+    elif op == "baixa_receita":
+        v = a.get("valor") or _estado["valor_receita"].get(int(a["receita_id"]))
+        texto = (f"Dar baixa na parcela{' de *' + reais(v) + '*' if v else ''} de *{quem}* "
+                 f"(receita nº {a['receita_id']}): {_pagamento(a)}")
+    elif op == "repasse":
+        alvo = f"receita nº {a['receita_id']}" if a.get("receita_id") else "receita acima"
+        texto = (f"Repassar *{reais(a['valor'])}* a {NOME_ADV[a['advogado']]}, dentro da {alvo} (aba Repasses), "
+                 f"{'já pago em ' + _br(a['pago_em']) + ' por ' + FORMAS[a['forma']] if a.get('pago_em') else 'a pagar'}"
+                 f" · rateio {a['rateio']}")
+    elif op == "despesa_nova":
+        texto = (f"Lançar despesa de *{reais(a['valor'])}* para *{a.get('favorecido_nome') or 'favorecido'}* "
+                 f"(plano {a['plano_despesa']}): {_pagamento(a)}")
+    elif op == "baixa_despesa":
+        texto = (f"Dar baixa na despesa nº {a['despesa_id']}"
+                 f"{' de ' + (a.get('favorecido_nome') or '') if a.get('favorecido_nome') else ''}: {_pagamento(a)}")
+    elif op == "processo":
+        texto = (f"Pôr na aba Financeiro do processo ({TIPOS_PROCESSO[a['tipo_processo']]}): *{reais(a['valor'])}*, "
+                 f"{_pagamento(a) if a.get('pago_em') else 'vencimento ' + _br(a['vencimento'])}")
+    else:
+        texto = f"Cancelar (sem apagar) a despesa nº {a['despesa_id']}"
+    if a.get("descricao"):
+        texto += f" · \"{_limpo(a['descricao'], 90)}\""
+    return texto
+
+
+# ------------------------------------------------------------------ linhas 🤖 (formato do robô do EasyJur)
+def _pago(a):
+    return [f"pago {_br(a['pago_em'])}", FORMAS[a["forma"]]] if a.get("pago_em") else ["a pagar"]
+
+
+def fichas(acoes, n):
+    linhas = []
+    for a in acoes:
+        op = a["operacao"]
+        if op == "receita":
+            if a.get("cliente_novo"):
+                linhas.append(["CLIENTE", f"nome {_limpo(a['cliente_nome_completo'])}"])
+            p = ["RECEITA", f"cliente {'novo' if a.get('cliente_novo') else int(a['cliente_pessoa_id'])}",
+                 reais(a["valor"]), f"venc {_br(a['vencimento'])}"] + _pago(a)
+            if int(a.get("parcelas") or 1) > 1:
+                p.append(f"parcelas {int(a['parcelas'])}")
+            p += [f"plano {PLANOS_RECEITA[a['plano_receita']][0]}", f"advogado {ADV_EJ[a['advogado']]}",
+                  f"processo {int(a['processo_id']) if a.get('processo_id') else '-'}",
+                  f"desc {_limpo((a.get('descricao') or 'Honorários') + ('; rateio ' + a['rateio'] if a.get('rateio') else ''))}"]
+            linhas.append(p)
+        elif op == "baixa_receita":
+            linhas.append(["BAIXA", f"receita {int(a['receita_id'])}"] + _pago(a))
+        elif op == "repasse":
+            alvo = f"receita {int(a['receita_id'])}" if a.get("receita_id") else "receita lançada acima"
+            linhas.append(["REPASSE", alvo, f"advogado {ADV_EJ[a['advogado']]}", reais(a["valor"])] + _pago(a))
+        elif op == "despesa_nova":
+            linhas.append(["NOVA", f"favorecido {int(a['favorecido_id'])}", f"plano {a['plano_despesa']}",
+                           reais(a["valor"]), f"venc {_br(a['vencimento'])}"] + _pago(a)
+                          + [f"responsavel {ADV_EJ[a['advogado']]}",
+                             f"cliente {int(a['cliente_pessoa_id']) if a.get('cliente_pessoa_id') else '-'}",
+                             f"desc {_limpo(a.get('descricao') or 'Despesa do escritório')}"])
+        elif op == "baixa_despesa":
+            linhas.append(["BAIXA", f"despesa {int(a['despesa_id'])}"] + _pago(a))
+        elif op == "processo":
+            linhas.append(["PROCESSO", f"processo {int(a['processo_id'])}", f"tipo {a['tipo_processo']}",
+                           reais(a["valor"]), f"venc {_br(a['vencimento'])}"] + _pago(a)
+                          + [f"desc {_limpo(a.get('descricao') or TIPOS_PROCESSO[a['tipo_processo']])}"])
+        else:
+            linhas.append(["CANCELAR", f"despesa {int(a['despesa_id'])}"])
+    # cliente novo antes da receita dele; repasse "acima" depois da receita
+    ordem = {"CLIENTE": 0, "RECEITA": 1}
+    linhas.sort(key=lambda p: ordem.get(p[0], 2))
+    return [f"🤖 F{n} · " + " · ".join(p) for p in linhas]
+
+
+# ------------------------------------------------------------------ publicar a aprovação para o robô
+def _msgs_grupo(s, limit=150):
+    r = s.zaia.chamar("ler_grupo", grupoId=GRUPO, limit=limit) or {}
+    return sorted(r.get("mensagens") or r.get("messages") or [], key=lambda m: m.get("createdAt") or "")
+
+
+def proximo_f(s, e, agora):
+    """Maior F do dia (Belém) no grupo e no que este secretário já usou, mais 1."""
+    hoje = agora.astimezone(BRT).date()
+    maior = e.get("fin_seq", {}).get(str(hoje), 0)
+    for m in _msgs_grupo(s):
+        if ler_iso(m["createdAt"]).astimezone(BRT).date() == hoje:
+            for n in RE_F.findall(m.get("content") or ""):
+                maior = max(maior, int(n))
+    e.setdefault("fin_seq", {})
+    e["fin_seq"] = {str(hoje): maior + 1}
+    return maior + 1
+
+
+def publicar(s, acoes, aprovado_por, pedido_de, canal, e, agora):
+    """No "sim": manda o lançamento ao robô (grupo Financeiro) e guarda para avisar quando entrar."""
+    n = proximo_f(s, e, agora)
+    chave = f"F{n} de {agora.astimezone(BRT):%d/%m}"
+    resumo = [f"• {descrever(a)}" for a in acoes]
+    desc = next((_limpo(a["descricao"], 150) for a in acoes
+                 if a["operacao"] in ("repasse", "baixa_receita", "baixa_despesa") and a.get("descricao")), "")
+    pedido = NOME_ADV.get(pedido_de) or "comprovante enviado pelo cliente"
+    texto = (f"✅ F{n} lançamento aprovado por {NOME_ADV.get(aprovado_por, aprovado_por)} — ⏳ *AINDA NÃO LANÇADO* "
+             f"no EasyJur: o robô lança em até 1 hora (das 7h às 23h) e confirma aqui com 🧾 F{n}.\n"
+             f"Pedido de: {pedido}\n" + "\n".join(resumo)
+             + (f"\nDescrição: {desc}" if desc else "") + "\n" + "\n".join(fichas(acoes, n)))
+    s.zaia.chamar("enviar_mensagem_grupo", assinatura="ia", grupoId=GRUPO, texto=texto)
+    e.setdefault("fin_abertos", []).append({"chave": chave, "pedido_de": pedido_de, "canal": canal,
+                                            "resumo": [descrever(a) for a in acoes][:4], "criado": iso(agora),
+                                            "avisado": False})
+    return "mandei para o lançamento no EasyJur (o robô lança em até 1 hora, das 7h às 23h; eu aviso quando entrar)"
+
+
+def _horas_do_robo(desde, agora):
+    """Tempo dentro do horário do robô (7h às 23h, Belém) entre dois instantes, em passos de 10 min."""
+    t, total = desde, timedelta()
+    while t < agora:
+        if 7 <= t.astimezone(BRT).hour < 23:
+            total += min(timedelta(minutes=10), agora - t)
+        t += timedelta(minutes=10)
+    return total
+
+
+def acompanhar(s, e, agora):
+    """A cada 2 min: quando o robô confirmar (🧾), avisa quem pediu no privado; se demorar, avisa uma vez."""
+    abertos = e.get("fin_abertos") or []
+    if not abertos:
+        return
+    ultimo = _estado["acompanhado_em"]
+    if ultimo and agora - ultimo < INTERVALO_ACOMPANHAR:
+        return
+    _estado["acompanhado_em"] = agora
+    import secretario_ia as sec
+    grupo = "\n".join(m.get("content") or "" for m in _msgs_grupo(s, 100) if m.get("sender") != "CONTACT")
+    for ab in list(abertos):
+        criado = ler_iso(ab["criado"])
+        m = re.search(rf"🧾\s*\*?{re.escape(ab['chave'])}\*?[^\n]*", grupo)
+        tel = sec.ADVS.get(ab["pedido_de"] or "", {}).get("tel")
+        if m:
+            abertos.remove(ab)
+            if ab["canal"] == "privado" and tel:
+                extra = m.group(0).split("—", 1)[1].strip() if "—" in m.group(0) else ""
+                s.enviar_interno(tel, f"{sec.MARCA} ✅ Entrou no EasyJur: " + "; ".join(ab["resumo"])
+                                 + (f"\n_{extra[:200]}_" if extra else ""))
+            continue
+        if agora - criado > JANELA_ABERTOS:
+            abertos.remove(ab)
+            continue
+        if not ab["avisado"] and _horas_do_robo(criado, agora) > AVISO_SEM_ROBO:
+            ab["avisado"] = True
+            texto = (f"{sec.MARCA} ⏳ O lançamento que você aprovou ainda não entrou no EasyJur ("
+                     + "; ".join(ab["resumo"])[:300] + "). O robô segue tentando; se houver erro, o Dr. Lucas é avisado.")
+            if tel:
+                s.enviar_interno(tel, texto)
+            else:
+                s.zaia.chamar("enviar_mensagem_grupo", assinatura="ia", grupoId=GRUPO, texto=texto)
+
+
+# ------------------------------------------------------------------ o grupo Financeiro Escritório
+def quem_no_grupo(m):
+    if m.get("sender") == "CONTACT":
+        n = norm(m.get("senderName"))
+        return next((k for k in ("danielle", "fernanda", "lucas") if k in n), None)
+    if m.get("sender") == "USER":
+        r = re.match(r"^\*dra?\.?\s*(danielle|fernanda|lucas)", norm(m.get("content")))
+        return r.group(1) if r else None
+    return None
+
+
+def sem_assinatura(t):
+    return re.sub(r"^\s*\*[^*\n]{1,40}\*\s*:[ \t]*\n?", "", t or "", count=1)
+
+
+def e_aviso_comprovante(m):
+    return m.get("sender") != "CONTACT" and (m.get("content") or "").lstrip().startswith(TITULO_COMPROVANTE)
+
+
+def contexto_grupo(msgs, novas, quem, e, agora, aviso=False):
+    import secretario_ia as sec
+    a = agora.astimezone(BRT)
+    linhas = [f"Agora: {a:%d/%m/%Y %H:%M} (Belém).",
+              "CANAL: grupo de WhatsApp \"Financeiro Escritório\" (os três advogados). Aqui você só trata financeiro "
+              "e só propõe ações do tipo lancamento. Qualquer um dos três aprova com 'sim'.",
+              ("NOVIDADE: aviso automático de COMPROVANTE DE CLIENTE (não é pedido de advogado): confira o cadastro e "
+               "as receitas em aberto e proponha a baixa ou a receita." if aviso
+               else f"Quem escreveu: {sec.ADVS[quem]['nome']} (chave '{quem}')."), ""]
+    plano = e["planos"].get("grupo")
+    if plano:
+        linhas += ["PLANO DO GRUPO ESPERANDO O 'SIM':", sec.render_plano(plano, quem).split("\n\n👉")[0], ""]
+    linhas.append("CONVERSA RECENTE NO GRUPO (antigas primeiro):")
+    ids = {m.get("id") for m in novas}
+    for m in [x for x in msgs if x.get("id") not in ids][-25:]:
+        k = quem_no_grupo(m)
+        q = ler_iso(m["createdAt"]).astimezone(BRT)
+        rot = sec.ADVS[k]["nome"] if k else "SISTEMA"
+        linhas.append(f"[{q:%d/%m %H:%M}] {rot}: {sec.mascarar(sem_assinatura(sec.texto_msg(m)))[:600]}")
+    linhas += ["", "MENSAGENS NOVAS (responda a estas):"]
+    linhas += [f"- {sec.mascarar(sem_assinatura(sec.texto_msg(m)))[:3000]}" for m in novas]
+    return "\n".join(linhas)
+
+
+def rodada_grupo(s, cliente, e, agora):
+    """Lê o grupo Financeiro a cada volta e atende os advogados (e os avisos de comprovante de cliente)."""
+    import secretario_ia as sec
+    msgs = _msgs_grupo(s, 40)
+    visto = e.get("visto_grupo")
+    if visto is None:
+        e["visto_grupo"] = e["grupo_desde"] = iso(agora)
+        return
+    novas = [m for m in msgs if ler_iso(m["createdAt"]) > ler_iso(visto)]
+    dos_adv = [m for m in novas if quem_no_grupo(m)]
+    if dos_adv:
+        if agora - ler_iso(dos_adv[-1]["createdAt"]) < sec.ESPERA_RAJADA:
+            return
+        quem = quem_no_grupo(dos_adv[-1])
+        resposta = atender_grupo(s, cliente, quem, msgs, dos_adv, e, agora)
+        e["visto_grupo"] = dos_adv[-1]["createdAt"]  # só depois de atender: se falhar, tenta de novo
+        if resposta:
+            s.zaia.chamar("enviar_mensagem_grupo", assinatura="ia", grupoId=GRUPO, texto=resposta[:4000])
+        sec.contar_pedido(e, agora)
+        return
+    if novas:
+        e["visto_grupo"] = max(visto, novas[-1]["createdAt"])
+    # aviso de comprovante de cliente: um por vez, só quando não há plano do grupo esperando o "sim"
+    feitos = e.setdefault("avisos_feitos", [])
+    desde = ler_iso(e.get("grupo_desde") or visto)
+    avisos = [m for m in msgs if e_aviso_comprovante(m) and m.get("id") not in feitos
+              and ler_iso(m["createdAt"]) > desde]
+    if avisos and not e["planos"].get("grupo"):
+        m = avisos[0]
+        resposta = sec.conversar(s, cliente, "lucas", msgs, [m], e, agora, canal="grupo",
+                                 contexto_pronto=contexto_grupo(msgs, [m], "lucas", e, agora, aviso=True))
+        feitos.append(m.get("id"))
+        del feitos[:-60]
+        if resposta:
+            s.zaia.chamar("enviar_mensagem_grupo", assinatura="ia", grupoId=GRUPO, texto=resposta[:4000])
+        if e["planos"].get("grupo"):
+            e["planos"]["grupo"]["pedido_de"] = None  # pedido do cliente: o aviso de "entrou" fica no grupo
+        sec.contar_pedido(e, agora)
+
+
+def atender_grupo(s, cliente, quem, msgs, novas, e, agora):
+    import secretario_ia as sec
+    texto = "\n".join(sem_assinatura(sec.texto_msg(m)) for m in novas)
+    plano = e["planos"].get("grupo")
+    if plano and sec.plano_vencido(plano, agora):
+        e["planos"].pop("grupo", None)
+        plano = None
+    if plano and sec.so_sim(texto):
+        e["planos"].pop("grupo", None)
+        return sec.executar_plano(s, plano.get("pedido_de") or quem, plano, e, agora, aprovado_por=quem)
+    if plano and sec.so_nao(texto):
+        e["planos"].pop("grupo", None)
+        return f"{sec.MARCA} Combinado, não lancei nada."
+    if not plano and sec.so_sim(texto) and len(texto) <= 12:
+        return None
+    return sec.conversar(s, cliente, quem, msgs, novas, e, agora, canal="grupo",
+                         contexto_pronto=contexto_grupo(msgs, novas, quem, e, agora))

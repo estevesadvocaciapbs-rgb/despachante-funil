@@ -139,15 +139,20 @@ def resolvido_pelo_codigo(texto, quem):
     return False
 
 
+def em_teste_do_fechador(m, quem):
+    if quem != "lucas":
+        return False
+    import sys
+    fechador = sys.modules.get("fechador")
+    d = sys.modules.get("despachante") or sys.modules.get("__main__")
+    return bool(fechador and d and hasattr(d, "ler_iso") and fechador.no_teste(m.get("createdAt"), d))
+
+
 def pedido_no_privado(m, quem):
     if m.get("sender") != "CONTACT":
         return False
-    if quem == "lucas":
-        import sys
-        fechador = sys.modules.get("fechador")
-        d = sys.modules.get("despachante") or sys.modules.get("__main__")
-        if fechador and d and hasattr(d, "ler_iso") and fechador.no_teste(m.get("createdAt"), d):
-            return False  # resposta do Dr. Lucas no teste do fechador, não pedido ao Secretário
+    if em_teste_do_fechador(m, quem):
+        return False  # resposta do Dr. Lucas no teste do fechador, não pedido ao Secretário
     tipo = m.get("contentType")
     if tipo in ("IMAGE", "DOCUMENT", "PTT", "AUDIO"):
         return True  # comprovante, documento ou áudio transcrito: precisa de IA
@@ -198,7 +203,14 @@ def chamar_claude():
 
 
 def avisar_financeiro():
-    """Sinal só para a rotina financeira: mensagem nova de advogado no grupo do financeiro."""
+    """Sinal só para a rotina financeira: mensagem nova de advogado no grupo do financeiro.
+    Com o secretário com IA no ar (D54), o financeiro é dele: não acorda a rotina da nuvem."""
+    try:
+        import secretario_ia
+        if secretario_ia.cuida_dos_privados():
+            return True
+    except Exception:
+        pass
     agora = datetime.now(timezone.utc).replace(microsecond=0)
     conteudo = json.dumps({"ultimo_pedido": agora.isoformat().replace("+00:00", "Z")}) + "\n"
     return gravar_no_ramo(ARQUIVO_FINANCEIRO, conteudo, "sinal: pedido no grupo do financeiro")
@@ -508,10 +520,10 @@ def pendencias_detalhadas(msgs, agora):
         quem = _quem(texto)
         if "⟨ ⟩" in texto:
             falta = RE_FALTA.search(texto)
-            estado, tipo = (f"esperando dado ({'falta ' + falta.group(1).strip() if falta else 'campo com ⟨ ⟩'}) → "
-                            f"*EDITAR F{n}: dado que falta*"), "dado"
+            estado, tipo = (f"falta um dado ({falta.group(1).strip() if falta else 'campo em branco'}): me diga qual é"
+                            ), "dado"
         else:
-            estado, tipo = f"esperando confirmação → *OK F{n}* · *EDITAR F{n}: ajuste* · *NÃO F{n}*", "confirmacao"
+            estado, tipo = "esperando o seu ok: posso lançar?", "confirmacao"
         itens.append((chave, f"• *{chave}*{' — ' + quem if quem else ''}: {estado}", tipo, tel_de_quem_pediu(texto)))
     return itens
 
@@ -550,8 +562,8 @@ def lembrar_pedintes(zaia, msgs, agora):
         if not novos_itens:
             continue
         texto = (f"{LEMBRETE}*\n" + "\n".join(l for _, l in novos_itens)
-                 + "\n_O rascunho está no grupo Financeiro Escritório. Responda lá (ou aqui mesmo) com o código: "
-                 "OK F[n] para lançar · EDITAR F[n]: ajuste · NÃO F[n] para descartar. A confirmação sai no grupo._")
+                 + "\n_O resumo está no grupo Financeiro Escritório. Responda aqui mesmo, do seu jeito: \"pode lançar\", "
+                 "\"não precisa\" ou o que mudar._")
         try:
             zaia.chamar("enviar_mensagem", assinatura="ia", numero=tel, texto=texto)
             _estado["lembrados"].update(c for c, _ in novos_itens)
@@ -584,9 +596,9 @@ def avisar_pendencias(zaia, msgs, agora):
     if not itens:
         return
     texto = (cab + "\n" + "\n".join(linha for _, linha in itens)
-             + "\n_Despesa aprovada é lançada no EasyJur pelo robô e confirmada no grupo Financeiro com 🧾. "
-             "Para resolver, responda o código no grupo Financeiro (ex.: NÃO F4 · EDITAR F4: ajuste) ou ignore "
-             "se já foi resolvido._")
+             + "\n_O robô do EasyJur lança o que foi aprovado e confirma no grupo Financeiro com 🧾. Para resolver, "
+             "me diga aqui o que fazer (ex.: \"esse pode cancelar\" ou \"o valor certo é 300\") ou ignore se já foi "
+             "resolvido._")
     try:
         zaia.chamar("enviar_mensagem", assinatura="ia", numero=LUCAS_TEL, texto=texto)
         _log(f"aviso de pendências do financeiro: {len(itens)} item(ns)")
@@ -630,6 +642,8 @@ def rodada(zaia, agora=None, contagem=None, conversas_lidas=None):
     _estado["ultima"] = agora
     atualizar_despesas(zaia, agora)
     achou = 0
+    import secretario_ia  # 03/12: texto e áudio dos privados ficam com o secretário com IA (tempo real)
+    com_ia = secretario_ia.cuida_dos_privados()  # 02/12 (D54): o financeiro também (privados e grupo Financeiro)
     for tel, quem in PRIVADOS.items():
         try:
             msgs = (conversas_lidas or {}).get(tel)
@@ -646,12 +660,11 @@ def rodada(zaia, agora=None, contagem=None, conversas_lidas=None):
             recentes = novos(msgs, _estado["desde"], "p" + tel)
             if tel == LUCAS_TEL and recentes:
                 olhar_autocorrecao(recentes, agora)
-            if any(m.get("sender") == "CONTACT" and pedido_financeiro(m.get("content")) for m in recentes):
-                _estado["fin_pendente"] = True  # pedido de financeiro no privado: acorda a rotina financeira
-            import secretario_ia  # 03/12: texto e áudio dos privados ficam com o secretário com IA (tempo real)
-            com_ia = secretario_ia.cuida_dos_privados()
+            if not com_ia and any(m.get("sender") == "CONTACT" and pedido_financeiro(m.get("content"))
+                                  for m in recentes):
+                _estado["fin_pendente"] = True  # sem o secretário no ar: acorda a rotina financeira da nuvem
             achou += sum(1 for m in recentes if pedido_no_privado(m, quem)
-                         and not (com_ia and m.get("contentType") not in secretario_ia.MIDIA_DA_NUVEM))
+                         and not (com_ia and secretario_ia.cuida(m)))
         except Exception as erro:
             _log(f"privado ({quem}) não lido: {type(erro).__name__}")
     for g in GRUPOS:
@@ -666,8 +679,8 @@ def rodada(zaia, agora=None, contagem=None, conversas_lidas=None):
             _log(f"grupo não lido: {type(erro).__name__}")
     try:  # grupo do financeiro: qualquer mensagem de advogado (pedido, comprovante, OK F3) acorda só o financeiro
         msgs = (zaia.chamar("ler_grupo", grupoId=GRUPO_FINANCEIRO, limit=15) or {}).get("mensagens", [])
-        if any(e_advogado_em_grupo(m) for m in novos(msgs, _estado["desde"], GRUPO_FINANCEIRO)):
-            _estado["fin_pendente"] = True
+        if any(e_advogado_em_grupo(m) for m in novos(msgs, _estado["desde"], GRUPO_FINANCEIRO)) and not com_ia:
+            _estado["fin_pendente"] = True  # com o secretário no ar, o grupo do financeiro é dele (D54)
     except Exception as erro:
         _log(f"grupo do financeiro não lido: {type(erro).__name__}")
     if _estado["fin_pendente"] and not (_estado["fin_chamado_em"]

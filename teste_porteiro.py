@@ -175,7 +175,7 @@ GRUPO18 = [
 manha = _dt(2026, 10, 22, 11, 5, tzinfo=timezone.utc)  # 08:05 em Belém
 itens = dict(p.pendencias_financeiro(GRUPO18, manha))
 assert set(itens) == {"F4 de 21/10", "F5 de 21/10", "F6 de 21/10"}, itens
-assert "esperando dado (falta forma de pagamento)" in itens["F4 de 21/10"] and "CODELAW Laura" in itens["F4 de 21/10"]
+assert "falta um dado (forma de pagamento)" in itens["F4 de 21/10"] and "CODELAW Laura" in itens["F4 de 21/10"]
 assert "entra no próximo lançamento automático" in itens["F5 de 21/10"]  # aprovada depois das 22h de ontem
 assert "Dr. Lucas Seoane" in itens["F6 de 21/10"]  # favorecido no meio da linha dos "Dados finais"
 # no dia seguinte, sem 🧾, vira alerta de atraso
@@ -239,7 +239,7 @@ assert not z.enviadas
 p.lembrar_pedintes(z, z.grupos["claude-grupo-18"], manha)
 destinos = [t for t, _ in z.enviadas]
 assert destinos == [DANI_TEL, p.LUCAS_TEL], destinos
-assert z.enviadas[0][1].startswith(p.LEMBRETE) and "*F4 de 21/10*" in z.enviadas[0][1] and "OK F[n]" in z.enviadas[0][1]
+assert z.enviadas[0][1].startswith(p.LEMBRETE) and "*F4 de 21/10*" in z.enviadas[0][1] and "do seu jeito" in z.enviadas[0][1]
 assert "cópia" in z.enviadas[1][1]
 p.lembrar_pedintes(z, z.grupos["claude-grupo-18"], manha.replace(hour=14))
 assert len(z.enviadas) == 2  # uma vez por F
@@ -251,7 +251,7 @@ _g = [mg("AGENT", "*Annie*:\n💰 *LANÇAMENTO F30* — Receita no EasyJur\nPedi
          "Cliente: Graciele Silva Mendes (id 1)\n👉 Confirme: *OK F30*", "2026-11-12T13:00:00.000Z")]
 z = FakeZEnvio({"claude-grupo-18": _g}); p._estado["lembrados"] = set()
 p.lembrar_pedintes(z, _g, _dt(2026, 11, 12, 16, 30, tzinfo=timezone.utc))
-assert [t for t, _ in z.enviadas] == [FERN] and "esperando confirmação" in z.enviadas[0][1]
+assert [t for t, _ in z.enviadas] == [FERN] and "esperando o seu ok" in z.enviadas[0][1]
 print("OK — lembrete do rascunho parado vai a quem pediu (cópia ao Dr. Lucas só quando falta dado)")
 
 # 23/10: pedido de mensagem programada ao cliente, escrito do jeito natural, também acorda as rotinas

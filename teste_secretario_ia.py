@@ -235,14 +235,13 @@ ok(not e["recados"], "recado respondido continua aberto")
 ctx = modelo.recebido[-2]["messages"][0]["content"]
 ok("RECADOS ABERTOS PARA ELE" in ctx and f"recado_id {rid}" in ctx, "recado aberto não foi no contexto dela")
 
-# 9. comandos de formato fixo, financeiro e foto ficam com o código de sempre
+# 9. comandos de formato fixo e foto que não é comprovante ficam com o código de sempre (financeiro: D54, outro teste)
 n_modelo = len(modelo.recebido)
 for t, tipo in (("OK 1234", "CHAT"), ("PASTA D3", "CHAT"), ("OK D7", "CHAT"), ("NÃO D7", "CHAT"),
-                ("CLIENTE D7: pode trazer amanhã", "CHAT"), ("lança a receita do cliente no financeiro", "CHAT"),
-                ("", "IMAGE")):
+                ("CLIENTE D7: pode trazer amanhã", "CHAT"), ("", "IMAGE"), ("foto de um documento de identidade", "IMAGE")):
     z.msg(LUCAS, "CONTACT", t, AGORA[0] + timedelta(seconds=5), tipo=tipo)
     volta(30)
-ok(len(modelo.recebido) == n_modelo, "o secretário pegou comando fixo, financeiro ou foto")
+ok(len(modelo.recebido) == n_modelo, "o secretário pegou comando fixo ou foto")
 
 # 10. autocorreção: a lição entra nas instruções das próximas conversas, sem dado de cliente
 modelo.roteiro = [[bloco_ferramenta("registrar_licao", {"licao": "Recado à Dra. Danielle sempre com o horário. "
