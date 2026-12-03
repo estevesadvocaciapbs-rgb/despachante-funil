@@ -1,0 +1,393 @@
+"""Controladoria, itens 4, 5 e 6 (pedido do Dr. Lucas em 27/11/2026, feitos em 03/12). Sem IA.
+
+4. Confirmação de protocolo: prazo (agenda PRAZO) concluído no EasyJur sem arquivo novo na pasta do cliente no
+   Drive nem no GED (do processo ou do próprio prazo) vira aviso ao responsável, UMA vez só por prazo.
+   "Arquivo novo" = criado ou editado desde o cadastro do prazo, em qualquer subpasta da pasta do cliente, fora de
+   "Docs de Prova" (lá ficam os documentos que o cliente manda). Quem olha o Drive é a ponte do Google Agenda
+   (ação "arquivos_desde", versão 3). Sem a ponte nova o prazo fica "não conferido": não vai aviso a ninguém (para
+   não avisar à toa) e o relatório da semana mostra quantos ficaram sem conferir.
+5. Publicação parada: publicação pendente no EasyJur (sem LIDA) e sem prazo cadastrado há mais de 24 h vira alerta
+   ao responsável; com mais de 48 h vai também ao Dr. Lucas. A data de cadastro do EasyJur vem sem hora, então a
+   conta começa no fim do dia do cadastro (garante as 24 h e as 48 h). Cópias da mesma publicação (mesmo processo
+   e mesmo dia de disponibilização) contam uma vez; se uma delas foi lida ou ganhou prazo, a família sai da lista.
+   Responsável = dono do nome monitorado (Dra. Danielle, Dra. Fernanda); nome sem dono vai ao Dr. Lucas.
+   Os itens 4 e 5 vão JUNTOS: uma mensagem por pessoa por dia útil, entre 15h e 18h de Belém, só se houver algo.
+6. Relatório semanal ao privado do Dr. Lucas, sexta entre 16h e 19h: prazos cumpridos (e quantos depois do fatal),
+   vencidos em aberto, sem responsável, publicações paradas e protocolo sem peça.
+
+Toda mensagem começa com "📌 *Controladoria" e sai com a assinatura das outras automáticas (assinatura="ia").
+Antes de enviar, confere no privado se a de hoje (ou o aviso daquele prazo) já foi.
+Gasto no EasyJur: cerca de 3 listagens por dia + 2 consultas ao GED por prazo concluído sem arquivo no Drive;
+o relatório da sexta, mais 4 a 6 listagens. Repositório PÚBLICO: o log leva só contagens.
+"""
+import json
+import os
+import re
+from datetime import date, datetime, timedelta, timezone
+
+import controladoria
+import secretaria
+from retorno import ADVOGADOS
+
+BRT = timezone(timedelta(hours=-3))
+LUCAS = 344268
+NOMES_MONITORADOS = {"17065673": 344269, "17161964": 344269, "26088398": 378457}   # idNome → advogada (audiencias.py)
+HORA_ALERTA = (15, 18)
+HORA_SEMANA = (16, 19)
+INICIO_DIA = "📌 *Controladoria · pendências"
+INICIO_SEMANA = "📌 *Controladoria · semana"
+JANELA_PUB = 15            # dias de disponibilização olhados (o acervo antigo pendente não entra)
+JANELA_PROT = 7            # prazos concluídos nos últimos 7 dias
+FOLGA_PROT = 1             # o aviso de protocolo só sai a partir do dia seguinte à conclusão
+MAX_LINHAS = 20
+MARCA_PZ = re.compile(r"🔖 PZ-(\d+)")
+
+_estado = {"dia": None, "semana": None}
+_mem = {}
+
+
+def _log(msg):
+    print(f"[{datetime.now(BRT):%d/%m %H:%M:%S}] controladoria (alertas): {msg}", flush=True)
+
+
+_texto, _data = controladoria._texto, controladoria._data
+
+
+# ---------------------------------------------------------------- estado (avisos de protocolo já dados)
+def _arquivo():
+    pasta = os.environ.get("ESTADO_DIR") or (os.path.expanduser("~/despachante/estado")
+                                             if os.environ.get("PLANTAO_LOCAL") == "vps" else "")
+    return os.path.join(pasta, "controladoria_alertas.json") if pasta else ""
+
+
+def ler_estado():
+    try:
+        import banco
+        if banco.disponivel():
+            e = banco.ler_estado("controladoria_alertas")
+            if e is not None:
+                return dict({"protocolo": {}}, **e)
+    except Exception:
+        pass
+    arq = _arquivo()
+    if arq and os.path.exists(arq):
+        try:
+            with open(arq, encoding="utf-8") as f:
+                return dict({"protocolo": {}}, **json.load(f))
+        except (OSError, ValueError):
+            pass
+    return dict({"protocolo": {}}, **json.loads(json.dumps(_mem)))
+
+
+def gravar_estado(e, hoje):
+    corte = (hoje - timedelta(days=60)).isoformat()
+    e["protocolo"] = {k: v for k, v in e.get("protocolo", {}).items() if v >= corte}
+    _mem.clear()
+    _mem.update(json.loads(json.dumps(e)))
+    try:
+        import banco
+        if banco.disponivel():
+            banco.gravar_estado("controladoria_alertas", e)
+    except Exception:
+        pass
+    arq = _arquivo()
+    if arq:
+        os.makedirs(os.path.dirname(arq), exist_ok=True)
+        with open(arq + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(e, f, ensure_ascii=False)
+        os.replace(arq + ".tmp", arq)
+
+
+def mensagens_do_privado(zaia, tel):
+    conv = (zaia.chamar("buscar_conversa_por_telefone", telefone=tel) or {}).get("conversa")
+    if not conv:
+        return []
+    return [m for m in (zaia.chamar("ler_conversa", conversaId=conv["id"]) or {}).get("messages", [])
+            if m.get("sender") != "CONTACT"]
+
+
+def ja_enviado(msgs, inicio, hoje):
+    return any(secretaria.sem_assinatura(m.get("content")).startswith(inicio)
+               and secretaria.ler_iso(m["createdAt"]).astimezone(BRT).date() == hoje for m in msgs)
+
+
+def prazos_ja_avisados(msgs):
+    return {x for m in msgs for x in MARCA_PZ.findall(m.get("content") or "")}
+
+
+# ---------------------------------------------------------------- 5. publicações paradas
+def dono(pub):
+    return NOMES_MONITORADOS.get(str(pub.get("idNome") or ""), LUCAS)
+
+
+def publicacoes_da_janela(ej, hoje):
+    itens = []
+    for pagina in range(1, 11):
+        r = ej.chamar("list_publicacoes", data_disponibilizacao_inicio=(hoje - timedelta(days=JANELA_PUB)).isoformat(),
+                      data_disponibilizacao_fim=hoje.isoformat(), page=pagina, page_size=100) or {}
+        itens += r.get("data") or []
+        if pagina >= int((r.get("meta") or {}).get("total_pages") or 1):
+            break
+    return itens
+
+
+def publicacoes_paradas(pubs, hoje):
+    """[{'pub','dono','dias'}]: famílias (processo + dia) todas pendentes, sem prazo, cadastradas há 2+ dias
+    (= mais de 24 h contadas do fim do dia do cadastro). 'dias' 3+ = mais de 48 h."""
+    familias = {}
+    for p in pubs:
+        chave = (str(p.get("numProcesso") or p.get("codPublicacao")), str(p.get("dataDisponibilizacao"))[:10])
+        familias.setdefault(chave, []).append(p)
+    paradas = []
+    for membros in familias.values():
+        if any(p.get("status") != "A" or p.get("lida") or int(p.get("prazo_cadastrado") or 0) for p in membros):
+            continue
+        matriz = next((p for p in membros if not p.get("codPublicacaoVinculada")), membros[0])
+        cad = _data(matriz.get("dataCadastro") or matriz.get("dataDisponibilizacao"))
+        if not cad:
+            continue
+        dias = (hoje - cad).days
+        if dias >= 2:
+            paradas.append({"pub": matriz, "dono": dono(matriz), "dias": dias})
+    paradas.sort(key=lambda x: (-x["dias"], str(x["pub"].get("numProcesso"))))
+    return paradas
+
+
+def linha_pub(x):
+    p = x["pub"]
+    cad = _data(p.get("dataCadastro") or p.get("dataDisponibilizacao"))
+    onde = _texto(p.get("varaDescricao") or p.get("orgao"))[:60]
+    return f"• {cad:%d/%m} · Proc. {p.get('numProcesso') or 's/ número'} · {onde} (há {x['dias']} dias)"
+
+
+# ---------------------------------------------------------------- 4. confirmação de protocolo
+def prazos_concluidos(ej, inicio, fim):
+    itens = []
+    for pagina in range(1, 11):
+        r = ej.chamar("list_agenda", tipo="PRAZO", status="C", data_conclusao_inicio=inicio.isoformat(),
+                      data_conclusao_fim=fim.isoformat(), page=pagina, page_size=100) or {}
+        itens += r.get("data") or []
+        if pagina >= int((r.get("meta") or {}).get("total_pages") or 1):
+            break
+    # etapas de workflow ficam de fora: conta o prazo principal
+    return [i for i in itens if not int(i.get("id_principal") or 0)]
+
+
+def _quando_arquivo(a):
+    for k in ("created_at", "data_cadastro", "dataCadastro", "data", "criado", "updated_at"):
+        d = _data(a.get(k))
+        if d:
+            return d
+    return None
+
+
+def ged_tem_arquivo(ej, modulo, id_modulo, desde):
+    if not id_modulo:
+        return False
+    try:
+        arqs = (ej.chamar("list_ged", modulo=modulo, id_modulo=int(id_modulo), page_size=50) or {}).get("data") or []
+    except Exception as erro:
+        if type(erro).__name__ == "OrcamentoEasyJur":
+            raise
+        return False
+    return any((_quando_arquivo(a) or desde) >= desde for a in arqs)
+
+
+def drive_padrao(nome, desde):
+    import agenda_google
+    return agenda_google.arquivos_desde(nome, desde)
+
+
+def conferir_protocolo(ej, item, drive):
+    """'ok' (tem arquivo novo), 'sem_peca', 'sem_pasta' (não achou a pasta do cliente nem arquivo no GED) ou
+    'nao_conferido' (ponte do Drive fora ou desatualizada e nada no GED)."""
+    conclusao = _data(item.get("data_conclusao")) or date.today()
+    desde = _data(item.get("data_cadastro")) or conclusao - timedelta(days=30)
+    desde = max(desde, conclusao - timedelta(days=60))
+    nome = _texto(item.get("nome_cliente"))
+    resp = None
+    if nome:
+        try:
+            resp = drive(nome, desde)
+        except Exception as erro:
+            if not _estado.get("ponte_falhou"):
+                _log(f"ponte do Drive recusou: {type(erro).__name__} (os prazos ficam sem conferir)")
+            _estado["ponte_falhou"] = True
+            resp = None
+    if resp and resp.get("arquivos"):
+        return "ok"
+    if ged_tem_arquivo(ej, "agenda", item.get("id"), desde) or ged_tem_arquivo(ej, "processos", item.get("processo"), desde):
+        return "ok"
+    if resp is None:
+        return "nao_conferido" if nome else "sem_pasta"
+    return "sem_peca" if resp.get("pastas") else "sem_pasta"
+
+
+def protocolos_sem_peca(ej, inicio, fim, drive, ja=()):
+    """[(item, situação)] dos prazos concluídos entre inicio e fim sem peça; situação 'nao_conferido' também volta."""
+    saida = []
+    for item in prazos_concluidos(ej, inicio, fim):
+        if str(item.get("id")) in ja:
+            continue
+        s = conferir_protocolo(ej, item, drive)
+        if s != "ok":
+            saida.append((item, s))
+    return saida
+
+
+def linha_prot(item, situacao):
+    concl = _data(item.get("data_conclusao"))
+    cliente = _texto(item.get("nome_cliente")).title() or "sem cliente"
+    desc = (secretaria.texto_da_descricao(item.get("descricao")) or "").splitlines()
+    desc = _texto(desc[0] if desc else "")[:90]
+    obs = " · _pasta do cliente não achada no Drive_" if situacao == "sem_pasta" else ""
+    return f"• concluído {concl:%d/%m} · {cliente} · {desc}{obs} 🔖 PZ-{item.get('id')}"
+
+
+def resp_do_prazo(item):
+    return item.get("id_advogado") if item.get("id_advogado") in ADVOGADOS else LUCAS
+
+
+# ---------------------------------------------------------------- mensagem do dia
+def _lista(linhas):
+    extra = len(linhas) - MAX_LINHAS
+    return "\n".join(linhas[:MAX_LINHAS]) + (f"\n_… e mais {extra}._" if extra > 0 else "")
+
+
+def mensagem_dia(adv_id, hoje, pubs, escalonadas, prots, nomes):
+    blocos = []
+    if pubs:
+        blocos.append("⏳ *Publicações sem LIDA nem PRAZO* (há mais de 24 h)\n" + _lista([linha_pub(x) for x in pubs])
+                      + "\n_Responda LIDA ou PRAZO no resumo das 7h30, ou trate na tela de Publicações._")
+    if escalonadas:
+        por = {}
+        for x in escalonadas:
+            por.setdefault(x["dono"], []).append(x)
+        partes = [f"👤 *{nomes.get(k, 'Sem dono')}*\n" + _lista([linha_pub(x) for x in v])
+                  for k, v in sorted(por.items(), key=lambda kv: nomes.get(kv[0], ""))]
+        blocos.append("🔺 *Paradas há mais de 48 h* (já avisadas ao responsável)\n" + "\n".join(partes))
+    if prots:
+        blocos.append("📁 *Protocolo a confirmar* (prazo concluído sem peça nova na pasta do cliente nem no GED)\n"
+                      + _lista([linha_prot(i, s) for i, s in prots])
+                      + "\n_Se já protocolou, salve a peça na pasta do cliente no Drive. Este aviso vem uma vez só._")
+    if not blocos:
+        return None
+    adv = ADVOGADOS[adv_id]
+    partes = controladoria.em_partes(f"{INICIO_DIA} de {hoje:%d/%m}*", f"_{adv['nome']}, o que ainda espera você:_",
+                                     blocos, "")
+    return [p.rstrip() for p in partes]
+
+
+def rodada_dia(zaia, ej, hoje, drive, enviar=True):
+    nomes = {k: v["nome"] for k, v in ADVOGADOS.items()}
+    paradas = publicacoes_paradas(publicacoes_da_janela(ej, hoje), hoje)
+    estado = ler_estado()
+    msgs = {k: mensagens_do_privado(zaia, v["tel"]) for k, v in ADVOGADOS.items()}
+    for x in {x for m in msgs.values() for x in prazos_ja_avisados(m)}:   # aviso dado por outro plantão
+        estado["protocolo"].setdefault(x, hoje.isoformat())
+    ja = set(estado["protocolo"])
+    inicio = hoje - timedelta(days=JANELA_PROT)
+    fim = hoje - timedelta(days=FOLGA_PROT)
+    prots = protocolos_sem_peca(ej, inicio, fim, drive, ja)
+    nao_conf = sum(1 for _, s in prots if s == "nao_conferido")
+    prots = [(i, s) for i, s in prots if s != "nao_conferido"]
+    enviados = 0
+    for adv_id, adv in ADVOGADOS.items():
+        meus = [x for x in paradas if x["dono"] == adv_id]
+        esc = [x for x in paradas if x["dono"] != LUCAS and x["dias"] >= 3] if adv_id == LUCAS else []
+        meus_prots = [(i, s) for i, s in prots if resp_do_prazo(i) == adv_id]
+        textos = mensagem_dia(adv_id, hoje, meus, esc, meus_prots, nomes)
+        if not textos or not enviar or ja_enviado(msgs[adv_id], INICIO_DIA, hoje):
+            continue
+        for t in textos:
+            zaia.chamar("enviar_mensagem", assinatura="ia", numero=adv["tel"], texto=t)
+        for i, _ in meus_prots:
+            estado["protocolo"][str(i.get("id"))] = hoje.isoformat()
+        enviados += 1
+    gravar_estado(estado, hoje)
+    _log(f"{enviados} mensagem(ns); publicações paradas {len(paradas)} "
+         f"(mais de 48 h {sum(1 for x in paradas if x['dias'] >= 3)}); protocolo sem peça {len(prots)}, "
+         f"não conferido {nao_conf}")
+    return enviados
+
+
+# ---------------------------------------------------------------- 6. relatório semanal
+def vencidos_abertos(ej):
+    itens = []
+    for pagina in range(1, 6):
+        r = ej.chamar("list_agenda", tipo="PRAZO", status="AT", page=pagina, page_size=100) or {}
+        itens += r.get("data") or []
+        if pagina >= int((r.get("meta") or {}).get("total_pages") or 1):
+            break
+    return [i for i in itens if not int(i.get("id_principal") or 0)]
+
+
+def mensagem_semana(hoje, cumpridos, vencidos, sem_resp, paradas, prots, nao_conf, nomes):
+    segunda = hoje - timedelta(days=hoje.weekday())
+    atraso = sum(1 for i in cumpridos if (_data(i.get("data_conclusao")) or hoje) > (_data(i.get("data_fim")) or hoje))
+    por_dono = {}
+    for x in paradas:
+        por_dono[x["dono"]] = por_dono.get(x["dono"], 0) + 1
+    quem = ", ".join(f"{nomes.get(k, '?')} {n}" for k, n in sorted(por_dono.items(), key=lambda kv: -kv[1]))
+    linhas = [f"{INICIO_SEMANA} de {segunda:%d/%m} a {hoje:%d/%m}*", "_Dr. Lucas, o resumo da controladoria:_", "",
+              f"✅ Prazos cumpridos: *{len(cumpridos)}*" + (f" ({atraso} depois da data fatal)" if atraso else ""),
+              f"🔴 Vencidos em aberto: *{len(vencidos)}*",
+              f"⚠️ Sem responsável: *{len(sem_resp)}*",
+              f"⏳ Publicações paradas há mais de 24 h: *{len(paradas)}*" + (f" ({quem})" if quem else ""),
+              f"📁 Protocolo sem peça na pasta: *{len(prots)}*"
+              + (f" (+{nao_conf} sem conferir: ponte do Drive desatualizada)" if nao_conf else "")]
+    if vencidos:
+        linhas += ["", "🔴 *Vencidos*"] + [controladoria.linha(i) + f" · {nomes.get(i.get('id_advogado'), _texto(i.get('advogado')) or 'sem responsável')}"
+                                         for i in sorted(vencidos, key=lambda i: str(i.get("data_fim")))[:8]]
+        if len(vencidos) > 8:
+            linhas.append(f"_… e mais {len(vencidos) - 8} (lista completa no quadro diário)._")
+    if prots:
+        linhas += ["", "📁 *Protocolo sem peça*"] + [linha_prot(i, s) for i, s in prots[:8]]
+    return "\n".join(linhas)
+
+
+def rodada_semana(zaia, ej, hoje, drive, enviar=True):
+    nomes = {k: v["nome"] for k, v in ADVOGADOS.items()}
+    segunda = hoje - timedelta(days=hoje.weekday())
+    cumpridos = prazos_concluidos(ej, segunda, hoje)
+    vencidos = vencidos_abertos(ej)
+    sem_resp = [i for i in controladoria.prazos_abertos(ej, hoje) if not i.get("id_advogado")]
+    paradas = publicacoes_paradas(publicacoes_da_janela(ej, hoje), hoje)
+    prots = protocolos_sem_peca(ej, segunda, hoje, drive)
+    nao_conf = sum(1 for _, s in prots if s == "nao_conferido")
+    prots = [(i, s) for i, s in prots if s != "nao_conferido"]
+    texto = mensagem_semana(hoje, cumpridos, vencidos, sem_resp, paradas, prots, nao_conf, nomes)
+    tel = ADVOGADOS[LUCAS]["tel"]
+    enviado = False
+    if enviar and not ja_enviado(mensagens_do_privado(zaia, tel), INICIO_SEMANA, hoje):
+        zaia.chamar("enviar_mensagem", assinatura="ia", numero=tel, texto=texto)
+        enviado = True
+    _log(f"relatório da semana {'enviado' if enviado else 'não enviado'}; cumpridos {len(cumpridos)}, vencidos "
+         f"{len(vencidos)}, sem responsável {len(sem_resp)}, paradas {len(paradas)}, protocolo sem peça {len(prots)}")
+    return texto
+
+
+# ---------------------------------------------------------------- entrada do plantão
+def rodada(zaia, ej_fn, agora=None, contagem=None, drive=None, enviar=True):
+    agora = agora or datetime.now(timezone.utc)
+    contagem = contagem if contagem is not None else {}
+    drive = drive or drive_padrao
+    local = agora.astimezone(BRT)
+    hoje = local.date()
+    if local.weekday() >= 5:
+        return None
+    _estado["ponte_falhou"] = False
+    feito = None
+    ej = None
+    if HORA_ALERTA[0] <= local.hour < HORA_ALERTA[1] and _estado["dia"] != hoje:
+        _estado["dia"] = hoje   # uma tentativa por plantão e por dia, mesmo se falhar (poupa a cota)
+        ej = ej_fn()
+        if not secretaria.e_feriado(ej, hoje):
+            contagem["controladoria_pendencias"] = rodada_dia(zaia, ej, hoje, drive, enviar)
+            feito = "dia"
+    if local.weekday() == 4 and HORA_SEMANA[0] <= local.hour < HORA_SEMANA[1] and _estado["semana"] != hoje:
+        _estado["semana"] = hoje
+        ej = ej or ej_fn()
+        rodada_semana(zaia, ej, hoje, drive, enviar)   # sexta-feira com feriado também recebe o relatório
+        feito = "semana"
+    return feito

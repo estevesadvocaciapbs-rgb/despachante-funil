@@ -67,6 +67,15 @@ def conferir(pasta_id, itens):
     return _chamar({"acao": "conferir", "pasta_id": pasta_id, "itens": itens}, timeout=180)
 
 
+def arquivos_desde(nome, desde):
+    """Arquivos criados ou editados desde `desde` (date/datetime) nas pastas do cliente, fora de Docs de Prova:
+    {'pastas': n, 'arquivos': [{'nome','criado','mexido'}]}. None sem ponte. Ponte da versão 3 (03/12) em diante;
+    antes dela o Google responde "ação desconhecida" e sai RuntimeError."""
+    if not configurado():
+        return None
+    return _chamar({"acao": "arquivos_desde", "nome": nome, "desde": desde.isoformat()}, timeout=180)
+
+
 def versao():
     """Versão da ponte (1 antes de 28/11: sem pasta_id, listar_docs nem conferir)."""
     return int(_chamar({"acao": "teste"}, timeout=60).get("versao") or 1)

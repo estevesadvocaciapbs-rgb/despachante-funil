@@ -1,0 +1,239 @@
+"""Testes offline do controladoria_alertas.py. Só dados inventados. Rodar: python teste_controladoria_alertas.py"""
+import contextlib
+import io
+from datetime import date, datetime, timezone
+
+import controladoria_alertas as ca
+import secretaria
+
+# quinta-feira 03/12/2026, 15h10 em Belém (18h10 UTC)
+AGORA = datetime(2026, 12, 3, 18, 10, tzinfo=timezone.utc)
+HOJE = date(2026, 12, 3)
+SEGREDO = "Cliente Inventado da Silva"
+DANI, FER, LUC = 344269, 378457, 344268
+DANI_NOME, FER_NOME, OUTRO_NOME = "17065673", "26088398", "99999999"
+
+
+def pub(i, nome, cad, proc, status="A", vinc=None, prazo=0):
+    return {"id": i, "codPublicacao": str(1000 + i), "dataCadastro": cad, "dataDisponibilizacao": cad,
+            "numProcesso": proc, "idNome": nome, "status": status, "lida": status == "C", "prazo_cadastrado": prazo,
+            "codPublicacaoVinculada": vinc, "varaDescricao": "1ª VARA INVENTADA"}
+
+
+PUBS = [
+    pub(1, DANI_NOME, "2026-12-01", "0000001-00.2026.5.08.0001"),             # 2 dias: parada (> 24 h)
+    pub(2, DANI_NOME, "2026-12-01", "0000001-00.2026.5.08.0001", vinc=1001),  # cópia: conta uma vez
+    pub(3, DANI_NOME, "2026-11-28", "0000002-00.2026.5.08.0001"),             # 5 dias: > 48 h, vai ao Dr. Lucas
+    pub(4, DANI_NOME, "2026-12-02", "0000003-00.2026.5.08.0001"),             # 1 dia: ainda não (< 24 h)
+    pub(5, FER_NOME, "2026-11-30", "0000004-00.2026.8.14.0040", status="C"),  # lida: fora
+    pub(6, FER_NOME, "2026-11-30", "0000004-00.2026.8.14.0040"),              # cópia da lida: família fora
+    pub(7, FER_NOME, "2026-11-30", "0000005-00.2026.8.14.0040", prazo=1),     # com prazo: fora
+    pub(8, FER_NOME, "2026-12-01", "0000006-00.2026.8.14.0040"),              # parada da Dra. Fernanda
+    pub(9, OUTRO_NOME, "2026-11-27", "0000007-00.2026.8.19.0001"),            # nome sem dono: Dr. Lucas
+    pub(10, FER_NOME, "2026-11-25", "0000008-00.2026.8.14.0040", status="D"),  # descartada: fora
+]
+
+
+def prazo(i, adv, concl, cliente=SEGREDO, cad="2026-11-20", fatal="2026-12-01", principal=0, proc=500):
+    return {"id": i, "id_advogado": adv, "advogado": "Fulano" if adv else "", "nome_cliente": cliente,
+            "data_cadastro": cad, "data_conclusao": concl, "data": fatal, "data_fim": fatal, "status": "C",
+            "processo": proc + i, "descricao": "Réplica à contestação", "id_principal": principal}
+
+
+CONCLUIDOS = [
+    prazo(11, DANI, "2026-12-01"),                         # Drive com arquivo: ok
+    prazo(12, DANI, "2026-12-01"),                         # pasta sem arquivo novo: aviso
+    prazo(13, FER, "2026-12-02", cliente="Outro Cliente"),  # sem pasta e GED vazio: aviso (pasta não achada)
+    prazo(14, FER, "2026-12-02"),                          # GED do prazo com a peça: ok
+    prazo(15, DANI, "2026-12-02", principal=99),           # etapa de workflow: fora
+    prazo(16, None, "2026-12-02", cliente=""),             # sem responsável e sem cliente: Dr. Lucas
+    prazo(17, DANI, "2026-12-02"),                         # já avisado (marca no privado): fora
+]
+
+
+def drive(nome, desde):
+    assert isinstance(desde, date)
+    if nome == "Outro Cliente":
+        return {"pastas": 0, "arquivos": []}
+    return {"pastas": 1, "arquivos": [{"nome": "x.pdf"}] if drive.com_arquivo else []}
+
+
+drive.com_arquivo = True
+
+
+class FakeEJ:
+    def __init__(self, concluidos=CONCLUIDOS):
+        self.chamadas, self.concluidos = [], concluidos
+
+    def chamar(self, ferr, **x):
+        self.chamadas.append(ferr)
+        if ferr == "e_feriado":
+            return {"data": {"e_feriado": False}}
+        if ferr == "list_publicacoes":
+            assert "status" not in x and x["data_disponibilizacao_fim"] == x["data_disponibilizacao_fim"]
+            return {"data": PUBS, "meta": {"total_pages": 1}}
+        if ferr == "list_agenda" and x.get("status") == "C":
+            ini, fim = x["data_conclusao_inicio"], x["data_conclusao_fim"]
+            return {"data": [p for p in self.concluidos if ini <= p["data_conclusao"] <= fim], "meta": {"total_pages": 1}}
+        if ferr == "list_agenda" and x.get("status") == "AT":
+            return {"data": [dict(prazo(30, FER, None, fatal="2026-11-30"), status="A")], "meta": {"total_pages": 1}}
+        if ferr == "list_agenda":
+            return {"data": [dict(prazo(31, None, None, fatal="2026-12-07"), status="A")], "meta": {"total_pages": 1}}
+        if ferr == "list_ged":
+            if x["modulo"] == "agenda" and x["id_modulo"] == 14:
+                return {"data": [{"id": 1, "created_at": "2026-12-02 10:00:00"}]}
+            if x["modulo"] == "processos" and x["id_modulo"] == 512:
+                return {"data": [{"id": 2, "created_at": "2026-10-01 10:00:00"}]}   # antigo: não conta
+            return {"data": []}
+        raise AssertionError(ferr)
+
+
+class FakeZaia:
+    def __init__(self, ja_hoje=(), avisados=()):
+        self.enviadas, self.ja_hoje, self.avisados = [], set(ja_hoje), avisados
+        self.quando = "2026-12-03T18:00:00Z"
+
+    def chamar(self, ferr, **x):
+        if ferr == "buscar_conversa_por_telefone":
+            return {"conversa": {"id": "c" + x["telefone"]}}
+        if ferr == "ler_conversa":
+            tel = x["conversaId"][1:]
+            msgs = [{"sender": "USER", "createdAt": "2026-12-02T18:00:00Z",
+                     "content": f"*Annie*:\n📌 *Controladoria · pendências de 02/12*\n• x 🔖 PZ-{a}"} for a in self.avisados]
+            if tel in self.ja_hoje:
+                msgs.append({"sender": "USER", "createdAt": "2026-12-03T18:05:00Z",
+                             "content": "*Annie*:\n📌 *Controladoria · pendências de 03/12*"})
+            msgs += [{"sender": "USER", "createdAt": self.quando, "content": t}
+                     for n, t in self.enviadas if n == tel]
+            return {"messages": msgs}
+        if ferr == "enviar_mensagem":
+            assert x["assinatura"] == "ia"
+            self.enviadas.append((x["numero"], x["texto"]))
+            return {"ok": True}
+        raise AssertionError(ferr)
+
+
+secretaria._feriados.clear()
+ca._mem.clear()
+
+# --- publicações paradas
+paradas = ca.publicacoes_paradas(PUBS, HOJE)
+por_id = {x["pub"]["id"]: x for x in paradas}
+assert set(por_id) == {1, 3, 8, 9}, por_id.keys()
+assert por_id[3]["dias"] == 5 and por_id[1]["dias"] == 2 and por_id[9]["dono"] == LUC and por_id[8]["dono"] == FER
+
+# --- confirmação de protocolo
+ej = FakeEJ()
+assert ca.conferir_protocolo(ej, CONCLUIDOS[0], drive) == "ok"
+drive.com_arquivo = False
+assert ca.conferir_protocolo(ej, CONCLUIDOS[1], drive) == "sem_peca"
+assert ca.conferir_protocolo(ej, CONCLUIDOS[2], drive) == "sem_pasta"
+assert ca.conferir_protocolo(ej, CONCLUIDOS[3], drive) == "ok"            # GED do prazo
+assert ca.conferir_protocolo(ej, CONCLUIDOS[5], drive) == "sem_pasta"     # sem cliente
+
+
+def drive_velha(nome, desde):
+    raise RuntimeError("Google Agenda recusou: ação desconhecida")
+
+
+with contextlib.redirect_stdout(io.StringIO()):
+    assert ca.conferir_protocolo(ej, CONCLUIDOS[1], drive_velha) == "nao_conferido"
+drive.com_arquivo = True
+
+# --- rodada do dia: uma mensagem por pessoa, protocolo uma vez só
+CONCLUIDOS[0]["nome_cliente"] = SEGREDO
+
+
+def drive_misto(nome, desde):
+    return {"pastas": 0 if nome == "Outro Cliente" else 1, "arquivos": []}
+
+
+ca._estado.update(dia=None, semana=None)
+zaia = FakeZaia(avisados=("17",))
+saida = io.StringIO()
+with contextlib.redirect_stdout(saida):
+    assert ca.rodada(zaia, lambda: FakeEJ(), agora=AGORA, drive=drive_misto) == "dia"
+por_tel = {}
+for tel, txt in zaia.enviadas:
+    por_tel.setdefault(tel, []).append(txt)
+tel_dani, tel_fer, tel_luc = (ca.ADVOGADOS[k]["tel"] for k in (DANI, FER, LUC))
+assert set(por_tel) == {tel_dani, tel_fer, tel_luc}, por_tel.keys()
+assert all(len(v) == 1 for v in por_tel.values()), {k: len(v) for k, v in por_tel.items()}
+dani = por_tel[tel_dani][0]
+assert dani.startswith("📌 *Controladoria · pendências de 03/12*") and "Dra. Danielle" in dani
+assert "0000001-00.2026.5.08.0001" in dani and "0000002-00" in dani and "0000003-00" not in dani
+assert "PZ-11" in dani and "PZ-12" in dani and "PZ-15" not in dani and "PZ-17" not in dani
+fer = por_tel[tel_fer][0]
+assert "0000006-00" in fer and "0000004-00" not in fer and "0000005-00" not in fer and "0000008-00" not in fer
+assert "PZ-13" in fer and "pasta do cliente não achada" in fer and "PZ-14" not in fer
+luc = por_tel[tel_luc][0]
+assert "0000007-00" in luc and "Paradas há mais de 48 h" in luc and "0000002-00" in luc
+assert "0000001-00" not in luc          # só 2 dias: ainda é só da Dra. Danielle
+assert "PZ-16" in luc and "sem cliente" in luc
+log = saida.getvalue()
+assert SEGREDO not in log and "0000001" not in log and "Réplica" not in log, log
+assert "3 mensagem(ns); publicações paradas 4 (mais de 48 h 2); protocolo sem peça 4, não conferido 0" in log, log
+
+# segunda rodada no mesmo plantão: nada
+z2 = FakeZaia()
+with contextlib.redirect_stdout(io.StringIO()):
+    assert ca.rodada(z2, lambda: FakeEJ(), agora=AGORA, drive=drive_misto) is None
+assert not z2.enviadas
+
+# outro plantão no mesmo dia: quem já recebeu não recebe; prazo já avisado (estado) não volta amanhã
+ca._estado.update(dia=None)
+z3 = FakeZaia(ja_hoje={tel_dani})
+with contextlib.redirect_stdout(io.StringIO()):
+    ca.rodada(z3, lambda: FakeEJ(), agora=AGORA, drive=drive_misto)
+assert tel_dani not in {t for t, _ in z3.enviadas}
+assert all("PZ-13" not in t for _, t in z3.enviadas)        # a Dra. Fernanda já foi avisada do 13 na 1ª rodada
+ca._estado.update(dia=None)
+z4 = FakeZaia()
+with contextlib.redirect_stdout(io.StringIO()):
+    ca.rodada(z4, lambda: FakeEJ(), agora=datetime(2026, 12, 4, 18, 10, tzinfo=timezone.utc), drive=drive_misto)
+assert all("🔖 PZ-" not in t for _, t in z4.enviadas), z4.enviadas    # nenhum prazo avisado de novo
+assert any("0000001-00" in t for _, t in z4.enviadas)                 # publicação parada continua no dia seguinte
+
+# ponte antiga: nada de aviso de protocolo, mas as publicações seguem
+ca._mem.clear()
+ca._estado.update(dia=None)
+z5 = FakeZaia()
+s5 = io.StringIO()
+with contextlib.redirect_stdout(s5):
+    ca.rodada(z5, lambda: FakeEJ(), agora=AGORA, drive=drive_velha)
+assert z5.enviadas and all(f"PZ-{n}" not in t for _, t in z5.enviadas for n in (11, 12, 13, 17))
+assert "PZ-16" in "".join(t for _, t in z5.enviadas)    # sem cliente: a ponte nem é chamada
+assert "não conferido 4" in s5.getvalue(), s5.getvalue()
+
+# fora do horário, fim de semana: nada
+for quando in (datetime(2026, 12, 3, 13, 0, tzinfo=timezone.utc),    # 10h
+               datetime(2026, 12, 5, 18, 10, tzinfo=timezone.utc)):  # sábado
+    ca._estado.update(dia=None, semana=None)
+    z = FakeZaia()
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert ca.rodada(z, lambda: FakeEJ(), agora=quando, drive=drive_misto) is None
+    assert not z.enviadas, quando
+
+# --- relatório da sexta (04/12, 17h): só ao Dr. Lucas, uma vez
+ca._estado.update(dia=date(2026, 12, 4), semana=None)
+z6 = FakeZaia()
+s6 = io.StringIO()
+with contextlib.redirect_stdout(s6):
+    assert ca.rodada(z6, lambda: FakeEJ(), agora=datetime(2026, 12, 4, 20, 0, tzinfo=timezone.utc),
+                     drive=drive_misto) == "semana"
+assert [t for t, _ in z6.enviadas] == [tel_luc], z6.enviadas
+sem = z6.enviadas[0][1]
+assert sem.startswith("📌 *Controladoria · semana de 30/11 a 04/12*"), sem[:80]
+assert "Prazos cumpridos: *6*" in sem and "(4 depois da data fatal)" in sem, sem
+assert "Vencidos em aberto: *1*" in sem and "Sem responsável: *1*" in sem
+assert "Publicações paradas há mais de 24 h: *5*" in sem and "Protocolo sem peça na pasta: *5*" in sem, sem
+assert len(sem) < 4096
+assert SEGREDO not in s6.getvalue()
+z7 = FakeZaia(ja_hoje=())
+z7.enviadas = list(z6.enviadas)     # já está no privado: não repete
+z7.quando = "2026-12-04T20:00:00Z"
+ca._estado.update(semana=None)
+with contextlib.redirect_stdout(io.StringIO()):
+    ca.rodada(z7, lambda: FakeEJ(), agora=datetime(2026, 12, 4, 21, 0, tzinfo=timezone.utc), drive=drive_misto)
+assert len(z7.enviadas) == 1
+print("ok — controladoria (alertas)")

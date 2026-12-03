@@ -2582,6 +2582,13 @@ def main():
             _avisar_orcamento(zaia, erro)
         except Exception as erro:
             log(f"controladoria falhou: {type(erro).__name__}")
+        try:  # controladoria 4-6 (03/12): protocolo sem peça, publicação parada (15h-18h) e relatório da sexta
+            import controladoria_alertas
+            controladoria_alertas.rodada(zaia, easyjur_fn, datetime.now(timezone.utc), contagem)
+        except OrcamentoEasyJur as erro:
+            _avisar_orcamento(zaia, erro)
+        except Exception as erro:
+            log(f"controladoria (alertas) falhou: {type(erro).__name__}")
         try:  # pauta da reunião de sexta: pedido na quinta 17h, reunião no EasyJur, pauta às 8h de sexta (29/10)
             import pauta
             pauta.rodada(zaia, easyjur_fn, lidas, datetime.now(timezone.utc), log)

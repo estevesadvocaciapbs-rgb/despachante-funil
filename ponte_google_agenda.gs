@@ -51,6 +51,7 @@ function doPost(e) {
     if (p.acao === 'guardar') return saida(guardar(p));
     if (p.acao === 'listar_docs') return saida(listarDocs(p));
     if (p.acao === 'conferir') return saida(conferir(p));
+    if (p.acao === 'arquivos_desde') return saida(arquivosDesde(p));   // versão 3 (03/12): confirmação de protocolo
     if (p.acao === 'teste') return saida({ ok: true, calendario: CALENDARIO, versao: VERSAO });
     return saida({ ok: false, erro: 'ação desconhecida' });
   } catch (err) {
@@ -151,7 +152,7 @@ function criarSalaAberta() {
  * Desde 28/11 só o ÁUDIO sai em 7 dias; foto, PDF e vídeo ficam 30 dias (documento de cliente foi parar na lixeira
  * enquanto esperava resposta; agora o despachante guarda sozinho, e a folga cobre falha da ponte).
  */
-var VERSAO = 2;
+var VERSAO = 3;
 var PASTA_MIDIAS = '1x8EkMbdFFHt8Bl4uF-QRHxi8t9jfbYH8';
 var DIAS_MIDIAS = 7;
 var DIAS_DOCS = 30;
@@ -332,6 +333,32 @@ function conferir(p) {
     n++;
   });
   return { ok: true, n: n };
+}
+
+/**
+ * Versão 3 (03/12/2026), confirmação de protocolo da controladoria: arquivos criados ou editados desde `desde` nas
+ * pastas do cliente (Processos › Área › Nome, achadas pelo nome como em procurarPasta), em qualquer subpasta até 3
+ * níveis, fora de "Docs de Prova" (lá ficam os documentos que o cliente manda, não as peças). Só nomes e datas.
+ */
+function arquivosDesde(p) {
+  var desde = new Date(p.desde), pastas = procurarPasta(p.nome, p.area || ''), arquivos = [];
+  var varrer = function (pasta, nivel) {
+    var arqs = pasta.getFiles();
+    while (arqs.hasNext() && arquivos.length < 200) {
+      var a = arqs.next(), criado = a.getDateCreated(), mexido = a.getLastUpdated();
+      if (criado >= desde || mexido >= desde) {
+        arquivos.push({ nome: a.getName(), criado: criado.toISOString(), mexido: mexido.toISOString() });
+      }
+    }
+    if (nivel >= 3) return;
+    var subs = pasta.getFolders();
+    while (subs.hasNext()) {
+      var s = subs.next();
+      if (normal(s.getName()) !== normal(DOCS)) varrer(s, nivel + 1);
+    }
+  };
+  pastas.forEach(function (c) { varrer(DriveApp.getFolderById(c.id), 1); });
+  return { ok: true, pastas: pastas.length, arquivos: arquivos };
 }
 
 /** Reserva: tenta abrir uma sala já existente (o Google só deixa nas salas criadas pela API). */
