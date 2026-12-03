@@ -4,7 +4,8 @@
    Drive nem no GED (do processo ou do próprio prazo) vira aviso ao responsável, UMA vez só por prazo.
    "Arquivo novo" = criado ou editado desde o cadastro do prazo, em qualquer subpasta da pasta do cliente, fora de
    "Docs de Prova" (lá ficam os documentos que o cliente manda). Quem olha o Drive é a ponte do Google Agenda
-   (ação "arquivos_desde", versão 3). Sem a ponte nova o prazo fica "não conferido": não vai aviso a ninguém (para
+   (ação "arquivos_desde", versão 3; desde a versão 4 a pasta é achada também pela busca tolerante do Painel,
+   inclusive na pasta OC: 22 de 22 clientes testados em 03/12, eram 12). Sem a ponte nova o prazo fica "não conferido": não vai aviso a ninguém (para
    não avisar à toa) e o relatório da semana mostra quantos ficaram sem conferir.
 5. Publicação parada: publicação pendente no EasyJur (sem LIDA) e sem prazo cadastrado há mais de 24 h vira alerta
    ao responsável; com mais de 48 h vai também ao Dr. Lucas. A data de cadastro do EasyJur vem sem hora, então a

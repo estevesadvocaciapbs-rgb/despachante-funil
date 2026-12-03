@@ -152,7 +152,7 @@ function criarSalaAberta() {
  * Desde 28/11 só o ÁUDIO sai em 7 dias; foto, PDF e vídeo ficam 30 dias (documento de cliente foi parar na lixeira
  * enquanto esperava resposta; agora o despachante guarda sozinho, e a folga cobre falha da ponte).
  */
-var VERSAO = 3;
+var VERSAO = 4;
 var PASTA_MIDIAS = '1x8EkMbdFFHt8Bl4uF-QRHxi8t9jfbYH8';
 var DIAS_MIDIAS = 7;
 var DIAS_DOCS = 30;
@@ -341,7 +341,7 @@ function conferir(p) {
  * níveis, fora de "Docs de Prova" (lá ficam os documentos que o cliente manda, não as peças). Só nomes e datas.
  */
 function arquivosDesde(p) {
-  var desde = new Date(p.desde), pastas = procurarPasta(p.nome, p.area || ''), arquivos = [];
+  var desde = new Date(p.desde), achou = pastasDoCliente(p.nome), pastas = achou.pastas, arquivos = [];
   var varrer = function (pasta, nivel) {
     var arqs = pasta.getFiles();
     while (arqs.hasNext() && arquivos.length < 200) {
@@ -358,7 +358,84 @@ function arquivosDesde(p) {
     }
   };
   pastas.forEach(function (c) { varrer(DriveApp.getFolderById(c.id), 1); });
-  return { ok: true, pastas: pastas.length, arquivos: arquivos };
+  return { ok: true, pastas: pastas.length, como: achou.como, arquivos: arquivos };
+}
+
+/**
+ * Versão 4 (03/12/2026): a pasta do cliente com a busca tolerante do Painel de Gestão (painel.gs). 1º a busca de
+ * sempre (todas as palavras do nome); sem pasta, o catálogo de pastas de cliente (Processos › Área › Cliente e
+ * OC PARAUAPEBAS DIRETO 2 › CLIENTES… › Cliente, guardado 6 h no cache): (a) todas as palavras de uma parte do
+ * nome da pasta ("Fulano x EMPRESA" tem duas partes; sufixo " - FERNANDA" fora) estão no nome do EasyJur; parte de
+ * uma palavra só vale com 6 letras ou mais; (b) senão, pasta que começa pelo 1º nome e tem mais uma palavra do nome;
+ * empate em (b) = nenhuma (melhor sem pasta do que pasta errada).
+ */
+var PASTA_OC = '1jqVqavdpzNcFqCORzqfJCX1LY7Nm7mGS';
+var VAZIAS = { de: 1, da: 1, do: 1, dos: 1, das: 1, e: 1, ltda: 1, sa: 1, me: 1, epp: 1, eireli: 1, cia: 1 };
+
+function palavras(s) {
+  return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(function (w) { return w.length > 1 && !VAZIAS[w]; });
+}
+
+function partesDaPasta(nome) {
+  return String(nome).replace(/\s+-\s+.*$/, '').split(/\s+x\s+/i).map(palavras)
+    .filter(function (p) { return p.length; });
+}
+
+function catalogoPastas() {
+  var cache = CacheService.getScriptCache(), guardado = cache.get('catalogo_pastas');
+  if (guardado) return JSON.parse(guardado);
+  var lista = [];
+  var juntar = function (raiz, filtro, prefixo) {
+    var areas = DriveApp.getFolderById(raiz).getFolders();
+    while (areas.hasNext()) {
+      var a = areas.next();
+      if (filtro && !filtro.test(a.getName())) continue;
+      var cs = a.getFolders();
+      while (cs.hasNext()) {
+        var c = cs.next();
+        lista.push([c.getId(), c.getName(), prefixo + a.getName()]);
+      }
+    }
+  };
+  juntar(PASTA_PROCESSOS, null, 'Processos › ');
+  try { juntar(PASTA_OC, /CLIENTES/i, 'OC › '); } catch (e) { /* sem acesso à pasta OC: segue só com Processos */ }
+  var texto = JSON.stringify(lista);
+  if (texto.length < 95000) cache.put('catalogo_pastas', texto, 21600);
+  return lista;
+}
+
+function acharNoCatalogo(nome) {
+  var w = palavras(nome), alvo = {};
+  w.forEach(function (x) { alvo[x] = 1; });
+  var cat = catalogoPastas(), melhor = null, nota = 0;
+  cat.forEach(function (c) {
+    partesDaPasta(c[1]).forEach(function (parte) {
+      if (parte.length === 1 && parte[0].length < 6) return;
+      if (parte.length > nota && parte.every(function (x) { return alvo[x]; })) { melhor = c; nota = parte.length; }
+    });
+  });
+  if (melhor) return { c: melhor, como: 'partes do nome' };
+  if (w.length < 2) return null;
+  var empate = false;
+  nota = 0;
+  cat.forEach(function (c) {
+    partesDaPasta(c[1]).forEach(function (parte) {
+      if (parte[0] !== w[0]) return;
+      var comum = parte.filter(function (x) { return alvo[x]; }).length;
+      if (comum < 2) return;
+      if (comum > nota) { melhor = c; nota = comum; empate = false; } else if (comum === nota && melhor !== c) empate = true;
+    });
+  });
+  return melhor && !empate ? { c: melhor, como: 'nome e sobrenome' } : null;
+}
+
+function pastasDoCliente(nome) {
+  var achadas = procurarPasta(nome, '');
+  if (achadas.length) return { pastas: achadas, como: 'nome completo' };
+  var r = acharNoCatalogo(nome);
+  if (!r) return { pastas: [], como: '' };
+  return { pastas: [{ id: r.c[0], caminho: r.c[2] + ' › ' + r.c[1] }], como: r.como };
 }
 
 /** Reserva: tenta abrir uma sala já existente (o Google só deixa nas salas criadas pela API). */
