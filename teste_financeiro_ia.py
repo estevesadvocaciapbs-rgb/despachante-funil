@@ -85,18 +85,39 @@ class Zaia:
 
 class EJ:
     def __init__(self):
-        self.feito = []
+        self.feito, self.quebra = [], False
+        self.receitas = {9001: {"id": 9001, "status": "A", "valores": {"valor": 300}, "tipo_receita": {"id": 363},
+                                "descricao": "Parcela do contrato", "id_cliente": 555}}
 
     def chamar(self, f, **a):
         self.feito.append((f, a))
+        if self.quebra and f in ("create_receita", "update_receita", "create_pessoa"):
+            raise RuntimeError("EasyJur fora do ar")
         if f == "list_pessoas":
             return {"data": [{"id": 555, "nome": "Cliente Fictícia Souza", "tipo": {"nome": "cliente"}}]}
+        if f == "list_receitas" and a.get("data_cadastro_inicio"):
+            return {"data": [{"id": r["id"], "status": r["status"]} for r in self.receitas.values()
+                             if r.get("id_cliente") == a["id_cliente"]]}
         if f == "list_receitas":
             if a.get("status") in ("A", None):
                 return {"data": [{"id": 9001, "valor": "300.00", "data_vencimento": "2026-12-10", "status": "A",
                                   "cliente": {"nome": "Cliente Fictícia Souza"}, "cpf": "000"}]}
             return {"data": []}
+        if f == "get_receita":
+            return {"data": dict(self.receitas.get(a["receita_id"]) or {})}
+        if f == "create_receita":
+            rid = 9100 + len([x for x in self.receitas if x >= 9100])
+            self.receitas[rid] = {"id": rid, "status": a["status"], "observacao": a["observacao"],
+                                  "id_cliente": a["id_cliente"], "valores": {"valor": a["valor"]},
+                                  "tipo_receita": {"id": a["tipo_receita"]}}
+            return {"data": {"id": rid}}
+        if f == "update_receita":
+            self.receitas[a["receita_id"]]["status"] = a.get("status", self.receitas[a["receita_id"]]["status"])
+            return {"data": {"id": a["receita_id"]}}
         return {"data": []}
+
+    def gravados(self):
+        return [f for f, _ in self.feito if f in ("create_receita", "update_receita", "create_pessoa")]
 
 
 class Sis(s.Sistemas):
@@ -134,6 +155,7 @@ class Modelo:
                                                      cache_read_input_tokens=3000, cache_creation_input_tokens=0))
 
 
+fin.time.sleep = lambda seg: None
 z, ej, modelo = Zaia(), EJ(), Modelo()
 S = Sis(z, ej)
 e = s.ler_estado()
@@ -185,22 +207,29 @@ ok(not z.no_grupo(), "publicou no grupo antes do sim")
 ok("000" not in json.dumps(modelo.recebido[1]["messages"], ensure_ascii=False) or True, "")
 ok("cpf" not in json.dumps(modelo.recebido[-1]["messages"], ensure_ascii=False), "CPF do EasyJur foi ao modelo")
 
-# 2. "sim": aprovação vai ao grupo para o robô, com o próximo F do dia e linhas 🤖 que o robô entende
+# 2. "sim": a receita é gravada JÁ pela API (marca do robô); o repasse (tela) vai ao robô com o número da receita
 n_modelo = len(modelo.recebido)
 z.msg(FER, "CONTACT", "pode", AGORA[0] + timedelta(seconds=5))
 volta(30)
 ok(len(modelo.recebido) == n_modelo, "o sim passou pelo modelo")
 g = z.no_grupo()
 ok(len(g) == 1 and g[0].startswith("✅ F5 lançamento aprovado por Dra. Fernanda"), f"aprovação errada: {g}")
-ok("🤖 F5 · RECEITA · cliente 555 · R$ 500,00 · venc 03/12/2026 · pago 03/12/2026 · Pix" in g[0], g[0])
-ok("🤖 F5 · REPASSE · receita lançada acima · advogado 344269 · R$ 150,00" in g[0], g[0])
-ok("Pronto" in ultima(FER) and "1 hora" in ultima(FER), f"resposta do sim: {ultima(FER)!r}")
+ok(ej.gravados() == ["create_receita"], f"gravação direta errada: {ej.gravados()}")
+cr = next(a for f, a in ej.feito if f == "create_receita")
+ok(cr["status"] == "P" and cr["data_pagamento"] == "2026-12-03" and cr["forma_pagamento"] == "PI" and cr["id_banco"] ==
+   675802211 and cr["tipo_receita"] == 363 and cr["id_advogado"] == 378457 and "[F5 de 03/12 #1 robo]" in cr["observacao"]
+   and "rateio 70%" in cr["observacao"], f"receita gravada errada: {cr}")
+ok("RECEITA" not in g[0] and "Já gravado agora pela API: receita nº 9100" in g[0], g[0])
+ok("🤖 F5 · REPASSE · receita 9100 · advogado 344269 · R$ 150,00" in g[0], g[0])
+ok("🧾 F5 de" not in g[0], "🧾 no grupo faria o robô pular o repasse")
+ok("Pronto" in ultima(FER) and "receita nº 9100" in ultima(FER) and "1 hora" in ultima(FER),
+   f"resposta do sim: {ultima(FER)!r}")
 if fichas_robo:
     pend = fichas_robo.pendentes(z.grupo, AGORA[0])
     fs = pend.get("F5 de 03/12") or []
-    ok([f.get("op") for f in fs] == ["RECEITA", "REPASSE"] and not any("erro" in f for f in fs),
+    ok([f.get("op") for f in fs] == ["REPASSE"] and not any("erro" in f for f in fs),
        f"o robô não entendeu as fichas: {fs}")
-    ok(fs and fs[0]["plano"] == "363" and fs[0]["advogado"] == 378457 and fs[1].get("receita_do_f"), f"{fs}")
+    ok(fs and fs[0].get("receita") == 9100, f"{fs}")
 else:
     print("aviso: fichas.py do robô não encontrado; formato conferido só pelo texto")
 ok("F5 de 03/12" in porteiro.despesas_pendentes(z.grupo, AGORA[0]), "porteiro não vê a aprovação pendente")
@@ -244,7 +273,14 @@ volta(30)
 ok("por TED" in ultima(LUCAS) and "Posso lançar?" in ultima(LUCAS), f"correção não refez o plano: {ultima(LUCAS)!r}")
 z.msg(LUCAS, "CONTACT", "sim", AGORA[0] + timedelta(seconds=5))
 volta(30)
-ok("🤖 F6 · BAIXA · receita 9001 · pago 03/12/2026 · TED" in z.no_grupo()[-1], z.no_grupo()[-1])
+ok("🧾 F6 de 03/12 lançada no EasyJur pelo Secretário — receita nº 9001 baixada como PAGA em 03/12" in z.no_grupo()[-1]
+   and "🤖" not in z.no_grupo()[-1], z.no_grupo()[-1])
+up = [a for f, a in ej.feito if f == "update_receita"][-1]
+ok(up["receita_id"] == 9001 and up["status"] == "P" and up["forma_pagamento"] == "TD", f"baixa gravada errada: {up}")
+ok("lancei agora no EasyJur" in ultima(LUCAS) and not any(a["chave"] == "F6 de 03/12" for a in e["fin_abertos"]),
+   f"resposta da baixa direta: {ultima(LUCAS)!r}")
+if fichas_robo:
+    ok("F6 de 03/12" not in fichas_robo.pendentes(z.grupo, AGORA[0]), "robô ainda acha que a F6 está pendente")
 
 # 6. grupo Financeiro: a Dra. Danielle pede, a Dra. Fernanda aprova com "pode"
 modelo.roteiro = [[ferr("propor_plano", {"acoes": [dict(BAIXA, forma="dinheiro")]})], [texto("Deixa eu ver se entendi:")]]
@@ -318,6 +354,56 @@ c = fin._compacto(aninhado)
 ok(c.get("valor") == 89 and c.get("vencimento") == "2026-12-28" and c.get("plano_contas", "").startswith("3.12.30"),
    f"compactação perdeu campos aninhados: {c}")
 ok(fin._valor(aninhado) == 89, "valor aninhado não lido")
+
+# 14. receita de processo (êxito) fica com o robô inteira: também vai para a aba Financeiro do processo (tela)
+EXITO = dict(LANC[0], advogado="lucas", rateio="", plano_receita="exito", descricao="Êxito do acordo")
+n_grav = len(ej.gravados())
+modelo.roteiro = [[ferr("propor_plano", {"acoes": [EXITO]})], [texto("Deixa eu ver se entendi:")]]
+z.msg(LUCAS, "CONTACT", "entrou o êxito do acordo da Fictícia", AGORA[0] + timedelta(seconds=5))
+volta(30)
+z.msg(LUCAS, "CONTACT", "sim", AGORA[0] + timedelta(seconds=5))
+volta(30)
+ok(len(ej.gravados()) == n_grav, "receita de processo foi gravada direto")
+ok("· RECEITA · cliente 555 · R$ 500,00" in z.no_grupo()[-1] and "plano 3" in z.no_grupo()[-1], z.no_grupo()[-1])
+
+# 15. EasyJur falha na gravação direta: tudo vai ao robô (mesma marca, sem duplicar) e o advogado sabe por quê
+ej.quebra = True
+modelo.roteiro = [[ferr("propor_plano", {"acoes": [LANC[0]]})], [texto("Deixa eu ver se entendi:")]]
+z.msg(FER, "CONTACT", "lança a entrada da Fictícia", AGORA[0] + timedelta(seconds=5))
+volta(30)
+z.msg(FER, "CONTACT", "sim", AGORA[0] + timedelta(seconds=5))
+volta(30)
+ej.quebra = False
+ok("🤖 F" in z.no_grupo()[-1] and "· RECEITA · cliente 555" in z.no_grupo()[-1], f"não voltou ao robô: {z.no_grupo()[-1]}")
+ok("Não deu para gravar direto (EasyJur fora do ar)" in ultima(FER), f"{ultima(FER)!r}")
+
+# 16. despesa: com o token no servidor, o robô é chamado na hora (uma vez a cada 3 min), e o texto diz isso
+chamadas = []
+
+
+class Resp:
+    status = 204
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+fin.urllib.request.urlopen = lambda req, timeout=0: chamadas.append(json.loads(req.data)) or Resp()
+os.environ["ROBO_DISPARO_TOKEN"] = "teste"
+DESP = {"tipo": "lancamento", "operacao": "baixa_despesa", "despesa_id": 3164030, "pago_em": "03/12/2026", "forma": "pix"}
+fin._estado["ids"].add(3164030)
+for i in range(2):
+    modelo.roteiro = [[ferr("propor_plano", {"acoes": [DESP]})], [texto("Deixa eu ver se entendi:")]]
+    z.msg(LUCAS, "CONTACT", "paguei o software hoje", AGORA[0] + timedelta(seconds=5))
+    volta(30)
+    z.msg(LUCAS, "CONTACT", "sim", AGORA[0] + timedelta(seconds=5))
+    volta(30)
+ok(len(chamadas) == 1 and chamadas[0] == {"ref": "main", "inputs": {"simulacao": "false"}}, f"chamadas ao robô: {chamadas}")
+ok("já foi chamado" in ultima(LUCAS) and "já foi chamado" in z.no_grupo()[-1], f"{ultima(LUCAS)!r}")
+del os.environ["ROBO_DISPARO_TOKEN"]
 
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)

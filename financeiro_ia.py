@@ -8,6 +8,12 @@ Com o "sim" (no privado, do próprio advogado; no grupo, de qualquer dos três),
 - publica no grupo a aprovação "✅ F[n] lançamento aprovado por ..." com as linhas 🤖 no formato fixo que o robô
   do EasyJur já lê (robo-easyjur/fichas.py) — o robô continua sendo quem grava no EasyJur;
 - acompanha o "🧾 F[n] de dd/mm" do robô e avisa quem pediu, em texto corrido.
+Desde 02/12 (noite, pedido do Dr. Lucas "faz os dois"):
+- receita (com cliente novo) e baixa de receita que não são de processo são gravadas JÁ, pela API do EasyJur
+  (a API não é barrada pelo IP; só o login na tela é), com a mesma marca "[F.. de dd/mm #n robo]" que o robô usa,
+  e o próprio secretário publica o "🧾" no grupo. Se algo falhar, tudo volta para o robô (que não duplica pela marca);
+- o que precisa da tela (despesa, baixa de despesa, cancelar, repasse, aba do processo, receita de processo) segue
+  com o robô, e o secretário chama o robô na hora (workflow_dispatch) quando houver ROBO_DISPARO_TOKEN no servidor.
 
 Regras que ficam no CÓDIGO (não no prompt):
 - só ids (cliente, receita, despesa, processo, favorecido) que vieram de uma consulta ao EasyJur nesta conversa;
@@ -19,7 +25,10 @@ Nada de dado de cliente em log.
 """
 
 import json
+import os
 import re
+import time
+import urllib.request
 from datetime import datetime, timedelta, timezone
 
 BRT = timezone(timedelta(hours=-3))
@@ -38,6 +47,14 @@ FORMAS = {"pix": "Pix", "boleto": "Boleto", "ted": "TED", "transferencia": "Tran
 TIPOS_PROCESSO = {"acordo": "acordo", "alvara": "alvará", "sentenca": "pagamento de sentença", "rpv": "RPV",
                   "precatorio": "precatório", "sucumbencia": "honorários de sucumbência"}
 OPERACOES = ("receita", "baixa_receita", "repasse", "despesa_nova", "baixa_despesa", "processo", "cancelar_despesa")
+# gravação direta pela API (o mesmo que robo-easyjur/robo.py executar_api faz)
+NUBANK = 675802211
+FORMA_EJ = {"pix": "PI", "boleto": "BO", "ted": "TD", "transferencia": "TD", "deposito": "DP", "dinheiro": "DI",
+            "cartao_credito": "CC", "cartao_debito": "CD", "debito_automatico": "DA", "cheque": "CH"}
+PLANO_EXITO = 3
+RE_DE_PROCESSO = re.compile(r"acordo|alvar|senten|\brpv\b|precat|sucumb|exito")
+ROBO_REPO = "estevesadvocaciapbs-rgb/robo-easyjur"
+ROBO_DISPARO_INTERVALO = timedelta(minutes=3)
 RE_ID = re.compile(r'"(?:id|id_\w+|\w+_id)"\s*:\s*"?(\d{2,})')
 RE_F = re.compile(r"\bF(\d{1,3})\b")
 RE_PARECE_COMPROVANTE = re.compile(r"comprovante|pix|transferencia|deposito|\bted\b|boleto|pagamento|transacao|recibo")
@@ -298,44 +315,217 @@ def _pago(a):
     return [f"pago {_br(a['pago_em'])}", FORMAS[a["forma"]]] if a.get("pago_em") else ["a pagar"]
 
 
-def fichas(acoes, n):
-    linhas = []
+def _itens(acoes):
+    """[(tipo, ação)] na ordem das linhas 🤖: cliente novo, receitas, depois o resto (a ordem dá o "#n" da marca)."""
+    itens = []
     for a in acoes:
-        op = a["operacao"]
-        if op == "receita":
-            if a.get("cliente_novo"):
-                linhas.append(["CLIENTE", f"nome {_limpo(a['cliente_nome_completo'])}"])
-            p = ["RECEITA", f"cliente {'novo' if a.get('cliente_novo') else int(a['cliente_pessoa_id'])}",
+        if a["operacao"] == "receita" and a.get("cliente_novo"):
+            itens.append(("cliente", a))
+        itens.append((a["operacao"], a))
+    ordem = {"cliente": 0, "receita": 1}
+    return sorted(itens, key=lambda x: ordem.get(x[0], 2))
+
+
+def _linha(tipo, a):
+    if tipo == "cliente":
+        return ["CLIENTE", f"nome {_limpo(a['cliente_nome_completo'])}"]
+    if tipo == "receita":
+        p = ["RECEITA", f"cliente {'novo' if a.get('cliente_novo') else int(a['cliente_pessoa_id'])}",
+             reais(a["valor"]), f"venc {_br(a['vencimento'])}"] + _pago(a)
+        if int(a.get("parcelas") or 1) > 1:
+            p.append(f"parcelas {int(a['parcelas'])}")
+        return p + [f"plano {PLANOS_RECEITA[a['plano_receita']][0]}", f"advogado {ADV_EJ[a['advogado']]}",
+                    f"processo {int(a['processo_id']) if a.get('processo_id') else '-'}", f"desc {_desc_receita(a)}"]
+    if tipo == "baixa_receita":
+        return ["BAIXA", f"receita {int(a['receita_id'])}"] + _pago(a)
+    if tipo == "repasse":
+        alvo = f"receita {int(a['receita_id'])}" if a.get("receita_id") else "receita lançada acima"
+        return ["REPASSE", alvo, f"advogado {ADV_EJ[a['advogado']]}", reais(a["valor"])] + _pago(a)
+    if tipo == "despesa_nova":
+        return (["NOVA", f"favorecido {int(a['favorecido_id'])}", f"plano {a['plano_despesa']}",
                  reais(a["valor"]), f"venc {_br(a['vencimento'])}"] + _pago(a)
-            if int(a.get("parcelas") or 1) > 1:
-                p.append(f"parcelas {int(a['parcelas'])}")
-            p += [f"plano {PLANOS_RECEITA[a['plano_receita']][0]}", f"advogado {ADV_EJ[a['advogado']]}",
-                  f"processo {int(a['processo_id']) if a.get('processo_id') else '-'}",
-                  f"desc {_limpo((a.get('descricao') or 'Honorários') + ('; rateio ' + a['rateio'] if a.get('rateio') else ''))}"]
-            linhas.append(p)
-        elif op == "baixa_receita":
-            linhas.append(["BAIXA", f"receita {int(a['receita_id'])}"] + _pago(a))
-        elif op == "repasse":
-            alvo = f"receita {int(a['receita_id'])}" if a.get("receita_id") else "receita lançada acima"
-            linhas.append(["REPASSE", alvo, f"advogado {ADV_EJ[a['advogado']]}", reais(a["valor"])] + _pago(a))
-        elif op == "despesa_nova":
-            linhas.append(["NOVA", f"favorecido {int(a['favorecido_id'])}", f"plano {a['plano_despesa']}",
-                           reais(a["valor"]), f"venc {_br(a['vencimento'])}"] + _pago(a)
-                          + [f"responsavel {ADV_EJ[a['advogado']]}",
-                             f"cliente {int(a['cliente_pessoa_id']) if a.get('cliente_pessoa_id') else '-'}",
-                             f"desc {_limpo(a.get('descricao') or 'Despesa do escritório')}"])
-        elif op == "baixa_despesa":
-            linhas.append(["BAIXA", f"despesa {int(a['despesa_id'])}"] + _pago(a))
-        elif op == "processo":
-            linhas.append(["PROCESSO", f"processo {int(a['processo_id'])}", f"tipo {a['tipo_processo']}",
-                           reais(a["valor"]), f"venc {_br(a['vencimento'])}"] + _pago(a)
-                          + [f"desc {_limpo(a.get('descricao') or TIPOS_PROCESSO[a['tipo_processo']])}"])
+                + [f"responsavel {ADV_EJ[a['advogado']]}",
+                   f"cliente {int(a['cliente_pessoa_id']) if a.get('cliente_pessoa_id') else '-'}",
+                   f"desc {_limpo(a.get('descricao') or 'Despesa do escritório')}"])
+    if tipo == "baixa_despesa":
+        return ["BAIXA", f"despesa {int(a['despesa_id'])}"] + _pago(a)
+    if tipo == "processo":
+        return (["PROCESSO", f"processo {int(a['processo_id'])}", f"tipo {a['tipo_processo']}",
+                 reais(a["valor"]), f"venc {_br(a['vencimento'])}"] + _pago(a)
+                + [f"desc {_limpo(a.get('descricao') or TIPOS_PROCESSO[a['tipo_processo']])}"])
+    return ["CANCELAR", f"despesa {int(a['despesa_id'])}"]
+
+
+def _desc_receita(a):
+    return _limpo((a.get("descricao") or "Honorários") + ("; rateio " + a["rateio"] if a.get("rateio") else ""))
+
+
+def fichas(acoes, n, itens=None):
+    return [f"🤖 F{n} · " + " · ".join(_linha(tipo, a)) for tipo, a in (itens or _itens(acoes))]
+
+
+# ------------------------------------------------------------------ gravação direta pela API (sem esperar o robô)
+class ParaORobo(Exception):
+    """Não dá (ou não convém) gravar pela API: a operação vai para o robô, sem gravar nada aqui."""
+
+
+def _sem_acento(t):
+    import unicodedata
+    t = unicodedata.normalize("NFD", t or "")
+    return " ".join("".join(c for c in t if unicodedata.category(c) != "Mn").lower().split())
+
+
+def _dados(r):
+    d = (r or {}).get("data", r) if isinstance(r, dict) else r
+    if isinstance(d, list):
+        d = d[0] if d else {}
+    return d if isinstance(d, dict) else {}
+
+
+def _receita_de_processo(a):
+    return a.get("plano_receita") == "exito" or bool(RE_DE_PROCESSO.search(norm(a.get("descricao"))))
+
+
+def _receitas_com_marca(s, cliente, marca, agora):
+    """A lista não traz a observação: abre as receitas do cliente cadastradas nos últimos 10 dias."""
+    ini = (agora.astimezone(BRT).date() - timedelta(days=10)).isoformat()
+    achadas = []
+    for r in _lista(s.ej("list_receitas", id_cliente=int(cliente), data_cadastro_inicio=ini, page_size=100)):
+        if r.get("status") == "C" or not r.get("id"):
+            continue
+        det = _dados(s.ej("get_receita", receita_id=int(r["id"])))
+        if marca in (det.get("observacao") or ""):
+            achadas.append(det)
+    return achadas
+
+
+def _gravar_cliente(s, a, ctx):
+    nome = a["cliente_nome_completo"].strip()
+    alvo = _sem_acento(nome)
+    achados = [p for p in _lista(s.ej("list_pessoas", nome=nome, page_size=50)) if _sem_acento(p.get("nome")) == alvo]
+    if len(achados) > 1:
+        raise RuntimeError(f"há {len(achados)} cadastros com esse nome no EasyJur; diga qual é o certo")
+    if achados:
+        ctx["cliente"] = int(achados[0]["id"])
+        return f"cliente já cadastrado (nº {ctx['cliente']})"
+    novo = _dados(s.ej("create_pessoa", nome=nome, fisica_juridica="F", tipos=["cliente"])).get("id")
+    if not novo:
+        raise RuntimeError("o cadastro do cliente não voltou com número")
+    ctx["cliente"] = int(novo)
+    return f"cliente cadastrado (nº {novo})"
+
+
+def _gravar_receita(s, a, ctx, marca, aprovado_por, agora):
+    if _receita_de_processo(a):
+        raise ParaORobo("receita de processo também vai para a aba Financeiro do processo (tela)")
+    cliente = ctx.get("cliente") if a.get("cliente_novo") else int(a["cliente_pessoa_id"])
+    if not cliente:
+        raise RuntimeError("cliente novo sem cadastro")
+    ja = _receitas_com_marca(s, cliente, marca, agora)
+    if not ja:
+        venc = _data_iso(a["vencimento"])
+        args = {"id_cliente": int(cliente), "id_advogado": ADV_EJ[a["advogado"]],
+                "tipo_receita": int(PLANOS_RECEITA[a["plano_receita"]][0]), "tipo_valor": "F",
+                "valor": float(a["valor"]), "data_vencimento": venc, "data_competencia": venc, "aprovado": "sim",
+                "id_banco": NUBANK, "forma_pagamento": FORMA_EJ.get(a.get("forma") or ""),
+                "observacao": f"{_desc_receita(a)} (lançado pelo Secretário, aprovado por "
+                              f"{NOME_ADV.get(aprovado_por, aprovado_por)}) {marca}"}
+        if a.get("processo_id"):
+            args["id_processo"] = int(a["processo_id"])
+        if int(a.get("parcelas") or 1) > 1:
+            args["parcelas"] = int(a["parcelas"])
+        if a.get("pago_em"):
+            pago = _data_iso(a["pago_em"])
+            args.update(status="P", data_pagamento=pago, data_credito=pago)
         else:
-            linhas.append(["CANCELAR", f"despesa {int(a['despesa_id'])}"])
-    # cliente novo antes da receita dele; repasse "acima" depois da receita
-    ordem = {"CLIENTE": 0, "RECEITA": 1}
-    linhas.sort(key=lambda p: ordem.get(p[0], 2))
-    return [f"🤖 F{n} · " + " · ".join(p) for p in linhas]
+            args["status"] = "A"
+        s.ej("create_receita", **{k: v for k, v in args.items() if v is not None})
+        time.sleep(2)
+        ja = _receitas_com_marca(s, cliente, marca, agora)
+        if not ja:
+            raise RuntimeError("a receita não apareceu no EasyJur depois de gravar")
+    rid = min(int(r["id"]) for r in ja)
+    ctx.setdefault("receita", rid)
+    frase = f"receita nº {rid} de {reais(a['valor'])}"
+    if int(a.get("parcelas") or 1) > 1:
+        frase += f" em {int(a['parcelas'])} parcelas (1ª venc. {_br(a['vencimento'])[:5]})"
+    return frase + (f", PAGA em {_br(a['pago_em'])[:5]}" if a.get("pago_em")
+                    else f", em aberto, venc. {_br(a['vencimento'])[:5]}")
+
+
+def _gravar_baixa(s, a):
+    rid = int(a["receita_id"])
+    r = _dados(s.ej("get_receita", receita_id=rid))
+    if not r:
+        raise RuntimeError(f"receita nº {rid} não encontrada")
+    if r.get("status") == "P":
+        return f"receita nº {rid} já constava PAGA"
+    plano = r.get("tipo_receita") or r.get("plano_contas") or {}
+    plano = plano.get("id") if isinstance(plano, dict) else plano
+    if str(plano or "") == str(PLANO_EXITO) or RE_DE_PROCESSO.search(norm(f"{r.get('descricao')} {r.get('observacao')}")):
+        raise ParaORobo("baixa de receita de processo também vai para a aba Financeiro do processo (tela)")
+    if abs(float(_valor(r) or 0) - float(_estado["valor_receita"].get(rid, _valor(r) or 0))) > 0.01:
+        raise RuntimeError(f"o valor da receita nº {rid} mudou desde a consulta")
+    pago = _data_iso(a["pago_em"])
+    s.ej("update_receita", receita_id=rid, status="P", data_pagamento=pago, data_credito=pago, aprovado="sim",
+         id_banco=NUBANK, forma_pagamento=FORMA_EJ.get(a.get("forma") or ""))
+    time.sleep(2)
+    if _dados(s.ej("get_receita", receita_id=rid)).get("status") != "P":
+        raise RuntimeError("a baixa da receita não ficou gravada")
+    return f"receita nº {rid} baixada como PAGA em {_br(a['pago_em'])[:5]}"
+
+
+def gravar_direto(s, itens, chave, aprovado_por, agora):
+    """Grava pela API o que não precisa da tela. Devolve (frases do que foi gravado, itens que ficam com o robô).
+    Qualquer falha sobe: quem chama manda TUDO ao robô (a marca "[F.. #n robo]" evita lançar duas vezes)."""
+    api = [(i, tipo, a) for i, (tipo, a) in enumerate(itens, 1) if tipo in ("cliente", "receita", "baixa_receita")]
+    if any(tipo == "receita" and _receita_de_processo(a) for _, tipo, a in api):
+        raise ParaORobo("receita de processo também vai para a aba Financeiro do processo (tela)")
+    ctx, frases, receitas = {}, [], []
+    for i, tipo, a in api:
+        if tipo == "cliente":
+            frases.append(_gravar_cliente(s, a, ctx))
+        elif tipo == "receita":
+            ctx.pop("receita", None)
+            frases.append(_gravar_receita(s, a, ctx, f"[{chave} #{i} robo]", aprovado_por, agora))
+            receitas.append(ctx["receita"])
+        else:
+            frases.append(_gravar_baixa(s, a))
+    sobra = []
+    for tipo, a in itens:
+        if tipo in ("cliente", "receita", "baixa_receita"):
+            continue
+        if tipo == "repasse" and not a.get("receita_id"):
+            if not receitas:
+                raise ParaORobo("repasse sem a receita")
+            a = dict(a, receita_id=receitas[0])  # "receita lançada acima" = a 1ª receita deste lançamento
+        sobra.append((tipo, a))
+    return frases, sobra
+
+
+def disparar_robo(e, agora):
+    """Chama o robô do EasyJur na hora (workflow_dispatch), em vez de esperar a rodada de hora em hora.
+    Precisa de ROBO_DISPARO_TOKEN no servidor (token só do repositório do robô, permissão Actions)."""
+    token = os.environ.get("ROBO_DISPARO_TOKEN")
+    if not token:
+        return False
+    ultimo = e.get("robo_disparado_em")
+    if ultimo and agora - ler_iso(ultimo) < ROBO_DISPARO_INTERVALO:
+        return True  # já chamado há pouco: a rodada em fila pega este também
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{ROBO_REPO}/actions/workflows/robo.yml/dispatches", method="POST",
+        data=json.dumps({"ref": "main", "inputs": {"simulacao": "false"}}).encode(),
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                 "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "secretario-escritorio"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            ok = r.status == 204
+    except Exception as erro:
+        print(f"[financeiro] não consegui chamar o robô: {type(erro).__name__}", flush=True)
+        return False
+    if ok:
+        e["robo_disparado_em"] = iso(agora)
+    return ok
 
 
 # ------------------------------------------------------------------ publicar a aprovação para o robô
@@ -358,22 +548,49 @@ def proximo_f(s, e, agora):
 
 
 def publicar(s, acoes, aprovado_por, pedido_de, canal, e, agora):
-    """No "sim": manda o lançamento ao robô (grupo Financeiro) e guarda para avisar quando entrar."""
+    """No "sim": grava já pela API o que dá (receita, cliente novo, baixa de receita); o que precisa da tela vai ao
+    robô pelo grupo Financeiro (linhas 🤖), e o robô é chamado na hora quando houver o token. Guarda para avisar."""
     n = proximo_f(s, e, agora)
     chave = f"F{n} de {agora.astimezone(BRT):%d/%m}"
+    itens = _itens(acoes)
     resumo = [f"• {descrever(a)}" for a in acoes]
     desc = next((_limpo(a["descricao"], 150) for a in acoes
                  if a["operacao"] in ("repasse", "baixa_receita", "baixa_despesa") and a.get("descricao")), "")
     pedido = NOME_ADV.get(pedido_de) or "comprovante enviado pelo cliente"
-    texto = (f"✅ F{n} lançamento aprovado por {NOME_ADV.get(aprovado_por, aprovado_por)} — ⏳ *AINDA NÃO LANÇADO* "
-             f"no EasyJur: o robô lança em até 1 hora (das 7h às 23h) e confirma aqui com 🧾 F{n}.\n"
-             f"Pedido de: {pedido}\n" + "\n".join(resumo)
-             + (f"\nDescrição: {desc}" if desc else "") + "\n" + "\n".join(fichas(acoes, n)))
+    quem = NOME_ADV.get(aprovado_por, aprovado_por)
+    feito, sobra, motivo = [], itens, ""
+    if any(tipo in ("cliente", "receita", "baixa_receita") for tipo, _ in itens):
+        try:
+            feito, sobra = gravar_direto(s, itens, chave, aprovado_por, agora)
+        except ParaORobo:
+            feito, sobra = [], itens
+        except Exception as erro:  # tudo volta para o robô; a marca impede lançar duas vezes
+            motivo = str(erro)[:160] if isinstance(erro, RuntimeError) else "o EasyJur não respondeu"
+            print(f"[financeiro] {chave}: gravação direta falhou ({type(erro).__name__}); vai para o robô", flush=True)
+            feito, sobra = [], itens
+    corpo = f"Pedido de: {pedido}\n" + "\n".join(resumo) + (f"\nDescrição: {desc}" if desc else "")
+    if not sobra:
+        texto = (f"✅ F{n} lançamento aprovado por {quem}\n{corpo}\n"
+                 f"🧾 {chave} lançada no EasyJur pelo Secretário — " + "; ".join(feito))
+        s.zaia.chamar("enviar_mensagem_grupo", assinatura="ia", grupoId=GRUPO, texto=texto)
+        return "lancei agora no EasyJur: " + "; ".join(feito)
+    chamado = disparar_robo(e, agora)
+    quando = ("o robô já foi chamado e lança em alguns minutos" if chamado
+              else "o robô lança em até 1 hora, das 7h às 23h")
+    texto = (f"✅ F{n} lançamento aprovado por {quem} — ⏳ *AINDA NÃO LANÇADO* "
+             + ("(a parte da tela) " if feito else "")
+             + f"no EasyJur: {quando} e confirma aqui com 🧾 F{n}.\n{corpo}"
+             + ("\nJá gravado agora pela API: " + "; ".join(feito) if feito else "")
+             + "\n" + "\n".join(fichas(acoes, n, sobra)))
     s.zaia.chamar("enviar_mensagem_grupo", assinatura="ia", grupoId=GRUPO, texto=texto)
+    resto = list(dict.fromkeys(descrever(a) for _, a in sobra))
     e.setdefault("fin_abertos", []).append({"chave": chave, "pedido_de": pedido_de, "canal": canal,
-                                            "resumo": [descrever(a) for a in acoes][:4], "criado": iso(agora),
-                                            "avisado": False})
-    return "mandei para o lançamento no EasyJur (o robô lança em até 1 hora, das 7h às 23h; eu aviso quando entrar)"
+                                            "resumo": (resto or [descrever(a) for a in acoes])[:4],
+                                            "criado": iso(agora), "avisado": False, "chamado": chamado})
+    if feito:
+        return f"lancei agora no EasyJur: {'; '.join(feito)}. O resto vai pelo robô ({quando}; eu aviso quando entrar)"
+    return (f"mandei para o lançamento no EasyJur ({quando}; eu aviso quando entrar)"
+            + (f". Não deu para gravar direto ({motivo})" if motivo else ""))
 
 
 def _horas_do_robo(desde, agora):
