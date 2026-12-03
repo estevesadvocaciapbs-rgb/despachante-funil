@@ -22,6 +22,7 @@ Autocorreção: quando o advogado corrige o secretário, ele grava uma "lição"
 nas instruções dali em diante. Relatório diário às 19h ao Dr. Lucas: pedidos, erros, lições novas e custo.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -153,6 +154,20 @@ def cartao(m):
     cid = "cartao-" + (re.sub(r"\D", "", str(m.get("id") or "")) or tel[-8:])
     _estado["contatos"][cid] = {"tel": tel, "nome": nome, "cartao": True}
     return f"[cartão de contato] {nome or 'sem nome'} · final {tel[-4:]} · contato_id {cid}"
+
+
+RE_TEL_AUTOMACAO = re.compile(r"\+?\b(55\d{10,11})\b")
+
+
+def ligar_telefones(t):
+    """Telefone escrito por uma automação (informe do auditor, pendências do fim do dia): vira um contato_id 'tel-...'
+    que serve para mensagem_cliente; o número não vai ao modelo (03/12, informe sem códigos)."""
+    def troca(mo):
+        tel = mo.group(1)
+        cid = "tel-" + hashlib.sha1(tel.encode()).hexdigest()[:8]
+        _estado["contatos"].setdefault(cid, {"tel": tel, "nome": ""})
+        return f"[contato_id {cid}, final {tel[-4:]}]"
+    return RE_TEL_AUTOMACAO.sub(troca, t or "")
 
 
 def texto_msg(m):
@@ -506,6 +521,8 @@ def validar_acao(s, acao, adv, acoes=()):
         raise ValueError(f"tipo de ação desconhecido: {t}")
     if _estado.get("canal") == "grupo" and t != "lancamento":
         raise ValueError("no grupo Financeiro só cabe lançamento; o resto o advogado pede no privado")
+    if _estado.get("canal") == "automacao" and t == "lancamento":
+        raise ValueError("lançamento é no grupo Financeiro Escritório ou no privado")
     if t == "lancamento":
         fin.validar(acao, acoes)
     elif t == "mensagem_cliente":
@@ -554,16 +571,23 @@ def validar_acao(s, acao, adv, acoes=()):
             raise ValueError("nota sem texto")
 
 
+def assina(acao, adv):
+    """Mensagem ao cliente sai com a assinatura do advogado do caso (campo advogado), ou de quem pediu."""
+    return acao.get("advogado") if acao.get("advogado") in ADVS else adv
+
+
 def descrever(acao, adv):
     t = acao["tipo"]
     if t == "lancamento":
         return fin.descrever(acao)
-    nome = _estado["contatos"].get(acao.get("contato_id") or "", {}).get("nome") or "cliente"
+    nome = (_estado["contatos"].get(acao.get("contato_id") or "", {}).get("nome")
+            or (acao.get("nome") or "").strip() or "cliente")
     if t == "mensagem_cliente":
         quando = ""
         if acao.get("quando"):
             quando = f" em {_quando(acao['quando']).astimezone(BRT):%d/%m às %H:%M}"
-        return f"Mandar a *{nome}*{quando}, assinado por você:\n   _\"{acao['texto'].strip()}\"_"
+        por = "você" if assina(acao, adv) == adv else ADVS[assina(acao, adv)]["nome"]
+        return f"Mandar a *{nome}*{quando}, assinado por {por}:\n   _\"{acao['texto'].strip()}\"_"
     if t == "compromisso":
         op = acao.get("op") or "novo"
         quem = ADVS.get(acao.get("advogado") or adv, {}).get("nome") or (acao.get("advogado") or "").title()
@@ -644,7 +668,7 @@ def executar_acao(s, acao, adv, plano_id, ordem):
     t = acao["tipo"]
     if t == "mensagem_cliente":
         c = contato_info(s, acao["contato_id"])
-        texto = f"{ADVS[adv]['assinatura']}\n{acao['texto'].strip()}"
+        texto = f"{ADVS[assina(acao, adv)]['assinatura']}\n{acao['texto'].strip()}"
         if acao.get("quando"):
             conv = (s.zaia.chamar("buscar_conversa_por_telefone", telefone=c["tel"]) or {}).get("conversa") or {}
             cid = (conv.get("contact") or {}).get("id") or acao["contato_id"]
@@ -652,12 +676,12 @@ def executar_acao(s, acao, adv, plano_id, ordem):
                 raise RuntimeError("contato sem conversa ainda: mande agora em vez de agendar")
             s.zaia.chamar("agendar_mensagem", contatoId=cid, dataHora=iso(_quando(acao["quando"])),
                           assinatura="usuario", ativarIaAoResponder=True, mensagem=texto)
-            return f"mensagem a {c['nome'] or 'cliente'} programada"
+            return f"mensagem a {c['nome'] or acao.get('nome') or 'cliente'} programada"
         r = s.zaia.chamar("enviar_mensagem", numero=c["tel"], texto=texto, assinatura="usuario") or {}
         if isinstance(r, dict) and (r.get("bloqueado") or r.get("adiado")):
-            return (f"⚠️ não saiu agora para {c['nome']}: " +
+            return (f"⚠️ não saiu agora para {c['nome'] or acao.get('nome') or 'o cliente'}: " +
                     ("está na lista Não contatar" if r.get("bloqueado") else "fora do horário/teto, sai sozinha depois"))
-        return f"mensagem a {c['nome'] or 'cliente'} na fila de envio"
+        return f"mensagem a {c['nome'] or acao.get('nome') or 'cliente'} na fila de envio"
     if t == "compromisso":
         import agenda_robo
         ficha = agenda_robo.ler_ficha(1, linha_ficha(acao, adv))
@@ -841,6 +865,21 @@ COMO VOCÊ TRABALHA
   * Códigos antigos (OK F3, EDITAR F3, NÃO F3) são da rotina antiga: entenda como sim/correção do rascunho F3 que está no
     histórico e proponha o mesmo lançamento com propor_plano (ainda precisa do "sim").
   * Na resposta, "Deixa eu ver se entendi:" e mais nada: o programa escreve o resumo em português e pergunta "Posso lançar?".
+- PENDÊNCIAS E INFORMES (03/12): o relatório de pendências do fim do dia (no privado) e o informe da automação (no
+  grupo AUTOMAÇÃO Firma) trazem clientes esperando resposta, cada um com uma sugestão de resposta e o contato como
+  "[contato_id tel-..., final 1234]". O advogado responde do jeito dele: "manda a 2", "pode mandar a do Obedes",
+  "manda todas", "na da Maria diz que a audiência é dia 10", "a 3 não precisa". Para enviar, proponha mensagem_cliente
+  com esse contato_id, o nome do cliente no campo nome, o texto da sugestão (ou o texto que ele ditou, ou a sugestão
+  ajustada como ele pediu) e advogado = o advogado do caso escrito no item ("assinado por ..." ou a PENDÊNCIA DANI/
+  FERNANDA/LUCAS; no relatório do fim do dia, quem o recebeu). Sugestão com trecho entre ⟨ ⟩ não sai assim: pergunte o
+  que pôr no lugar. "Não precisa" / "deixa essa": não proponha nada, só confirme em uma linha. Códigos antigos (OK 2,
+  OK R3, EDITAR R3: texto, NÃO R3) que chegarem a você valem como o mesmo pedido em português.
+- GRUPO "AUTOMAÇÃO FIRMA": os três advogados e os informes da automação. Trate pedidos sobre o informe (resposta a
+  cliente, nota, etiqueta, tarefa, agenda) como no privado. Lançamento financeiro não é aqui (grupo Financeiro ou
+  privado). Para o lead receber oferta de horários mesmo sem viabilidade, quem faz é o programa: diga para responderem
+  "agendar [primeiro nome]". Resposta sobre a área de um contato ("o João é trabalhista") é lida pela automação: não
+  responda nada. Conversa entre eles que não é pedido ao escritório: não responda nada (texto vazio). Áudio no grupo
+  chega sem transcrição: peça para escreverem ou mandarem o áudio no privado do escritório.
 - GRUPO "FINANCEIRO ESCRITÓRIO": lá você só trata financeiro (só ação lancamento); conversa entre eles que não é pedido nem
   pergunta de financeiro: não responda nada (texto vazio).
 - Arquivos no Drive (mover, salvar em pasta): ainda não consigo; diga isso em uma linha e sugira o comando PASTA do aviso
@@ -985,9 +1024,12 @@ def contexto(adv, msgs, novas, e, agora):
     linhas.append("CONVERSA RECENTE NESTE PRIVADO (antigas primeiro; ADVOGADO = ele; ESCRITÓRIO = você e as automações):")
     ids_novas = {m.get("id") for m in novas}
     for m in [x for x in msgs if x.get("id") not in ids_novas][-HISTORICO:]:
-        quem = "ADVOGADO" if m.get("sender") == "CONTACT" else "ESCRITÓRIO"
+        dele = m.get("sender") == "CONTACT"
         q = ler_iso(m["createdAt"]).astimezone(BRT)
-        linhas.append(f"[{q:%d/%m %H:%M}] {quem}: {mascarar(texto_msg(m))[:700]}")
+        texto = texto_msg(m) if dele else ligar_telefones(texto_msg(m))
+        # pendências do fim do dia e outros relatórios do escritório das últimas 24 h vão inteiros (03/12)
+        corte = 4000 if not dele and agora - ler_iso(m["createdAt"]) < timedelta(hours=24) else 700
+        linhas.append(f"[{q:%d/%m %H:%M}] {'ADVOGADO' if dele else 'ESCRITÓRIO'}: {mascarar(texto)[:corte]}")
     linhas += ["", "MENSAGENS NOVAS DELE (responda a estas):"]
     linhas += [f"- {mascarar(texto_msg(m))[:3000]}" for m in novas]
     return "\n".join(linhas)
@@ -1015,8 +1057,12 @@ def conversar(s, cliente, adv, msgs, novas, e, agora, canal="privado", contexto_
         _estado["canal"] = None
 
 
+def chave_plano(canal, adv):
+    return canal if canal in ("grupo", "automacao") else adv
+
+
 def _conversar(s, cliente, adv, msgs, novas, e, agora, canal, contexto_pronto):
-    chave = "grupo" if canal == "grupo" else adv
+    chave = chave_plano(canal, adv)
     sistema = INSTRUCOES
     if e["licoes"]:
         sistema += "\nLIÇÕES APRENDIDAS COM CORREÇÕES DOS ADVOGADOS (siga sempre):\n" + "\n".join(
@@ -1081,7 +1127,7 @@ def executar_ferramenta(s, adv, nome, a, e, agora):
         e["seq"] += 1
         return {"id": e["seq"], "criado": iso(agora), "acoes": acoes, "pedido_de": adv, "canal": canal}
     if nome == "cancelar_plano":
-        e["planos"].pop("grupo" if canal == "grupo" else adv, None)
+        e["planos"].pop(chave_plano(canal, adv), None)
         return "plano descartado"
     raise ValueError(f"ferramenta desconhecida: {nome}")
 
@@ -1278,6 +1324,21 @@ def rodada(s, cliente, e, agora):
             e["visto_grupo"] = iso(agora)  # não fica preso na mesma mensagem
             try:
                 s.enviar_interno(LUCAS_TEL, f"🛠️ Secretário com IA: falha no grupo Financeiro "
+                                            f"({type(erro).__name__}: {str(erro)[:150]})")
+            except Exception:
+                pass
+    try:  # grupo "AUTOMAÇÃO Firma": respostas dos advogados ao informe, em português (03/12, D61)
+        import automacao_ia
+        automacao_ia.rodada_grupo(s, cliente, e, agora)
+        _estado["falhas"].pop("automacao", None)
+    except Exception as erro:
+        n = _estado["falhas"]["automacao"] = _estado["falhas"].get("automacao", 0) + 1
+        _log(f"grupo AUTOMAÇÃO: falhou ({type(erro).__name__}: {str(erro)[:120]}), tentativa {n}")
+        if n >= MAX_FALHAS:
+            _estado["falhas"].pop("automacao", None)
+            e["visto_automacao"] = iso(agora)  # não fica preso na mesma mensagem
+            try:
+                s.enviar_interno(LUCAS_TEL, f"🛠️ Secretário com IA: falha no grupo AUTOMAÇÃO "
                                             f"({type(erro).__name__}: {str(erro)[:150]})")
             except Exception:
                 pass

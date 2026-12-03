@@ -695,7 +695,11 @@ def rodada(zaia, agora=None, contagem=None, conversas_lidas=None):
         try:
             msgs = (zaia.chamar("ler_grupo", grupoId=g, limit=15) or {}).get("mensagens", [])
             recentes = novos(msgs, _estado["desde"], g)
-            achou += sum(1 for m in recentes if pedido_no_grupo(m))
+            acorda = recentes
+            if g == "claude-grupo-17" and com_ia:  # 03/12 (D61): texto livre ali é do secretário com IA;
+                import automacao_ia                # só os códigos antigos (OK R3, NÃO E2...) acordam a nuvem
+                acorda = [m for m in recentes if automacao_ia.RE_CODIGO_ANTIGO.search(norm(m.get("content")))]
+            achou += sum(1 for m in acorda if pedido_no_grupo(m))
             if any(e_advogado_em_grupo(m) and RE_DOCUMENTOS_GRUPO.search(norm(_sem_assinatura(m.get("content"))))
                    for m in recentes):
                 avisar_posreuniao("lista ou encerramento de documentos no grupo", agora)

@@ -68,7 +68,9 @@ class Zaia:
                                  "contact": {"id": "contato-" + a["telefone"][-4:]}}}
         if f == "ler_conversa":
             return {"messages": list(self.conv.get(a["conversaId"][5:], []))}
-        if f == "ler_grupo":
+        if f == "ler_grupo":  # só o grupo Financeiro tem mensagens neste teste (o AUTOMAÇÃO fica vazio)
+            if a.get("grupoId") != "claude-grupo-18":
+                return {"mensagens": []}
             return {"mensagens": list(self.grupo)[-a.get("limit", 50):]}
         if f == "enviar_mensagem_grupo":
             self.gmsg("USER", a["texto"], AGORA[0])

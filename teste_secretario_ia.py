@@ -1,5 +1,6 @@
 """Testes do secretário com IA (03/12), sem chamar a API, a Za.Ia nem o EasyJur (falsos). Dados fictícios.
 Rodar: python teste_secretario_ia.py"""
+import hashlib
 import json
 import os
 import tempfile
@@ -55,6 +56,10 @@ class Zaia:
                                   "etiquetas": [{"nome": "CLIENTE"}]}]}
         if f == "enviar_mensagem":
             self.msg(a["numero"], "USER", a["texto"], AGORA[0])
+        if f == "ler_grupo":
+            return {"mensagens": list(self.conv.get(a["grupoId"], []))}
+        if f == "enviar_mensagem_grupo":
+            self.msg(a["grupoId"], "AGENT", a["texto"], AGORA[0])
         return {"ok": True}
 
     def enviados(self, tel=None):
@@ -376,6 +381,63 @@ ok(len(env) == 1 and env[0]["texto"].startswith(s.LINK_CONTRATO + ": https://app
 import fechador  # noqa: E402
 ok(s.LINK_CONTRATO == fechador.LINK_CONTRATO, "frase do link diferente da do fechador (não confere a assinatura)")
 ok(cid not in eh.ler(), "pedido ficou na lista depois do contrato")
+
+# 19. pendências do fim do dia sem código: "manda a 2" vira plano com o contato do relatório (o número não vai ao modelo)
+PEND = "5594977776666"
+z.msg(LUCAS, "AGENT", "📋 *PENDÊNCIAS DR. LUCAS — 03/12/2026 — 17:30*\nTotal: 2\n\n*1) Outro Fictício* — 📞 5594911112222\n"
+      "✍️ Sugestão: \"Olá, Outro!\"\n\n*2) Pendente Fictício* — 📞 " + PEND + "\n📋 Pendência: quer saber do processo\n"
+      "✍️ Sugestão: \"Olá, Pendente! Recebi sua mensagem e retorno amanhã.\"\n\nÉ só me dizer aqui o que fazer.",
+      AGORA[0] - timedelta(hours=1))
+cid_pend = "tel-" + hashlib.sha1(PEND.encode()).hexdigest()[:8]
+modelo.roteiro = [[bloco_ferramenta("propor_plano", {"acoes": [
+    {"tipo": "mensagem_cliente", "contato_id": cid_pend, "nome": "Pendente Fictício",
+     "texto": "Olá, Pendente! Recebi sua mensagem e retorno amanhã."}]})], [bloco_texto("Deixa eu ver se entendi:")]]
+z.msg(LUCAS, "CONTACT", "manda a 2", AGORA[0] + timedelta(seconds=5))
+n_modelo = len(modelo.recebido)
+volta(30)
+visto = json.dumps(modelo.recebido[n_modelo]["messages"][0], ensure_ascii=False)
+ok(f"contato_id {cid_pend}" in visto and PEND not in visto and "retorno amanhã" in visto,
+   "relatório de pendências não chegou inteiro/ligado ao modelo")
+ok("Mandar a *Pendente Fictício*" in ultima_para(LUCAS), f"plano da pendência: {ultima_para(LUCAS)!r}")
+z.msg(LUCAS, "CONTACT", "sim", AGORA[0] + timedelta(seconds=5))
+volta(30)
+ok(z.enviados(PEND) and z.enviados(PEND)[0]["texto"].startswith("*Dr. Lucas*:\nOlá, Pendente!"),
+   f"pendência não enviada: {z.enviados(PEND)}")
+
+# 20. grupo AUTOMAÇÃO Firma: resposta natural ao informe, assinada pelo advogado do caso; código antigo e AGENDAR
+#     ficam com as rotinas de sempre
+
+
+def no_grupo(id_, nome, texto, seg):
+    z.conv.setdefault(G17, []).append({"id": id_, "sender": "CONTACT", "senderName": nome, "content": texto,
+                                       "contentType": "CHAT", "createdAt": iso(AGORA[0] + timedelta(seconds=seg))})
+
+
+G17, INF = "claude-grupo-17", "5594966665555"
+z.msg(G17, "AGENT", "🧭 *Automação — 03/12, 14h*\n\n🔴 *Informe Fictício* (" + INF + ") · PENDÊNCIA LUCAS\n"
+      "Sugestão de resposta (assinada pelo Dr. Lucas): \"Olá, Informe! Recebi o documento.\"", AGORA[0])
+no_grupo("g-velho", "Danielle Esteves", "OK R3", 2)
+no_grupo("g-agendar", "Danielle Esteves", "AGENDAR Fulano", 3)
+n_modelo, n_grupo = len(modelo.recebido), len(z.conv[G17])
+volta(30)
+ok(len(modelo.recebido) == n_modelo and len(z.conv[G17]) == n_grupo, "respondeu código antigo/AGENDAR no grupo")
+cid_inf = "tel-" + hashlib.sha1(INF.encode()).hexdigest()[:8]
+modelo.roteiro = [[bloco_ferramenta("propor_plano", {"acoes": [
+    {"tipo": "mensagem_cliente", "contato_id": cid_inf, "nome": "Informe Fictício", "advogado": "lucas",
+     "texto": "Olá, Informe! Recebi o documento."}]})], [bloco_texto("Deixa eu ver se entendi:")]]
+no_grupo("g-pede", "Danielle Esteves", "pode mandar a do Informe", 5)
+volta(30)
+resp = z.conv[G17][-1]["content"]
+ok(len(modelo.recebido) == n_modelo + 2 and "assinado por Dr. Lucas" in resp and "Posso fazer?" in resp,
+   f"plano do grupo: {resp!r}")
+ok(INF not in json.dumps(modelo.recebido[n_modelo]["messages"][0], ensure_ascii=False),
+   "telefone do informe foi ao modelo")
+ok("automacao" in e["planos"] and not z.enviados(INF), "plano do grupo não guardado ou enviou sem o sim")
+no_grupo("g-sim", "Fernanda Mesquita", "sim", 5)
+volta(30)
+ok(z.enviados(INF) and z.enviados(INF)[0]["texto"].startswith("*Dr. Lucas*:\n"),
+   f"informe não enviado: {z.enviados(INF)}")
+ok("Feito" in z.conv[G17][-1]["content"] and "automacao" not in e["planos"], "não confirmou no grupo")
 
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)
