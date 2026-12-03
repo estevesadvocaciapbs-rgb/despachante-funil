@@ -33,7 +33,8 @@ ABERTURA = {"previdenciario": "Você não paga nada para começar.", "civel": ""
 ADVOGADO_ESCOLHE = {
     "civel": "Antes do contrato, escolha a forma de honorários: (1) 20% no êxito com entrada de 1 ou 1,5 salário "
              "mínimo em até 18 parcelas, o mais comum; (2) 30% no êxito sem entrada, se o cliente não puder pagar "
-             "entrada; ou (3) entrada maior com 20% no êxito.",
+             "entrada; (3) entrada maior com 20% no êxito; ou (4) outra forma, como 2,5 salários mínimos em 12 ou 18 "
+             "vezes, ou 10% no êxito com entrada de R$ 2.000 no ato ou em 2 parcelas de R$ 1.000.",
 }
 HONORARIOS_TESTE = "Os honorários são [A DEFINIR PELO DR. LUCAS], só se tiver resultado."
 # Quando a área entrou no ar (UTC): só briefings depois disso entram no fechador. None = desligada.

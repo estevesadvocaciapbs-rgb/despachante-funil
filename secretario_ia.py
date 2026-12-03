@@ -446,7 +446,10 @@ def f_remover_licao(s, adv, a, e, agora):
 
 
 # ------------------------------------------------------------------ plano (só com o "sim")
-TIPOS_ACAO = ("mensagem_cliente", "compromisso", "tarefa", "etiqueta", "nota", "lancamento", "salvar_contato")
+TIPOS_ACAO = ("mensagem_cliente", "compromisso", "tarefa", "etiqueta", "nota", "lancamento", "salvar_contato",
+              "contrato_zapsign")
+LINK_CONTRATO = "Aqui está o seu contrato"  # a mesma frase do fechador: é por ela que ele confere a assinatura
+AREAS_KIT = {"civel": "Direito Civil e do Consumidor"}
 TIPOS_AGENDA = ("ATENDIMENTO", "REUNIAO", "AUDIENCIA", "PERICIA", "TAREFA", "COMPROMISSO", "PRAZO", "VIAGEM",
                 "DILIGENCIA")
 
@@ -532,6 +535,17 @@ def validar_acao(s, acao, adv, acoes=()):
             raise ValueError("esse contato já está salvo na Za.Ia")
         if not (acao.get("nome") or c.get("nome") or "").strip():
             raise ValueError("falta o nome do contato")
+    elif t == "contrato_zapsign":
+        import escolha_honorarios
+        p = escolha_honorarios.ler().get(acao.get("contrato_id") or "")
+        if not p:
+            raise ValueError("contrato_id desconhecido ou vencido: use um da lista CONTRATOS ESPERANDO A FORMA")
+        for k in ("honorarios_iniciais", "honorarios_exito", "objeto", "fases"):
+            if not (acao.get(k) or "").strip():
+                raise ValueError(f"falta {k} (o texto que entra no contrato)")
+        if not os.environ.get(p["kit_env"]):
+            raise ValueError("o kit desta área ainda não está no ZapSign (falta o segredo do modelo): diga isso ao "
+                             "advogado e proponha só uma tarefa, se ele quiser")
     elif t in ("etiqueta", "nota"):
         contato_info(s, acao["contato_id"])
         if t == "etiqueta" and not acao.get("etiqueta"):
@@ -568,6 +582,14 @@ def descrever(acao, adv):
         if acao.get("descricao"):
             base += f" · {acao['descricao']}"
         return base
+    if t == "contrato_zapsign":
+        import escolha_honorarios
+        p = escolha_honorarios.ler().get(acao["contrato_id"], {})
+        nome_c = (p.get("campos") or {}).get("NOME_COMPLETO") or "cliente"
+        return (f"Gerar no ZapSign o contrato de *{nome_c}* ({p.get('rotulo', '')}) e mandar o link a ele pela Annie:\n"
+                f"   • Objeto: _{acao['objeto'].strip()}_\n   • Fases: _{acao['fases'].strip()}_\n"
+                f"   • Honorários iniciais: _fica ajustado que {acao['honorarios_iniciais'].strip()}_\n"
+                f"   • Honorários de êxito: _fica ajustado que {acao['honorarios_exito'].strip()}_")
     if t == "tarefa":
         r = (acao.get("responsavel") or adv).title()
         return f"Criar tarefa na Za.Ia para {r}: \"{acao['titulo']}\"" + (
@@ -650,6 +672,23 @@ def executar_acao(s, acao, adv, plano_id, ordem):
                 ficha["local"] = g["link"]
         frase = agenda_robo.executar(s.ej_cliente(), f"IA{plano_id}", ficha)
         return f"EasyJur: {frase}" + (f" · Meet: {ficha['local']}" if acao.get("online") and ficha.get("local") else "")
+    if t == "contrato_zapsign":
+        import escolha_honorarios
+        import zapsign
+        p = escolha_honorarios.ler().get(acao["contrato_id"])
+        if not p:
+            raise RuntimeError("esse pedido de contrato não está mais na lista")
+        campos = dict(p["campos"], OBJETO_DO_CONTRATO=acao["objeto"].strip(), FASES_CONTRATADAS=acao["fases"].strip(),
+                      HONORARIOS_INICIAIS=acao["honorarios_iniciais"].strip(),
+                      HONORARIOS_EXITO=acao["honorarios_exito"].strip(),
+                      AREAS_DE_ATUACAO=acao.get("areas") or AREAS_KIT.get(p["area"], ""))
+        kit = zapsign.criar_kit(campos, p["tel"], f"fechador-{p['tel'][-4:]}", hoje=datetime.now(BRT).date(),
+                                exigir=["NOME_COMPLETO"], modelo_id=os.environ[p["kit_env"]])
+        s.zaia.chamar("enviar_mensagem", _guarda="janela", assinatura="ia", numero=p["tel"],
+                      texto=f"{LINK_CONTRATO}: {kit['link']}\nÉ só abrir, conferir os seus dados, completar o que "
+                            "faltar, tirar a foto do documento e assinar. Se tiver qualquer dúvida, me chama aqui.")
+        escolha_honorarios.tirar(acao["contrato_id"])
+        return f"contrato de {campos['NOME_COMPLETO'] or 'cliente'} gerado no ZapSign e link mandado a ele"
     if t == "tarefa":
         args = {"titulo": acao["titulo"][:200], "colunaId": COLUNA_A_FAZER,
                 "responsavelId": EQUIPE_ZAIA[acao.get("responsavel") or adv],
@@ -729,6 +768,16 @@ COMO VOCÊ TRABALHA
   ainda precisa mandar e deixa como plano a mensagem ao cliente + a nota "📋 DOCUMENTOS PEDIDOS" no contato. Se ele pedir
   para tirar, pôr ou mudar documentos, refaça o plano com as DUAS ações, com a mesma lista nas duas e o mesmo contato_id
   (mantenha "Se tiver, também ajudam:" para os que não são essenciais). Se ele mandar o texto dele, use o texto dele.
+- CONTRATO DO CÍVEL (forma de honorários): quando um cliente do cível aceita a proposta, o escritório manda ao advogado
+  a ficha "CONTRATO PARA GERAR" com as formas de honorários e o pedido fica em CONTRATOS ESPERANDO A FORMA (contrato-N).
+  Quando o advogado disser a forma (uma das opções ou qualquer outra), proponha contrato_zapsign com o contrato_id e os
+  textos que completam a frase "fica ajustado que ..." do contrato, escritos por extenso e só com o que ele disse:
+  honorarios_iniciais (ex.: "o CONTRATANTE pagará 2,5 (dois e meio) salários mínimos, divididos em 12 (doze) parcelas
+  mensais e sucessivas"; sem entrada: "não haverá cobrança de honorários iniciais") e honorarios_exito (ex.: "o
+  CONTRATANTE pagará 20% (vinte por cento) sobre o proveito econômico obtido"). Não invente vencimento, valor ou
+  forma de pagamento que ele não disse. objeto: o que será feito, pelo caso da ficha (ex.: "ação declaratória de
+  inexistência de débito com repetição do indébito e danos morais contra o banco"); fases: "primeira instância" se ele
+  não disser outra. Se faltar a forma de honorários, pergunte. Mais de um pedido aberto e ele não disse qual: pergunte.
 - AÇÕES INTERNAS saem na hora, sem pedir confirmação: recado a outra advogada (enviar_recado), lembrete para o próprio
   advogado (lembrete), "me avise se fulano não responder até X" (vigiar_resposta). Confirme em uma linha o que foi feito.
 - RECADO: quando o advogado pede para avisar/perguntar/combinar algo com outra advogada, use enviar_recado com um texto claro
@@ -833,6 +882,8 @@ ACAO = {"type": "object", "additionalProperties": False, "required": ["tipo"], "
     "plano_receita": {"type": "string", "enum": list(fin.PLANOS_RECEITA)}, "plano_despesa": S,
     "receita_id": I, "despesa_id": I, "favorecido_id": I, "favorecido_nome": S, "favorecido_novo": B, "cliente_novo": B,
     "cliente_nome_incompleto": B,
+    # contrato_zapsign (cível: forma de honorários escolhida pelo advogado)
+    "contrato_id": S, "honorarios_iniciais": S, "honorarios_exito": S, "objeto": S, "fases": S, "areas": S,
     "tipo_processo": {"type": "string", "enum": list(fin.TIPOS_PROCESSO)}, "rateio": S}}
 
 FERRAMENTAS = [
@@ -875,7 +926,8 @@ FERRAMENTAS = [
                 "mensagem_cliente(contato_id, texto, quando?); compromisso(op, tipo_agenda, advogado, advogado2?, data, hora, "
                 "fim?, cliente_pessoa_id ou cliente_nome_completo?, processo_id?, local?, descricao, online?, agenda_id? ou "
                 "data_antiga+hora_antiga para remarcar/desmarcar); tarefa(responsavel, titulo, descricao?, prazo?, "
-                "contato_id?); etiqueta(contato_id, etiqueta, acao); nota(contato_id, texto); salvar_contato(contato_id do cartão, nome?, etiqueta?); lancamento(operacao e: "
+                "contato_id?); etiqueta(contato_id, etiqueta, acao); nota(contato_id, texto); salvar_contato(contato_id do cartão, nome?, etiqueta?); "
+                "contrato_zapsign(contrato_id, honorarios_iniciais, honorarios_exito, objeto, fases, areas?); lancamento(operacao e: "
                 "receita → cliente_pessoa_id ou cliente_novo+cliente_nome_completo, valor (de cada parcela), vencimento, "
                 "pago_em?+forma, parcelas?, plano_receita, advogado, processo_id?, rateio?, descricao; baixa_receita → "
                 "receita_id, cliente_nome_completo, valor, pago_em, forma; repasse → receita_id? (vazio = receita do mesmo "
@@ -912,6 +964,13 @@ def contexto(adv, msgs, novas, e, agora):
         lembrar_contatos(plano)
         linhas += ["PLANO ESPERANDO O 'SIM' DELE" + (" (lista de documentos da reunião)" if plano.get("origem") else "")
                    + ":", render_plano(plano, adv).split("\n\n👉")[0], ""]
+    import escolha_honorarios
+    contratos = {k: v for k, v in escolha_honorarios.ler(agora).items() if v.get("adv") == adv}
+    if contratos:
+        linhas.append("CONTRATOS ESPERANDO A FORMA DE HONORÁRIOS (ele escolhe; você propõe contrato_zapsign):")
+        linhas += [f"- {k}: {(v['campos'].get('NOME_COMPLETO') or 'cliente')} · {v['rotulo']} · aceitou em "
+                   f"{datetime.fromisoformat(v['criado']).astimezone(BRT):%d/%m %H:%M}" for k, v in contratos.items()]
+        linhas.append("")
     para = [r for r in e["recados"] if r["para"] == adv]
     de = [r for r in e["recados"] if r["de"] == adv]
     if para:

@@ -217,6 +217,33 @@ ok("o Dr. Lucas conversa direto" in ultima(), "valor no cível não foi ao Dr. L
 ok(any(k.get("numero") == d.LUCAS["tel"] and "valor ou desconto" in k.get("texto", "") and "o senhor" in k["texto"]
        for fn, k in w.env), "aviso de valor ao Dr. Lucas")
 
+# 5b. cível aceito: o kit não sai sozinho; a ficha vai ao Dr. Lucas com as formas de honorários e o pedido fica
+# guardado para o secretário gerar o contrato depois que ele escolher
+import tempfile  # noqa: E402
+import escolha_honorarios  # noqa: E402
+os.environ["ESTADO_DIR"] = tempfile.mkdtemp()
+novo("Cível — descontos de empréstimo que não fiz", "civel", TUDO_CIVEL)
+cli.parecer = dict(cli.parecer, nota=8)
+rodada(3)
+lead_diz("1")
+rodada(2)
+lead_diz("isso")
+rodada(2)
+cli.intencao = "aceitou"
+lead_diz("pode fazer")
+rodada(2)
+cli.intencao = "responde"
+lead_diz("Joana Teste, solteira, vendedora, Rua A 1 CEP 68500-000", nome_completo="Joana Teste da Silva",
+         estado_civil="solteira", profissao="vendedora", endereco="Rua A 1, CEP 68500-000", email="não tem")
+rodada(2)
+ok(f.PREPARANDO in ultima() and "confirma com você os honorários" in ultima() and "zapsign" not in ultima().lower(),
+   "dados do cível: " + ultima())
+ficha = next((k["texto"] for fn, k in reversed(w.env) if k.get("numero") == d.LUCAS["tel"]
+              and "CONTRATO PARA GERAR" in k.get("texto", "")), "")
+pend = escolha_honorarios.ler(w.agora)
+ok(len(pend) == 1 and list(pend)[0] in ficha and "(4) outra forma" in ficha and "secretário" in ficha
+   and list(pend.values())[0]["campos"]["NOME_COMPLETO"] == "Joana Teste da Silva", "ficha do cível: " + ficha)
+
 novo("Tributário — multa da Receita Federal", "civel", TUDO_CIVEL)
 cli.parecer = dict(cli.parecer, nota=10)
 rodada(3)

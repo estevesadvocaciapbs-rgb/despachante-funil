@@ -1278,6 +1278,12 @@ def dados(L):
                 "confirma com você os honorários do seu caso. No próprio link você preenche o seu CPF e o RG e tira a "
                 "foto do documento, é rapidinho e fica tudo protegido.")
         link, erro = None, ""
+        cid = ""
+        if not L.d.DRY_RUN:
+            import escolha_honorarios
+            cid = escolha_honorarios.guardar(L.tel, L.adv.get("membro") or "lucas", L.area, L.rotulo(),
+                                             campos_cliente(L, r), L.c["kit"], L.agora)
+            escolhe = escolhe.replace("Antes do contrato", f"Antes do contrato ({cid})")
     else:
         L.annie(f"Pronto{', ' + L.nome if L.nome else ''}. {PREPARANDO} e te mando o link aqui em instantes. No "
                 "próprio link você preenche o seu CPF e o RG e tira a foto do documento, é rapidinho e fica tudo "
@@ -1296,8 +1302,9 @@ def dados(L):
                  "no grupo com o motivo do fechamento.")
     else:
         aviso = (f"📝 *CONTRATO PARA GERAR — {L.lead.get('nome', '')} ({L.tel})*\n{ficha_txt}"
-                 + (f"💰 {escolhe}\n👉 Combinar com o cliente e gerar o kit {L.c['nome']} no ZapSign com a forma "
-                    "escolhida, com CPF e " if escolhe else "")
+                 + (f"💰 {escolhe}\n👉 Responda aqui com a forma escolhida (uma das opções ou outra) e o secretário "
+                    f"prepara o kit {L.c['nome']} no ZapSign e mostra antes de mandar o link ao cliente, com CPF e "
+                    if escolhe else "")
                  + (f"⚠️ O ZapSign não gerou sozinho ({erro}).\n" if erro else "")
                  + ("" if escolhe else f"👉 Gerar o kit {L.c['nome']} no ZapSign ({L.honorarios()}), com CPF e "
                     if L.area != "trabalhista" else "👉 Gerar o kit Trabalhista v2 no ZapSign (honorários iniciais em branco, 30% no êxito), com CPF e ")
@@ -1311,6 +1318,18 @@ def dados(L):
                                                   f"ficha ao Dr. Lucas e a {L.adv['curto']}") + ")")
 
 
+def campos_cliente(L, r):
+    """Campos do kit que o chat colheu (o resto o cliente completa no link do ZapSign)."""
+    end = (r.get("endereco") or "").strip()
+    cep = re.search(r"\b\d{5}-?\d{3}\b", end)
+    email = (r.get("email") or "").strip()
+    empresa = (L.c["contraria"] or r.get("empresa") or r.get("parte_contraria") or "").strip()
+    return {"NOME_COMPLETO": (r.get("nome_completo") or "").strip(), "ESTADO_CIVIL": r.get("estado_civil") or "",
+            "PROFISSAO": r.get("profissao") or "", "ENDERECO_COMPLETO": end, "CEP": cep.group(0) if cep else "",
+            "EMAIL_CLIENTE": email if "@" in email else "",
+            "PARTE_CONTRARIA": empresa if len(empresa) > 2 else ""}
+
+
 def gerar_contrato(L, r):
     """Kit Trabalhista do reclamante pela API do ZapSign (plano com API desde 28/11). Vai o que o chat colheu; o resto
     (CPF, RG, cidade etc.) o cliente completa no próprio link. Devolve (link, erro)."""
@@ -1322,14 +1341,7 @@ def gerar_contrato(L, r):
         modelo = os.environ.get(L.c["kit"] or "")
         if not modelo:
             return None, ""
-    end = (r.get("endereco") or "").strip()
-    cep = re.search(r"\b\d{5}-?\d{3}\b", end)
-    email = (r.get("email") or "").strip()
-    empresa = (L.c["contraria"] or r.get("empresa") or r.get("parte_contraria") or "").strip()
-    cliente = {"NOME_COMPLETO": (r.get("nome_completo") or "").strip(), "ESTADO_CIVIL": r.get("estado_civil") or "",
-               "PROFISSAO": r.get("profissao") or "", "ENDERECO_COMPLETO": end, "CEP": cep.group(0) if cep else "",
-               "EMAIL_CLIENTE": email if "@" in email else "",
-               "PARTE_CONTRARIA": empresa if len(empresa) > 2 else ""}
+    cliente = campos_cliente(L, r)
     try:
         kit = zapsign.criar_kit(cliente, L.tel, f"fechador-{codigo(L.tel)}", hoje=L.agora.astimezone(L.d.BRT).date(),
                                 exigir=["NOME_COMPLETO"], modelo_id=modelo)

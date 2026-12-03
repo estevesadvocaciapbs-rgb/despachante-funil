@@ -334,5 +334,48 @@ z.msg(DANI, "CONTACT", "o que tenho amanhã?", AGORA[0] + timedelta(seconds=5))
 volta(30)
 ok(len(modelo.recebido) == n_modelo + 1 and "audiência" in ultima_para(DANI), "pedido normal depois do bloco parou")
 
+# 18. contrato do cível: o advogado escolhe a forma de honorários; o kit só sai no ZapSign depois do sim
+import escolha_honorarios as eh  # noqa: E402
+import zapsign  # noqa: E402
+CIV_TEL = "5594900006666"
+kits = []
+zapsign.criar_kit = lambda campos, tel, ref, **k: (kits.append((campos, tel, k)) or
+                                                   {"link": "https://app.zapsign.com.br/verificar/abc123", "doc": "d",
+                                                    "signatario": "sg"})
+cid = eh.guardar(CIV_TEL, "lucas", "civel", "Cível · descontos", {"NOME_COMPLETO": "Cliente Cível Fictício",
+                 "PARTE_CONTRARIA": ""}, "ZAPSIGN_MODELO_CIVEL", AGORA[0])
+ok(eh.guardar(CIV_TEL, "lucas", "civel", "Cível · descontos", {"NOME_COMPLETO": "Cliente Cível Fictício"},
+              "ZAPSIGN_MODELO_CIVEL", AGORA[0]) == cid and len(eh.ler(AGORA[0])) == 1, "pedido do mesmo cliente duplicou")
+ACAO_C = {"tipo": "contrato_zapsign", "contrato_id": cid, "objeto": "ação declaratória contra o banco",
+          "fases": "primeira instância",
+          "honorarios_iniciais": "o CONTRATANTE pagará 2,5 (dois e meio) salários mínimos em 12 (doze) parcelas mensais",
+          "honorarios_exito": "o CONTRATANTE pagará 20% (vinte por cento) sobre o proveito econômico obtido"}
+try:
+    s.validar_acao(S, ACAO_C, "lucas")
+    ok(False, "aceitou contrato sem o kit cível no ZapSign")
+except ValueError as erro:
+    ok("ainda não está no ZapSign" in str(erro), str(erro))
+os.environ["ZAPSIGN_MODELO_CIVEL"] = "modelo-civel-teste"
+modelo.roteiro = [[bloco_ferramenta("propor_plano", {"acoes": [ACAO_C]})], [bloco_texto("Deixa eu ver se entendi:")]]
+z.msg(LUCAS, "CONTACT", "nesse caso 2,5 salários em 12 vezes e 20% no êxito", AGORA[0] + timedelta(seconds=5))
+volta(30)
+ctx = json.dumps(modelo.recebido[-2]["messages"][0], ensure_ascii=False)
+ok("CONTRATOS ESPERANDO A FORMA" in ctx and cid in ctx and CIV_TEL not in ctx, "pedido cível fora do contexto")
+r = ultima_para(LUCAS)
+ok("Gerar no ZapSign o contrato de *Cliente Cível Fictício*" in r and "2,5 (dois e meio)" in r and "Posso fazer?" in r,
+   f"plano do contrato: {r!r}")
+ok(not kits and not z.enviados(CIV_TEL), "gerou o contrato antes do sim")
+z.msg(LUCAS, "CONTACT", "sim", AGORA[0] + timedelta(seconds=5))
+volta(30)
+ok(len(kits) == 1 and kits[0][1] == CIV_TEL and kits[0][2]["modelo_id"] == "modelo-civel-teste"
+   and kits[0][0]["HONORARIOS_EXITO"].startswith("o CONTRATANTE pagará 20%")
+   and kits[0][0]["AREAS_DE_ATUACAO"] == "Direito Civil e do Consumidor", f"kit cível errado: {kits}")
+env = z.enviados(CIV_TEL)
+ok(len(env) == 1 and env[0]["texto"].startswith(s.LINK_CONTRATO + ": https://app.zapsign") and env[0]["assinatura"] == "ia",
+   f"link ao cliente: {env}")
+import fechador  # noqa: E402
+ok(s.LINK_CONTRATO == fechador.LINK_CONTRATO, "frase do link diferente da do fechador (não confere a assinatura)")
+ok(cid not in eh.ler(), "pedido ficou na lista depois do contrato")
+
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)
