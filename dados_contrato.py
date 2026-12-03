@@ -1,5 +1,5 @@
 """Dados do contrato colhidos pela Annie ao marcar a reunião e contrato pronto no ZapSign antes da chamada
-(pendência 5 de reuniao-e-contrato, 03/12/2026; D62 e D63).
+(pendência 5 de reuniao-e-contrato, 03/12/2026; D62 e D66).
 
 A Annie (Za.Ia, Recepção QUARTA VERIFICAÇÃO e FAQ claude-faq-22) confirma o horário e, na mesma mensagem, pede de uma
 vez os dados que podem ir pelo chat (decisão de 28/11): nome completo, estado civil, profissão, endereço com CEP e
