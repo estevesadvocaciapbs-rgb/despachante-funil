@@ -3,12 +3,15 @@
 1. O gravador do escritório transcreve a reunião com cliente e manda só o TEXTO ao transcritor do VPS, que o guarda
    em ~/transcritor/dados/reunioes/ (nunca o áudio). Vão junto o nome do cliente (pasta ou o que o advogado digitou,
    se ainda é lead), a área, quem gravou e os nomes dos arquivos que o cliente já entregou (Docs de Prova).
-2. Aqui, a cada plantão, a IA barata (Haiku) lê a conversa e monta os documentos que o cliente ainda precisa mandar,
-   sem pedir o que veio pelo contrato do ZapSign (CPF, RG, foto do documento) nem o que já está na pasta.
-3. A lista vai ao privado do advogado que gravou, como item D (D1, D2...). Nada vai ao cliente sem resposta:
-     OK D7               -> envia a lista ao cliente, assinada pelo advogado (a secretaria executa)
-     CLIENTE D7: texto   -> envia o texto do advogado no lugar
-     NÃO D7              -> descarta
+2. Aqui, a cada plantão, o Opus (a IA com mais senso crítico; LISTA_MODELO troca) lê a conversa com a base de
+   conhecimento do escritório (conhecimento/documentos_por_caso.md + provas_teses.json, o mesmo relatório do DJEN que
+   o fechador usa) e monta o que o cliente ainda precisa mandar, separando o imprescindível do recomendável, sem pedir
+   o que veio pelo contrato do ZapSign (CPF, RG, foto do documento) nem o que já está na pasta.
+3. A lista vai ao privado do advogado que gravou, em conversa normal, sem código (03/12, pedido do Dr. Lucas): vira um
+   plano do Secretário com IA (secretario_ia.py) com a mensagem ao cliente e a nota no contato. Ele responde do jeito
+   dele ("pode mandar", "tira o 3", "acrescenta o extrato do banco") e o Secretário executa ou refaz. Nada vai ao
+   cliente sem o sim. Se o advogado já tiver outro plano esperando, a lista espera a vez.
+   Com o Secretário fora do ar, volta o formato antigo (item D: OK D7 / CLIENTE D7: texto / NÃO D7, pela secretaria).
 4. Lista enviada vira nota no contato da Za.Ia ("DOCUMENTOS PEDIDOS"), visível para a Annie, e é a lista que a
    cobrança de documentos (rotina Pós-reunião, M1 a M6) passa a cobrar.
 
@@ -26,7 +29,15 @@ from datetime import datetime, timedelta, timezone
 
 BRT = timezone(timedelta(hours=-3))
 PASTA = os.environ.get("REUNIOES_DIR") or os.path.expanduser("~/transcritor/dados/reunioes")
-MODELO = "claude-haiku-5-5"
+MODELO = os.environ.get("LISTA_MODELO", "claude-opus-5-5")
+ESFORCO = os.environ.get("LISTA_ESFORCO", "high")
+PLANO_VALE = timedelta(days=3)          # a lista espera o sim do advogado por 3 dias
+AQUI = os.path.dirname(os.path.abspath(__file__))
+GRUPOS_TESE = {  # área da pasta do cliente -> teses do provas_teses.json que interessam (o resto é trabalhista)
+    "PREV": {"bpc", "incapacidade", "rural", "pensao", "salario_maternidade", "auxilio_acidente", "aposentadoria",
+             "revisao"},
+    "CIVEL": {"juros", "rmc", "descontos", "negativacao", "consumo", "aereo", "plano_saude"},
+}
 INICIO = "📋 *Documentos da reunião"     # a secretaria reconhece por este começo (itens D)
 POR_RODADA = 3
 DESISTIR = timedelta(hours=6)           # IA ou WhatsApp fora do ar por 6 h: avisa o Dr. Lucas e desiste
@@ -42,8 +53,10 @@ ESQUEMA = {
         "assunto": {"type": "string"},
         "documentos": {"type": "array", "items": {
             "type": "object",
-            "properties": {"documento": {"type": "string"}, "detalhe": {"type": "string"}},
-            "required": ["documento", "detalhe"], "additionalProperties": False}},
+            "properties": {"documento": {"type": "string"}, "detalhe": {"type": "string"},
+                           "para_provar": {"type": "string"},
+                           "prioridade": {"type": "string", "enum": ["imprescindivel", "recomendavel"]}},
+            "required": ["documento", "detalhe", "para_provar", "prioridade"], "additionalProperties": False}},
         "para_o_advogado": {"type": "string"},
     },
     "required": ["e_reuniao_de_caso", "assunto", "documentos", "para_o_advogado"],
@@ -53,12 +66,16 @@ ESQUEMA = {
 INSTRUCOES = """Você ajuda o escritório Esteves Advocacia depois das reuniões com clientes. Recebe a transcrição \
 automática de uma reunião entre advogado e cliente (pode ter erros de transcrição e nomes trocados) e os nomes dos \
 arquivos que o cliente já entregou. Monte a lista de documentos que o CLIENTE ainda precisa mandar ao escritório \
-para o caso discutido andar.
+para o caso discutido andar. Pense como um advogado experiente: entenda primeiro o caso (o que o cliente contou, \
+o que vai ser pedido, o que a outra parte pode negar) e só então escolha os documentos, usando a BASE DO ESCRITÓRIO \
+que vem abaixo (documentos por tipo de caso e o que ganhou e perdeu casos parecidos na Justiça).
 
 Regras:
-- Só documentos que a conversa mostra serem necessários: os que o advogado pediu na reunião e os indispensáveis \
-para o tipo de caso discutido. Se o advogado disse que algum não precisa, ou que o escritório mesmo consegue, \
-não inclua.
+- Só documentos que a conversa mostra serem necessários: os que o advogado pediu na reunião e os que provam fatos \
+concretos do caso. Se o advogado disse que algum não precisa, ou que o escritório mesmo consegue, não inclua.
+- prioridade: "imprescindivel" (sem ele a ação fica comprometida) ou "recomendavel" (fortalece a prova). O que o \
+advogado pediu na reunião é imprescindível. Primeiro os imprescindíveis.
+- para_provar: para o advogado, até 8 palavras, o fato que o documento prova (ex.: "depósitos do FGTS faltando").
 - Não peça CPF, RG, carteira de identidade nem foto do documento: vêm pelo contrato assinado no ZapSign.
 - Não peça o que já está entre os arquivos entregues (compare pelo sentido do nome do arquivo).
 - Um documento por item, em linguagem simples para o cliente. "detalhe" é curto e só quando ajuda (período, de \
@@ -67,9 +84,40 @@ quem, onde conseguir), com até 10 palavras e letra minúscula no começo; senã
 - e_reuniao_de_caso = false (e documentos vazio) quando não for reunião sobre um caso de cliente: teste, conversa \
 interna da equipe, ligação que caiu, assunto que não pede documento.
 - assunto: o tipo de caso em poucas palavras, sem nomes (ex.: "rescisão indireta", "aposentadoria por idade").
-- para_o_advogado: uma frase de até 25 palavras com o que o advogado deve conferir antes de enviar (documento que talvez não \
-exista, dúvida da transcrição), ou "".
+- para_o_advogado: até 35 palavras com o que o advogado deve saber antes de enviar: prova importante que o cliente \
+disse não ter (e a alternativa), risco que a base mostra para esse tipo de caso, dúvida da transcrição; ou "".
 """
+
+
+def conhecimento(area):
+    """A base do escritório para a IA: documentos por tipo de caso + provas do DJEN das teses da área."""
+    partes = []
+    try:
+        with open(os.path.join(AQUI, "conhecimento", "documentos_por_caso.md"), encoding="utf-8") as f:
+            partes.append(f.read())
+    except OSError:
+        pass
+    try:
+        with open(os.path.join(AQUI, "provas_teses.json"), encoding="utf-8") as f:
+            teses = json.load(f)
+    except (OSError, ValueError):
+        teses = {}
+    a = (area or "").upper()
+    grupo = "PREV" if "PREV" in a or "INSS" in a else "CIVEL" if re.search(r"CIVEL|CÍVEL|CONSUM|BANC", a) else (
+        "TRAB" if "TRAB" in a else "")
+    todos = set().union(*GRUPOS_TESE.values())
+    for chave, t in teses.items():
+        if grupo == "TRAB" and chave in todos or grupo in GRUPOS_TESE and chave not in GRUPOS_TESE[grupo]:
+            continue
+        linhas = [f"### {t.get('tese') or chave}"]
+        for titulo_, k in (("Documentos para ajuizar", "documentos_para_ajuizar"),
+                           ("Provas que ganharam", "provas_que_ganharam"), ("O que derrubou", "o_que_derrubou")):
+            if t.get(k):
+                linhas.append(f"{titulo_}:\n" + "\n".join(f"- {i}" for i in t[k][:8]))
+        partes.append("\n".join(linhas))
+    if len(partes) > 1:
+        partes.insert(1, "## Relatório do DJEN por tese (casos julgados)")
+    return "\n\n".join(partes)
 
 RE_CPF = re.compile(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b")
 RE_TEL = re.compile(r"(?:\+?55\s?)?\(?\b\d{2}\)?\s?9?\d{4}[-\s]?\d{4}\b")
@@ -151,6 +199,22 @@ def telefone_do_cliente(zaia, nome, d, ej_fn=None):
         return None
 
 
+def contato_do_cliente(zaia, nome, d, ej_fn=None):
+    """{'id', 'tel', 'nome'} do contato da Za.Ia do cliente, só com certeza; senão None."""
+    tel = telefone_do_cliente(zaia, nome, d, ej_fn)
+    if not tel:
+        return None
+    try:
+        cs = (zaia.chamar("buscar_contatos", query=tel, limit=5) or {}).get("contatos", [])
+    except Exception as erro:
+        _log(d, f"busca do contato falhou ({type(erro).__name__})")
+        return None
+    c = [x for x in cs if re.sub(r"\D", "", x.get("phone") or "") == tel]
+    if len(c) != 1 or not c[0].get("id"):
+        return None
+    return {"id": c[0]["id"], "tel": tel, "nome": c[0].get("name") or titulo(nome)}
+
+
 # ---------------------------------------------------------------- IA
 def montar(r, cliente=None):
     """Chama o Claude e devolve o dict do ESQUEMA."""
@@ -165,9 +229,10 @@ def montar(r, cliente=None):
              f"TRANSCRIÇÃO DA REUNIÃO:\n{mascarar(r.get('texto') or '')[:LIMITE_TEXTO]}")
     resp = cliente.messages.create(
         model=MODELO,
-        max_tokens=4000,
-        output_config={"effort": "low", "format": {"type": "json_schema", "schema": ESQUEMA}},
-        system=[{"type": "text", "text": INSTRUCOES}],
+        max_tokens=16000,
+        output_config={"effort": ESFORCO, "format": {"type": "json_schema", "schema": ESQUEMA}},
+        system=[{"type": "text", "text": INSTRUCOES},
+                {"type": "text", "text": "BASE DO ESCRITÓRIO\n\n" + conhecimento(r.get("area"))}],
         messages=[{"role": "user", "content": corpo}],
     )
     if resp.stop_reason == "refusal":
@@ -175,12 +240,37 @@ def montar(r, cliente=None):
     if resp.stop_reason == "max_tokens":
         raise RuntimeError("resposta cortada")
     res = json.loads(next(b.text for b in resp.content if b.type == "text"))
-    res["documentos"] = [x for x in res.get("documentos") or [] if (x.get("documento") or "").strip()][:MAX_ITENS]
+    docs = [x for x in res.get("documentos") or [] if (x.get("documento") or "").strip()]
+    docs.sort(key=lambda x: x.get("prioridade") == "recomendavel")  # estável: imprescindíveis primeiro
+    res["documentos"] = docs[:MAX_ITENS]
     return res
 
 
 # ---------------------------------------------------------------- textos
+def _item_cliente(i, x):
+    det = " ".join(mascarar(x.get("detalhe") or "").split())
+    if re.search(r"\[(?:CPF|telefone|e-mail)\]", det):
+        det = ""  # detalhe com dado pessoal não vai ao cliente
+    if det[:1].isupper() and not det[1:2].isupper():
+        det = det[0].lower() + det[1:]
+    doc = " ".join(mascarar(x["documento"]).split()).rstrip(".")
+    return f"{i}) {doc}" + (f" ({det.rstrip('.')})" if det else "")
+
+
 def texto_cliente(nome, documentos):
+    if any(x.get("prioridade") == "recomendavel" for x in documentos):
+        prim = [x for x in documentos if x.get("prioridade") != "recomendavel"]
+        extra = [x for x in documentos if x.get("prioridade") == "recomendavel"]
+        itens = [_item_cliente(i, x) for i, x in enumerate(prim, 1)]
+        if extra:
+            itens.append("Se tiver, também ajudam:" if prim else "")
+            itens += [_item_cliente(i, x) for i, x in enumerate(extra, len(prim) + 1)]
+        itens = [i for i in itens if i]
+        pn = primeiro_nome(nome)
+        return (f"Olá{', ' + pn if pn else ''}! Como conversamos na reunião, para darmos andamento ao seu caso "
+                "precisamos destes documentos:\n" + "\n".join(itens) +
+                "\nPode mandar por aqui mesmo, em foto ou PDF, aos poucos se preferir. Qualquer dúvida, é só responder "
+                "esta mensagem.")
     itens = []
     for i, x in enumerate(documentos, 1):
         det = " ".join(mascarar(x.get("detalhe") or "").split())
@@ -228,6 +318,129 @@ def mensagem_advogado(n, r, res, tel, gravou):
         linhas.append(f"_Responda:_ *OK D{n}* envia ao cliente · *CLIENTE D{n}: seu texto* envia o seu texto · "
                       f"*NÃO D{n}* descarta. Sem resposta, nada é enviado.")
     return "\n".join(linhas)
+
+
+def secretario_no_ar():
+    """O módulo do Secretário com IA, se ele está atendendo os privados neste plantão; senão None."""
+    try:
+        import secretario_ia
+        return secretario_ia if secretario_ia.cuida_dos_privados() else None
+    except Exception:
+        return None
+
+
+def _quando_fala(r):
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})", r.get("quando") or "")
+    if not m:
+        return "a reunião"
+    hoje = datetime.now(BRT).strftime("%Y-%m-%d")
+    dia = "de hoje" if f"{m.group(1)}-{m.group(2)}-{m.group(3)}" == hoje else f"de {m.group(3)}/{m.group(2)}"
+    return f"a reunião {dia}, às {int(m.group(4))}h{m.group(5) if m.group(5) != '00' else ''}"
+
+
+def mensagem_natural(r, res, contato, gravou, adv, marca="🧭"):
+    """O que o advogado lê no privado: como um assistente de verdade contaria, sem código nenhum."""
+    nome = titulo(r.get("cliente"))
+    trat = "pelo senhor" if adv["chave"] == "lucas" else "pela senhora"
+    assunto = " ".join(mascarar(res.get("assunto") or "").split())
+    abre = f"{marca} {adv['nome']}, li {_quando_fala(r)}, com *{nome}*" + (f" ({assunto})" if assunto else "")
+    if gravou:
+        abre += f", gravada por {gravou}"
+    linhas = [abre + "."]
+    if r.get("lead"):
+        linhas.append("_Ainda é lead: talvez o contrato não esteja assinado._")
+    prim = [x for x in res["documentos"] if x.get("prioridade") != "recomendavel"]
+    extra = [x for x in res["documentos"] if x.get("prioridade") == "recomendavel"]
+
+    def item(i, x):
+        prova = " ".join(mascarar(x.get("para_provar") or "").split()).rstrip(".")
+        return f"{i}. {' '.join(mascarar(x['documento']).split()).rstrip('.')}" + (f" — _{prova}_" if prova else "")
+    if prim:
+        linhas += ["", "Para o caso andar, ainda falta mandar:"] + [item(i, x) for i, x in enumerate(prim, 1)]
+    if extra:
+        linhas += ["", "Se tiver, também ajudam:"] + [item(i, x) for i, x in enumerate(extra, len(prim) + 1)]
+    obs = " ".join(mascarar(res.get("para_o_advogado") or "").split())
+    if obs:
+        linhas += ["", f"⚠️ {obs}"]
+    texto = texto_cliente(nome, res["documentos"])
+    if contato:
+        linhas += ["", f"Deixei pronta a mensagem para *{primeiro_nome(nome)}*, assinada {trat}:",
+                   f"_{texto}_", "",
+                   "Posso mandar? Se quiser tirar, acrescentar ou mudar alguma coisa, é só me dizer do seu jeito."]
+    else:
+        linhas += ["", f"Escrevi a mensagem para o cliente, assinada {trat}:", f"_{texto}_", "",
+                   "Só não achei o WhatsApp do cliente com certeza (nenhum contato ou mais de um com esse nome). "
+                   "Me diga quem é, do jeito que está na Za.Ia ou o número, que eu preparo o envio."]
+    return "\n".join(linhas)
+
+
+def texto_nota(texto, adv, agora):
+    itens = "\n".join(l for l in texto.splitlines() if re.match(r"^\s*\d{1,2}\)", l) or l.endswith("ajudam:"))
+    return (f"{NOTA} em {agora.astimezone(BRT):%d/%m/%Y} (lista da reunião, aprovada por {adv['nome']}). "
+            f"São estes os documentos que o cliente precisa mandar:\n{itens or texto}")[:4900]
+
+
+def plano_da_lista(r, res, contato, adv, agora):
+    texto = texto_cliente(titulo(r.get("cliente")), res["documentos"])
+    return {"criado": agora.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "vale_ate": (agora + PLANO_VALE).astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "origem": "lista_documentos", "cliente": titulo(r.get("cliente")),
+            "contatos": {contato["id"]: {"tel": contato["tel"], "nome": contato["nome"]}},
+            "acoes": [{"tipo": "mensagem_cliente", "contato_id": contato["id"], "texto": texto},
+                      {"tipo": "nota", "contato_id": contato["id"], "texto": texto_nota(texto, adv, agora)}]}
+
+
+def entregar_natural(zaia, sec, r, res, adv, gravou, d, ej_fn, agora):
+    """Põe a lista como plano do Secretário e conta ao advogado. False = ele já tem outro plano esperando (tenta depois)."""
+    contato = contato_do_cliente(zaia, r.get("cliente"), d, ej_fn)
+    msg = mensagem_natural(r, res, contato, gravou, adv, sec.MARCA)
+    with sec._trava:
+        e = sec.ler_estado()
+        if contato:
+            atual = e["planos"].get(adv["chave"])
+            if atual and agora < _limite(sec, atual):
+                return False
+            if not d.DRY_RUN:
+                e["seq"] += 1
+                e["planos"][adv["chave"]] = dict(plano_da_lista(r, res, contato, adv, agora), id=e["seq"])
+        if d.DRY_RUN:
+            _log(d, f"simulação: lista em conversa para {adv['chave']} (não enviada)")
+            return contato
+        zaia.chamar("enviar_mensagem", assinatura="ia", numero=adv["tel"], texto=msg[:4000])
+        sec.gravar_estado(e)
+    return contato
+
+
+def _limite(sec, plano):
+    if plano.get("vale_ate"):
+        return sec.ler_iso(plano["vale_ate"])
+    return sec.ler_iso(plano["criado"]) + sec.PLANO_VALE
+
+
+def retomar_listas(zaia, agora, d):
+    """Lista que ficou de lado porque o advogado tratou de outro assunto: volta quando o plano dele se resolve."""
+    sec = secretario_no_ar()
+    if not sec or d.DRY_RUN:
+        return
+    with sec._trava:
+        e = sec.ler_estado()
+        mudou = False
+        for adv, fila in list((e.get("planos_espera") or {}).items()):
+            fila[:] = [p for p in fila if agora < _limite(sec, p)]
+            mudou = True
+            atual = e["planos"].get(adv)
+            if not fila or (atual and agora < _limite(sec, atual)):
+                continue
+            plano = fila.pop()
+            e["planos"][adv] = plano
+            info = sec.ADVS[adv]
+            trat = "o senhor" if adv == "lucas" else "a senhora"
+            zaia.chamar("enviar_mensagem", assinatura="ia", numero=info["tel"],
+                        texto=f"{sec.MARCA} {info['nome']}, voltando à lista de documentos de *{plano.get('cliente')}*"
+                              f" que ficou de lado: ainda quer que eu mande para o cliente? Se {trat} disser sim, "
+                              "vai do jeito que mostrei; se quiser mudar algo, é só dizer.")
+        if mudou:
+            sec.gravar_estado(e)
 
 
 def mensagem_sem_lista(r, gravou):
@@ -286,10 +499,18 @@ def registrar_aprovada(zaia, tel, texto, adv, agora=None):
 
 
 # ---------------------------------------------------------------- rodada
-def processar(zaia, r, d, ej_fn=None, cliente_ia=None):
+def processar(zaia, r, d, ej_fn=None, cliente_ia=None, agora=None):
     """Monta e manda ao advogado. Devolve o registro (sem texto)."""
     adv, gravou = advogado_de(r.get("advogado"), d)
-    res = montar(r, cliente_ia)
+    res = r.get("_res") or montar(r, cliente_ia)
+    sec = secretario_no_ar()
+    if sec and res.get("e_reuniao_de_caso") and res["documentos"]:
+        r["_res"] = res  # se ele estiver com outro plano, a lista espera sem chamar a IA de novo
+        contato = entregar_natural(zaia, sec, r, res, adv, gravou, d, ej_fn, agora or datetime.now(timezone.utc))
+        if contato is False:
+            return None
+        return {"item": "conversa", "advogado": adv["chave"], "itens": len(res["documentos"]),
+                "com_celular": bool(contato), "quando": r.get("quando", "")}
     if not res.get("e_reuniao_de_caso") or not res["documentos"]:
         msg, n, tel = mensagem_sem_lista(r, gravou), None, None
     else:
@@ -311,6 +532,10 @@ def rodada(zaia, agora, contagem, d, ej_fn=None):
         limpar_registros(agora)
     except OSError:
         pass
+    try:
+        retomar_listas(zaia, agora, d)
+    except Exception as erro:
+        _log(d, f"retomar lista falhou ({type(erro).__name__})")
     nomes = sorted(f for f in os.listdir(PASTA) if f.endswith(".json") and not f.startswith("."))
     for nome in nomes[:POR_RODADA]:
         caminho = os.path.join(PASTA, nome)
@@ -323,7 +548,7 @@ def rodada(zaia, agora, contagem, d, ej_fn=None):
             os.remove(caminho)
             continue
         try:
-            info = processar(zaia, r, d, ej_fn)
+            info = processar(zaia, r, d, ej_fn, agora=agora)
         except Exception as erro:
             if type(erro).__name__ == "OrcamentoEasyJur":
                 raise
@@ -338,6 +563,11 @@ def rodada(zaia, agora, contagem, d, ej_fn=None):
                 except Exception:
                     return
                 os.remove(caminho)
+            continue
+        if info is None:  # o advogado está com outro plano esperando: guarda a lista já pronta e tenta depois
+            if "_res" in r and not d.DRY_RUN:
+                with open(caminho, "w", encoding="utf-8") as f:
+                    json.dump(r, f, ensure_ascii=False)
             continue
         if d.DRY_RUN:
             continue

@@ -194,3 +194,93 @@ L.rodada(FakeZ(), AGORA, {}, D)
 
 shutil.rmtree(TMP, ignore_errors=True)
 print("OK — lista de documentos: IA mascarada, celular com certeza, item D, OK/NÃO/CLIENTE D, nota no contato")
+
+
+# ---------------------------------------------------------------- 03/12: lista em conversa natural (Secretário com IA)
+ESTADO = tempfile.mkdtemp()
+os.environ["ESTADO_DIR"] = ESTADO
+import secretario_ia as sia  # noqa: E402
+
+L.secretario_no_ar = lambda: sia
+L.montar = L.montar_original
+TMP = tempfile.mkdtemp()
+L.PASTA = TMP
+RESPOSTA2 = {"e_reuniao_de_caso": True, "assunto": "rescisão indireta",
+             "documentos": [{"documento": "Prints das conversas com o gerente", "detalhe": "",
+                             "para_provar": "ordens fora do horário", "prioridade": "recomendavel"},
+                            {"documento": "Extrato analítico do FGTS", "detalhe": "pelo aplicativo FGTS",
+                             "para_provar": "depósitos faltando", "prioridade": "imprescindivel"}],
+             "para_o_advogado": "Ela disse que não tem contracheques; extrato bancário pode substituir."}
+
+# 9. a base do escritório vai à IA (documentos por caso + DJEN só das teses da área), recomendável vai para o fim
+ia = FakeIA(RESPOSTA2)
+res2 = L.montar(REUNIAO, ia)
+base = ia.pedidos[0]["system"][1]["text"]
+assert "Documentos por tipo de caso" in base and "Rescisão indireta" in base, base[:200]
+assert ia.pedidos[0]["model"] == "claude-opus-5-5"
+assert [x["prioridade"] for x in res2["documentos"]] == ["imprescindivel", "recomendavel"]
+prev = L.conhecimento("PREVIDENCIÁRIO")
+assert "### Rescisão indireta" not in prev and "### Rescisão indireta" in base
+
+# 10. vira plano do Secretário e mensagem sem código ao privado dela
+z = FakeZ()
+L.montar = lambda r, c=None: L.montar_original(r, FakeIA(RESPOSTA2))
+with open(os.path.join(TMP, "20261203-150000-cd.json"), "w", encoding="utf-8") as f:
+    json.dump(REUNIAO, f)
+contagem = {}
+L.rodada(z, AGORA, contagem, D)
+assert contagem == {"listas_documentos": 1}, (contagem, logs)
+(numero, msg, _), = z.enviadas
+assert numero == ADV["tel"] and msg.startswith("🧭 Dra. Danielle, li a reunião de 03/12, às 10h30, com *Maria Aparecida Souza*")
+assert "D1" not in msg and "OK D" not in msg and "Posso mandar?" in msg and "assinada pela senhora" in msg
+assert "1. Extrato analítico do FGTS — _depósitos faltando_" in msg and "Se tiver, também ajudam:\n2. Prints" in msg
+print(msg)
+print()
+e = sia.ler_estado()
+plano = e["planos"]["danielle"]
+assert plano["origem"] == "lista_documentos" and [a["tipo"] for a in plano["acoes"]] == ["mensagem_cliente", "nota"]
+assert "1) Extrato analítico do FGTS (pelo aplicativo FGTS)\nSe tiver, também ajudam:\n2) Prints" in plano["acoes"][0]["texto"]
+
+# 11. "pode mandar" depois de o plantão reiniciar (contatos em memória zerados): vai assinado e vira nota
+sia._estado["contatos"].clear()
+z2 = FakeZ()
+resposta = sia.atender(types.SimpleNamespace(zaia=z2), None, "danielle", [], [m(9, AGORA, "CONTACT", "pode mandar")],
+                       e, AGORA + timedelta(hours=20))
+assert "Feito" in resposta and "⚠️" not in resposta, resposta
+(tel, texto, assin), = z2.enviadas
+assert tel == TEL_CLI and assin == "usuario" and texto.startswith("*Dra. Danielle Esteves*:\nOlá, Maria!")
+assert z2.notas[0]["conteudo"].startswith("📋 DOCUMENTOS PEDIDOS em ") and "danielle" not in e["planos"]
+
+# 12. com outro plano esperando, a lista espera a vez (sem chamar a IA de novo)
+e["planos"]["danielle"] = {"id": 99, "criado": sia.iso(AGORA), "acoes": []}
+sia.gravar_estado(e)
+z = FakeZ()
+with open(os.path.join(TMP, "20261203-160000-ef.json"), "w", encoding="utf-8") as f:
+    json.dump(REUNIAO, f)
+chamadas = []
+L.montar = lambda r, c=None: chamadas.append(1) or L.montar_original(r, FakeIA(RESPOSTA2))
+L.rodada(z, AGORA, {}, D)
+assert not z.enviadas and len(chamadas) == 1
+assert "_res" in json.load(open(os.path.join(TMP, "20261203-160000-ef.json"), encoding="utf-8"))
+L.rodada(z, AGORA + timedelta(minutes=30), {}, D)
+assert not z.enviadas and len(chamadas) == 1
+L.rodada(z, AGORA + timedelta(hours=3), {}, D)  # o outro plano venceu (2 h): agora vai
+assert len(z.enviadas) == 1 and len(chamadas) == 1 and not os.path.exists(os.path.join(TMP, "20261203-160000-ef.json"))
+
+# 13. ela trata de outro assunto: a lista fica de lado e volta depois; correção da lista herda a origem
+e = sia.ler_estado()
+lista = e["planos"]["danielle"]
+cid = lista["acoes"][0]["contato_id"]
+sia.guardar_plano(e, "danielle", {"id": 500, "criado": sia.iso(AGORA), "acoes": [
+    {"tipo": "mensagem_cliente", "contato_id": cid, "texto": "Olá! Só o extrato do FGTS."}]})
+assert e["planos"]["danielle"]["origem"] == "lista_documentos" and not e.get("planos_espera")
+sia.guardar_plano(e, "danielle", {"id": 501, "criado": sia.iso(AGORA), "acoes": [{"tipo": "tarefa", "titulo": "x"}]})
+assert e["planos_espera"]["danielle"][0]["id"] == 500
+e["planos"].pop("danielle")
+sia.gravar_estado(e)
+z = FakeZ()
+L.retomar_listas(z, AGORA + timedelta(hours=4), D)
+assert sia.ler_estado()["planos"]["danielle"]["id"] == 500 and "voltando à lista" in z.enviadas[0][1]
+print("fluxo em conversa: ok")
+shutil.rmtree(ESTADO, ignore_errors=True)
+shutil.rmtree(TMP, ignore_errors=True)

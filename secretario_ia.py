@@ -536,6 +536,33 @@ def descrever(acao, adv):
     return f"Anotar no contato de *{nome}*: \"{acao['texto']}\""
 
 
+def lembrar_contatos(plano):
+    """Plano que veio de fora da conversa (lista de documentos da reunião) traz os contatos que usa."""
+    for k, v in ((plano or {}).get("contatos") or {}).items():
+        _estado["contatos"].setdefault(k, v)
+
+
+def plano_vencido(plano, agora):
+    if plano.get("vale_ate"):
+        return agora > ler_iso(plano["vale_ate"])
+    return agora - ler_iso(plano["criado"]) > PLANO_VALE
+
+
+def guardar_plano(e, adv, novo):
+    """Lista de documentos esperando o sim não se perde se o advogado tratar de outro assunto: correção dela herda a
+    origem; outro assunto põe a lista de lado e lista_documentos.retomar_listas a traz de volta depois."""
+    velho = e["planos"].get(adv)
+    if velho and velho.get("origem") and velho.get("id") != novo.get("id"):
+        ids = set(velho.get("contatos") or {})
+        if any(a.get("contato_id") in ids for a in novo.get("acoes") or []):
+            for k in ("origem", "vale_ate", "contatos", "cliente"):
+                if k in velho:
+                    novo.setdefault(k, velho[k])
+        else:
+            e.setdefault("planos_espera", {}).setdefault(adv, []).append(velho)
+    e["planos"][adv] = novo
+
+
 def render_plano(plano, adv):
     linhas = [f"{i}. {descrever(a, adv)}" for i, a in enumerate(plano["acoes"], 1)]
     return "\n".join(linhas) + "\n\n👉 *Posso fazer?* Responda *sim*, ou diga o que mudar."
@@ -620,6 +647,10 @@ COMO VOCÊ TRABALHA
   nem pergunte "posso fazer?" (o programa acrescenta).
 - Se já houver um plano esperando o "sim" e o advogado pedir mudança, chame propor_plano de novo com o plano inteiro corrigido.
   Se ele desistir, chame cancelar_plano.
+- LISTA DE DOCUMENTOS DA REUNIÃO: depois de uma reunião gravada, o escritório manda ao advogado a lista do que o cliente
+  ainda precisa mandar e deixa como plano a mensagem ao cliente + a nota "📋 DOCUMENTOS PEDIDOS" no contato. Se ele pedir
+  para tirar, pôr ou mudar documentos, refaça o plano com as DUAS ações, com a mesma lista nas duas e o mesmo contato_id
+  (mantenha "Se tiver, também ajudam:" para os que não são essenciais). Se ele mandar o texto dele, use o texto dele.
 - AÇÕES INTERNAS saem na hora, sem pedir confirmação: recado a outra advogada (enviar_recado), lembrete para o próprio
   advogado (lembrete), "me avise se fulano não responder até X" (vigiar_resposta). Confirme em uma linha o que foi feito.
 - RECADO: quando o advogado pede para avisar/perguntar/combinar algo com outra advogada, use enviar_recado com um texto claro
@@ -727,7 +758,9 @@ def contexto(adv, msgs, novas, e, agora):
               f"Você está falando com: {ADVS[adv]['nome']} (chave '{adv}').", ""]
     plano = e["planos"].get(adv)
     if plano:
-        linhas += ["PLANO ESPERANDO O 'SIM' DELE:", render_plano(plano, adv).split("\n\n👉")[0], ""]
+        lembrar_contatos(plano)
+        linhas += ["PLANO ESPERANDO O 'SIM' DELE" + (" (lista de documentos da reunião)" if plano.get("origem") else "")
+                   + ":", render_plano(plano, adv).split("\n\n👉")[0], ""]
     para = [r for r in e["recados"] if r["para"] == adv]
     de = [r for r in e["recados"] if r["de"] == adv]
     if para:
@@ -783,7 +816,7 @@ def conversar(s, cliente, adv, msgs, novas, e, agora):
         texto = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text").strip()
         if resp.stop_reason != "tool_use" or not usos:
             if novo_plano is not None:
-                e["planos"][adv] = novo_plano
+                guardar_plano(e, adv, novo_plano)
                 return f"{MARCA} {texto or 'Deixa eu ver se entendi:'}\n\n{render_plano(novo_plano, adv)}"
             return f"{MARCA} {texto}" if texto else None
         mensagens.append({"role": "assistant", "content": resp.content})
@@ -804,7 +837,7 @@ def conversar(s, cliente, adv, msgs, novas, e, agora):
                                    "content": f"erro: {str(erro)[:300]}"})
         mensagens.append({"role": "user", "content": resultados})
     if novo_plano is not None:
-        e["planos"][adv] = novo_plano
+        guardar_plano(e, adv, novo_plano)
         return f"{MARCA} Deixa eu ver se entendi:\n\n{render_plano(novo_plano, adv)}"
     return f"{MARCA} Esse pedido ficou complicado para mim. Pode me dizer em partes?"
 
@@ -847,9 +880,10 @@ def e_pedido(m, quem):
 def atender(s, cliente, adv, msgs, novas, e, agora):
     texto_novo = "\n".join(texto_msg(m) for m in novas)
     plano = e["planos"].get(adv)
-    if plano and agora - ler_iso(plano["criado"]) > PLANO_VALE:
+    if plano and plano_vencido(plano, agora):
         e["planos"].pop(adv, None)
         plano = None
+    lembrar_contatos(plano)
     if plano and so_sim(texto_novo):
         e["planos"].pop(adv, None)
         return executar_plano(s, adv, plano)
