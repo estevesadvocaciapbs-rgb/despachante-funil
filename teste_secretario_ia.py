@@ -297,5 +297,28 @@ ok(s.so_nao("Não") and s.so_nao("cancela") and not s.so_nao("não, muda o horá
 s.gravar_estado(e)
 ok(s.mascarar("cpf 123.456.789-00 tel 94 99999-0000") == "cpf [CPF] tel [telefone]", s.mascarar("cpf 123.456.789-00 tel 94 99999-0000"))
 
+# 16. cartão de contato que o cliente mandou: o modelo vê nome e final (sem o número), salva e escreve depois do sim
+INDICADO = "5594988887777"
+z.msg(CLI_TEL, "CONTACT", "BEGIN:VCARD\nVERSION:3.0\nFN:Indicado Fictício\nTEL;type=CELL;waid=5594988887777:"
+      "+55 94 98888-7777\nEND:VCARD", AGORA[0] - timedelta(days=3), tipo="VCARD")
+s._estado["contatos"][CLI_ID] = {"tel": CLI_TEL, "nome": "Cliente Fictício"}
+visto = s.f_conversa_do_contato(S, "lucas", {"contato_id": CLI_ID})
+cid = next((k for k, v in s._estado["contatos"].items() if v.get("cartao") and v["tel"] == INDICADO), None)
+ok(cid and f"contato_id {cid}" in visto and "final 7777" in visto and "98888" not in visto,
+   f"cartão mal mostrado ao modelo: {visto[-160:]!r}")
+modelo.roteiro = [[bloco_ferramenta("propor_plano", {"acoes": [
+    {"tipo": "salvar_contato", "contato_id": cid},
+    {"tipo": "mensagem_cliente", "contato_id": cid, "texto": "Olá! Aqui é do escritório."}]})],
+    [bloco_texto("Deixa eu ver se entendi:")]]
+z.msg(LUCAS, "CONTACT", "salva o contato que o cliente mandou e fala com ele", AGORA[0] + timedelta(seconds=5))
+volta(30)
+ok("Salvar na Za.Ia o contato *Indicado Fictício*" in ultima_para(LUCAS), f"plano do cartão: {ultima_para(LUCAS)!r}")
+ok(not any(f == "criar_contato" for f, _ in z.feito), "salvou antes do sim")
+z.msg(LUCAS, "CONTACT", "sim", AGORA[0] + timedelta(seconds=5))
+volta(30)
+criados = [a for f, a in z.feito if f == "criar_contato"]
+ok(criados == [{"nome": "Indicado Fictício", "telefone": INDICADO}], f"contato salvo errado: {criados}")
+ok(z.enviados(INDICADO) and z.enviados(INDICADO)[0]["texto"].startswith("*Dr. Lucas*:"), "não escreveu ao indicado")
+
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)

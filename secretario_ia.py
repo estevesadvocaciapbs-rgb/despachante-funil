@@ -137,9 +137,29 @@ def gravar_estado(e):
     os.replace(tmp, _arquivo())
 
 
+RE_VCARD_NOME = re.compile(r"^FN:(.+)$", re.M)
+RE_VCARD_TEL = re.compile(r"^TEL[^:\r\n]*?(?:waid=(\d{10,13}))?[^:\r\n]*:([+\d\s()-]{8,})\r?$", re.M)
+
+
+def cartao(m):
+    """Cartão de contato (vCard) mandado na conversa: guarda nome e telefone sob um id 'cartao-N' e devolve o texto
+    que o modelo vê (nome e final do telefone; o número nunca vai ao modelo). 03/12, caso dos contatos da Marta."""
+    t = m.get("content") or ""
+    nome = (RE_VCARD_NOME.search(t) or [None, ""])[1].strip()
+    achado = RE_VCARD_TEL.search(t)
+    tel = (achado.group(1) or re.sub(r"\D", "", achado.group(2))) if achado else ""
+    if not tel:
+        return f"[cartão de contato] {nome or 'sem nome'} (sem telefone)"
+    cid = "cartao-" + (re.sub(r"\D", "", str(m.get("id") or "")) or tel[-8:])
+    _estado["contatos"][cid] = {"tel": tel, "nome": nome, "cartao": True}
+    return f"[cartão de contato] {nome or 'sem nome'} · final {tel[-4:]} · contato_id {cid}"
+
+
 def texto_msg(m):
     t = (m.get("content") or "").strip()
     tipo = m.get("contentType")
+    if tipo == "VCARD" or t.startswith("BEGIN:VCARD"):
+        return cartao(m)
     if tipo in ("PTT", "AUDIO"):
         return f"[áudio] {t}" if t else "[áudio sem transcrição]"
     if tipo in ("IMAGE", "DOCUMENT", "VIDEO"):
@@ -426,7 +446,7 @@ def f_remover_licao(s, adv, a, e, agora):
 
 
 # ------------------------------------------------------------------ plano (só com o "sim")
-TIPOS_ACAO = ("mensagem_cliente", "compromisso", "tarefa", "etiqueta", "nota", "lancamento")
+TIPOS_ACAO = ("mensagem_cliente", "compromisso", "tarefa", "etiqueta", "nota", "lancamento", "salvar_contato")
 TIPOS_AGENDA = ("ATENDIMENTO", "REUNIAO", "AUDIENCIA", "PERICIA", "TAREFA", "COMPROMISSO", "PRAZO", "VIAGEM",
                 "DILIGENCIA")
 
@@ -506,6 +526,12 @@ def validar_acao(s, acao, adv, acoes=()):
             raise ValueError("tarefa sem título")
         if acao.get("contato_id"):
             contato_info(s, acao["contato_id"])
+    elif t == "salvar_contato":
+        c = contato_info(s, acao["contato_id"])
+        if not c.get("cartao"):
+            raise ValueError("esse contato já está salvo na Za.Ia")
+        if not (acao.get("nome") or c.get("nome") or "").strip():
+            raise ValueError("falta o nome do contato")
     elif t in ("etiqueta", "nota"):
         contato_info(s, acao["contato_id"])
         if t == "etiqueta" and not acao.get("etiqueta"):
@@ -546,6 +572,10 @@ def descrever(acao, adv):
         r = (acao.get("responsavel") or adv).title()
         return f"Criar tarefa na Za.Ia para {r}: \"{acao['titulo']}\"" + (
             f" (prazo {acao['prazo']})" if acao.get("prazo") else "")
+    if t == "salvar_contato":
+        tel = _estado["contatos"].get(acao["contato_id"], {}).get("tel", "")
+        return f"Salvar na Za.Ia o contato *{(acao.get('nome') or nome).strip()}* (final {tel[-4:]})" + (
+            f" com a etiqueta \"{acao['etiqueta']}\"" if acao.get("etiqueta") else "")
     if t == "etiqueta":
         return f"{'Tirar' if acao.get('acao') == 'tirar' else 'Pôr'} a etiqueta \"{acao['etiqueta']}\" em *{nome}*"
     return f"Anotar no contato de *{nome}*: \"{acao['texto']}\""
@@ -596,6 +626,8 @@ def executar_acao(s, acao, adv, plano_id, ordem):
         if acao.get("quando"):
             conv = (s.zaia.chamar("buscar_conversa_por_telefone", telefone=c["tel"]) or {}).get("conversa") or {}
             cid = (conv.get("contact") or {}).get("id") or acao["contato_id"]
+            if cid.startswith("cartao-"):
+                raise RuntimeError("contato sem conversa ainda: mande agora em vez de agendar")
             s.zaia.chamar("agendar_mensagem", contatoId=cid, dataHora=iso(_quando(acao["quando"])),
                           assinatura="usuario", ativarIaAoResponder=True, mensagem=texto)
             return f"mensagem a {c['nome'] or 'cliente'} programada"
@@ -628,6 +660,20 @@ def executar_acao(s, acao, adv, plano_id, ordem):
             args["contatoId"] = acao["contato_id"]
         s.zaia.chamar("criar_tarefa", **args)
         return "tarefa criada na Za.Ia"
+    if t == "salvar_contato":
+        c = contato_info(s, acao["contato_id"])
+        nome = (acao.get("nome") or c["nome"]).strip()[:120]
+        for x in _lista(s.zaia.chamar("buscar_contatos", query=c["tel"][-8:], limit=5)):
+            if re.sub(r"\D", "", str(x.get("phone") or ""))[-8:] == c["tel"][-8:]:
+                guardar_contato(x)
+                return f"{x.get('name') or nome} já estava salvo na Za.Ia"
+        args = {"nome": nome, "telefone": c["tel"]}
+        if acao.get("etiqueta"):
+            args["etiquetas"] = [acao["etiqueta"]]
+        r = s.zaia.chamar("criar_contato", **args) or {}
+        if r.get("id"):
+            _estado["contatos"][r["id"]] = {"tel": c["tel"], "nome": nome}
+        return f"contato {nome} salvo na Za.Ia"
     if t == "etiqueta":
         f = "remover_etiqueta_contato" if acao.get("acao") == "tirar" else "adicionar_etiqueta_contato"
         s.zaia.chamar(f, contatoId=acao["contato_id"], etiquetaNome=acao["etiqueta"])
@@ -697,6 +743,11 @@ COMO VOCÊ TRABALHA
   advogado no dia para ver conflito e avise se houver. Atendimento sem duração dita = 30 min. "Fulana como segunda
   responsável" = advogado2. Audiência/perícia nunca tem Meet (online=false). Reunião online com cliente: online=true.
   Para remarcar/desmarcar use o agenda_id que a consulta da agenda devolveu.
+- CARTÃO DE CONTATO: quando um cliente (ou o próprio advogado) manda um contato pelo WhatsApp, ele aparece como
+  "[cartão de contato] Nome · final 1234 · contato_id cartao-N". Esse contato_id serve para mensagem_cliente e para
+  salvar_contato (salvar na Za.Ia; use o nome do cartão, ou um nome mais completo se a conversa mostrar). Para falar com
+  alguém de um cartão, proponha salvar_contato e mensagem_cliente no mesmo plano. Nunca diga que não vê o número: ele
+  existe, só não é mostrado a você.
 - CLIENTE: ache primeiro com buscar_contato (Za.Ia) para ter o contato_id; para processos, ache a pessoa no EasyJur
   (pessoa_easyjur) e use processos_do_cliente. Ao contar como está um processo, diga em linguagem simples: em que fase está,
   o último andamento relevante (com data) e o próximo passo/evento, se houver.
@@ -775,7 +826,7 @@ ACAO = {"type": "object", "additionalProperties": False, "required": ["tipo"], "
     "cliente_pessoa_id": I, "cliente_nome_completo": S, "processo_id": I, "local": S, "descricao": S,
     "online": B, "agenda_id": I, "data_antiga": S, "hora_antiga": S,
     "responsavel": QUEM, "titulo": S, "prazo": S,
-    "etiqueta": S, "acao": {"type": "string", "enum": ["colocar", "tirar"]},
+    "etiqueta": S, "acao": {"type": "string", "enum": ["colocar", "tirar"]}, "nome": S,
     # lancamento (financeiro)
     "operacao": {"type": "string", "enum": list(fin.OPERACOES)}, "valor": {"type": "number"}, "parcelas": I,
     "vencimento": S, "pago_em": S, "forma": {"type": "string", "enum": list(fin.FORMAS)},
@@ -824,7 +875,7 @@ FERRAMENTAS = [
                 "mensagem_cliente(contato_id, texto, quando?); compromisso(op, tipo_agenda, advogado, advogado2?, data, hora, "
                 "fim?, cliente_pessoa_id ou cliente_nome_completo?, processo_id?, local?, descricao, online?, agenda_id? ou "
                 "data_antiga+hora_antiga para remarcar/desmarcar); tarefa(responsavel, titulo, descricao?, prazo?, "
-                "contato_id?); etiqueta(contato_id, etiqueta, acao); nota(contato_id, texto); lancamento(operacao e: "
+                "contato_id?); etiqueta(contato_id, etiqueta, acao); nota(contato_id, texto); salvar_contato(contato_id do cartão, nome?, etiqueta?); lancamento(operacao e: "
                 "receita → cliente_pessoa_id ou cliente_novo+cliente_nome_completo, valor (de cada parcela), vencimento, "
                 "pago_em?+forma, parcelas?, plano_receita, advogado, processo_id?, rateio?, descricao; baixa_receita → "
                 "receita_id, cliente_nome_completo, valor, pago_em, forma; repasse → receita_id? (vazio = receita do mesmo "
