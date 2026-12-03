@@ -130,7 +130,7 @@ def resolvido_pelo_codigo(texto, quem):
     cmds = secretaria.linhas_de_comando(texto)
     if sum(l.count("\n") + 1 for l, _ in cmds) == len(linhas):  # toda linha é comando (ou texto de CLIENTE 2:)
         # no privado do Dr. Lucas a secretaria só executa CLIENTE; o resto (AGENDAR...) é do Secretário com IA
-        if quem != "lucas" or all(c[0].startswith("CLIENTE") for _, c in cmds):
+        if quem != "lucas" or all(c[0].startswith("CLIENTE") or c[0] == "NAO_DOC" for _, c in cmds):  # NÃO D7 (03/12)
             return True
     if all(re.match(r"^\s*\*?(gravar|oferecer)\b", l, re.I) for l in linhas):
         return True  # "GRAVAR Fulano 19/10 13h" / "OFERECER Fulano 28/10 19h": o despachante faz sozinho
@@ -648,7 +648,10 @@ def rodada(zaia, agora=None, contagem=None, conversas_lidas=None):
                 olhar_autocorrecao(recentes, agora)
             if any(m.get("sender") == "CONTACT" and pedido_financeiro(m.get("content")) for m in recentes):
                 _estado["fin_pendente"] = True  # pedido de financeiro no privado: acorda a rotina financeira
-            achou += sum(1 for m in recentes if pedido_no_privado(m, quem))
+            import secretario_ia  # 03/12: texto e áudio dos privados ficam com o secretário com IA (tempo real)
+            com_ia = secretario_ia.cuida_dos_privados()
+            achou += sum(1 for m in recentes if pedido_no_privado(m, quem)
+                         and not (com_ia and m.get("contentType") not in secretario_ia.MIDIA_DA_NUVEM))
         except Exception as erro:
             _log(f"privado ({quem}) não lido: {type(erro).__name__}")
     for g in GRUPOS:

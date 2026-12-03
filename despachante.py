@@ -2629,6 +2629,12 @@ def vigia(minutos, intervalo_s=60):
     log(f"plantão no {onde}")
     if onde == "vps":
         trava.esperar_github(log)
+        try:  # 03/12: secretário com IA nos privados dos advogados, em tempo real (linha própria, ~20 s).
+            # Só no VPS: na reserva do GitHub o porteiro volta a acordar as rotinas da nuvem pelos privados.
+            import secretario_ia
+            secretario_ia.iniciar(sys.modules[__name__])
+        except Exception as erro:
+            log(f"secretário com IA não iniciou: {type(erro).__name__}")
     fim = time.monotonic() + minutos * 60
     rodadas = 0
     while time.monotonic() < fim:

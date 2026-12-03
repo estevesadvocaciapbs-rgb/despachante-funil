@@ -1,0 +1,302 @@
+"""Testes do secretário com IA (03/12), sem chamar a API, a Za.Ia nem o EasyJur (falsos). Dados fictícios.
+Rodar: python teste_secretario_ia.py"""
+import json
+import os
+import tempfile
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+os.environ.setdefault("ZAIA_TOKEN", "x")
+os.environ.setdefault("EASYJUR_TOKEN", "x")
+os.environ["ANTHROPIC_API_KEY"] = "teste"
+os.environ["ESTADO_DIR"] = tempfile.mkdtemp()
+import despachante as d  # noqa: E402,F401
+import secretario_ia as s  # noqa: E402
+
+LUCAS, DANI = s.ADVS["lucas"]["tel"], s.ADVS["danielle"]["tel"]
+CLI_TEL, CLI_ID = "5594900005555", "claude-contato-900"
+T0 = datetime(2026, 12, 3, 13, 0, tzinfo=timezone.utc)  # quinta, 10h BRT
+erros = []
+
+
+def ok(cond, msg):
+    if not cond:
+        erros.append(msg)
+        print("FALHOU:", msg)
+
+
+def iso(t):
+    return t.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+class Zaia:
+    """Za.Ia falsa: conversas por telefone, contatos e o registro de tudo o que foi chamado."""
+
+    def __init__(self):
+        self.conv, self.feito, self.quebrado = {}, [], False
+
+    def msg(self, tel, sender, texto, quando, tipo="CHAT"):
+        c = self.conv.setdefault(tel, [])
+        c.append({"id": f"m{len(c)}-{tel[-4:]}", "sender": sender, "content": texto, "contentType": tipo,
+                  "createdAt": iso(quando)})
+
+    def chamar(self, f, **a):
+        self.feito.append((f, a))
+        if f == "buscar_conversa_por_telefone":
+            msgs = self.conv.get(a["telefone"])
+            if not msgs:
+                return {"conversa": None}
+            return {"conversa": {"id": "conv-" + a["telefone"], "lastMessageAt": msgs[-1]["createdAt"],
+                                 "contact": {"id": "contato-" + a["telefone"][-4:]}}}
+        if f == "ler_conversa":
+            return {"messages": list(self.conv.get(a["conversaId"][5:], []))}
+        if f == "buscar_contatos":
+            return {"contatos": [{"id": CLI_ID, "name": "Cliente Fictício da Silva", "phone": CLI_TEL,
+                                  "etiquetas": [{"nome": "CLIENTE"}]}]}
+        if f == "enviar_mensagem":
+            self.msg(a["numero"], "USER", a["texto"], AGORA[0])
+        return {"ok": True}
+
+    def enviados(self, tel=None):
+        return [a for f, a in self.feito if f == "enviar_mensagem" and (tel is None or a["numero"] == tel)]
+
+
+class EJ:
+    def __init__(self):
+        self.feito = []
+
+    def chamar(self, f, **a):
+        self.feito.append((f, a))
+        if f == "list_agenda":
+            return {"data": []}
+        if f == "list_pessoas":
+            return {"data": [{"id": 555, "nome": "Cliente Fictício da Silva"}]}
+        if f == "create_agenda":
+            return {"data": {"id": 777}}
+        return {"data": []}
+
+
+class Sis(s.Sistemas):
+    def __init__(self, z, ej):
+        self._zf, self._ejf = z, ej
+
+    @property
+    def zaia(self):
+        return self._zf
+
+    def ej(self, f, **a):
+        return self._ejf.chamar(f, **a)
+
+
+def bloco_texto(t):
+    return SimpleNamespace(type="text", text=t)
+
+
+def bloco_ferramenta(nome, entrada, n=[0]):
+    n[0] += 1
+    return SimpleNamespace(type="tool_use", name=nome, input=entrada, id=f"tu{n[0]}")
+
+
+class Modelo:
+    """Cliente da Anthropic falso: devolve as respostas do roteiro, uma por chamada, e guarda o que recebeu."""
+
+    def __init__(self):
+        self.roteiro, self.recebido = [], []
+        self.messages = self
+
+    def create(self, **k):
+        self.recebido.append(json.loads(json.dumps(k, default=lambda o: getattr(o, "__dict__", str(o)))))
+        blocos = self.roteiro.pop(0)
+        usa = any(b.type == "tool_use" for b in blocos)
+        return SimpleNamespace(content=blocos, stop_reason="tool_use" if usa else "end_turn",
+                               usage=SimpleNamespace(input_tokens=1000, output_tokens=200,
+                                                     cache_read_input_tokens=3000, cache_creation_input_tokens=0))
+
+
+AGORA = [T0]
+z, ej, modelo = Zaia(), EJ(), Modelo()
+S = Sis(z, ej)
+e = s.ler_estado()
+
+
+def volta(seg=30):
+    AGORA[0] = AGORA[0] + timedelta(seconds=seg)
+    s.rodada(S, modelo, e, AGORA[0])
+
+
+def ultima_para(tel):
+    env = z.enviados(tel)
+    return env[-1]["texto"] if env else ""
+
+
+# 1. primeira volta: só marca o ponto de partida, não responde o passado
+z.msg(LUCAS, "CONTACT", "pedido antigo", T0 - timedelta(hours=3))
+z.msg(DANI, "CONTACT", "pedido antigo", T0 - timedelta(hours=3))
+z.msg(s.ADVS["fernanda"]["tel"], "CONTACT", "pedido antigo", T0 - timedelta(hours=3))
+volta(0)
+ok(not z.enviados() and not modelo.recebido, "respondeu mensagem de antes do plantão")
+
+# 2. rajada: mensagem de 3 s atrás espera; depois de 8 s vai ao modelo, que consulta e propõe o plano
+z.msg(LUCAS, "CONTACT", "[áudio] manda uma mensagem pro cliente fictício dizendo que a audiência foi marcada",
+      AGORA[0] + timedelta(seconds=27), tipo="PTT")
+volta(30)
+ok(not modelo.recebido, "respondeu antes de o advogado terminar de mandar")
+modelo.roteiro = [
+    [bloco_ferramenta("buscar_contato", {"busca": "cliente fictício"})],
+    [bloco_ferramenta("propor_plano", {"acoes": [{"tipo": "mensagem_cliente", "contato_id": CLI_ID,
+                                                  "texto": "Olá! Sua audiência foi marcada. Depois explico os detalhes."}]})],
+    [bloco_texto("Deixa eu ver se entendi:")],
+]
+volta(30)
+r = ultima_para(LUCAS)
+ok(r.startswith("🧭") and "Posso fazer?" in r and "Cliente Fictício" in r, f"plano mal mostrado: {r!r}")
+ok(not z.enviados(CLI_TEL), "mandou ao cliente sem o sim")
+ok(all(a["assinatura"] == "ia" for a in z.enviados(LUCAS)), "resposta ao advogado sem assinatura ia")
+ok(CLI_TEL not in json.dumps(modelo.recebido), "telefone do cliente foi ao modelo")
+ok(modelo.recebido[0]["system"][0]["cache_control"]["type"] == "ephemeral", "system sem cache")
+ok(modelo.recebido[0]["output_config"]["effort"] == s.ESFORCO and modelo.recebido[0]["model"] == s.MODELO,
+   "modelo/esforço errado")
+ok("[áudio]" in json.dumps(modelo.recebido[0]["messages"][0], ensure_ascii=False), "áudio não foi como texto")
+
+# 3. "sim" executa o plano sem chamar o modelo; assinatura do advogado + assinatura "usuario"
+n_modelo = len(modelo.recebido)
+z.msg(LUCAS, "CONTACT", "Sim, pode", AGORA[0] + timedelta(seconds=5))
+volta(30)
+env = z.enviados(CLI_TEL)
+ok(len(env) == 1 and env[0]["assinatura"] == "usuario" and env[0]["texto"].startswith("*Dr. Lucas*:\n"),
+   f"mensagem ao cliente errada: {env}")
+ok(len(modelo.recebido) == n_modelo, "o sim passou pelo modelo")
+ok("Feito" in ultima_para(LUCAS) and "✅" in ultima_para(LUCAS), "não confirmou o feito")
+ok("lucas" not in e["planos"], "plano não foi apagado depois de feito")
+
+# 4. "sim" solto sem plano: não chama o modelo nem responde
+n_env = len(z.enviados())
+z.msg(LUCAS, "CONTACT", "ok", AGORA[0] + timedelta(seconds=5))
+volta(30)
+ok(len(z.enviados()) == n_env and len(modelo.recebido) == n_modelo, "respondeu a um ok solto")
+
+# 5. plano e "não": descarta
+modelo.roteiro = [[bloco_ferramenta("propor_plano", {"acoes": [
+    {"tipo": "tarefa", "titulo": "Ligar para o cliente", "responsavel": "thalyta"}]})], [bloco_texto("Entendi:")]]
+z.msg(LUCAS, "CONTACT", "cria uma tarefa pra Thalyta ligar pro cliente", AGORA[0] + timedelta(seconds=5))
+volta(30)
+ok("lucas" in e["planos"], "plano da tarefa não foi guardado")
+z.msg(LUCAS, "CONTACT", "Não", AGORA[0] + timedelta(seconds=5))
+volta(30)
+ok("lucas" not in e["planos"] and not any(f == "criar_tarefa" for f, _ in z.feito), "o não não descartou")
+
+# 6. plano inválido volta como erro ao modelo (contato que ele não buscou), e ele corrige
+modelo.roteiro = [
+    [bloco_ferramenta("propor_plano", {"acoes": [{"tipo": "nota", "contato_id": "claude-contato-1", "texto": "x"}]})],
+    [bloco_texto("Não achei esse cliente. Qual o nome completo?")],
+]
+z.msg(LUCAS, "CONTACT", "anota no cliente tal", AGORA[0] + timedelta(seconds=5))
+volta(30)
+res = modelo.recebido[-1]["messages"][-1]["content"][0]
+ok(res.get("is_error") and "contato desconhecido" in res["content"], f"erro de validação não voltou: {res}")
+ok("lucas" not in e["planos"], "plano inválido foi guardado")
+
+# 7. compromisso no EasyJur pelo plano: vira ficha do agenda_robo e grava só depois do sim
+modelo.roteiro = [[bloco_ferramenta("propor_plano", {"acoes": [
+    {"tipo": "compromisso", "op": "novo", "tipo_agenda": "ATENDIMENTO", "advogado": "lucas", "advogado2": "danielle",
+     "data": "07/12/2026", "hora": "14:30", "cliente_nome_completo": "Cliente Fictício da Silva",
+     "descricao": "Coleta de informações"}]})], [bloco_texto("Deixa eu ver se entendi:")]]
+z.msg(LUCAS, "CONTACT", "marca o cliente segunda 14h30 comigo e a Dani", AGORA[0] + timedelta(seconds=5))
+volta(30)
+r = ultima_para(LUCAS)
+ok("segunda 07/12 às 14:30" in r and "Dra. Danielle junto" in r, f"compromisso mal descrito: {r!r}")
+ok(not any(f == "create_agenda" for f, _ in ej.feito), "gravou no EasyJur sem o sim")
+z.msg(LUCAS, "CONTACT", "pode", AGORA[0] + timedelta(seconds=5))
+volta(30)
+cria = [a for f, a in ej.feito if f == "create_agenda"]
+ok(len(cria) == 1 and cria[0]["id_advogado"] == 344268 and cria[0]["id_advogado2"] == 344269
+   and cria[0]["hora_inicio"] == "14:30" and cria[0]["hora_fim"] == "15:00" and "[IA" in cria[0]["descricao"] and cria[0]["cliente"] == 555,
+   f"agenda gravada errada: {cria}")
+ok("agenda nº 777" in ultima_para(LUCAS), "não informou o número da agenda")
+
+# 8. recado à Dra. Danielle: sai na hora; a resposta dela volta ao Dr. Lucas; sem resposta, lembra e avisa
+modelo.roteiro = [[bloco_ferramenta("enviar_recado", {"para": "danielle", "texto": "Pode atender o cliente segunda 14h30?",
+                                                      "esperar_resposta": True})],
+                  [bloco_texto("Mandei o recado à Dra. Danielle. Aviso quando ela responder.")]]
+z.msg(LUCAS, "CONTACT", "pergunta pra Dani se ela pode segunda 14h30", AGORA[0] + timedelta(seconds=5))
+volta(30)
+ok("Recado de Dr. Lucas" in ultima_para(DANI) and len(e["recados"]) == 1, "recado não saiu")
+rid = e["recados"][0]["id"]
+volta(2 * 3600 + 60)
+ok("ainda espera sua resposta" in ultima_para(DANI), "sem lembrete à Dra. Danielle em 2 h")
+volta(2 * 3600)
+ok("ainda não respondeu" in ultima_para(LUCAS), "sem aviso ao Dr. Lucas em 4 h")
+modelo.roteiro = [[bloco_ferramenta("responder_recado", {"recado_id": rid, "resposta": "Posso sim, às 14h30."})],
+                  [bloco_texto("Repassei ao Dr. Lucas.")]]
+z.msg(DANI, "CONTACT", "posso sim 14h30", AGORA[0] + timedelta(seconds=5))
+volta(30)
+ok("Dra. Danielle respondeu" in ultima_para(LUCAS) and "14h30" in ultima_para(LUCAS), "resposta não voltou")
+ok(not e["recados"], "recado respondido continua aberto")
+ctx = modelo.recebido[-2]["messages"][0]["content"]
+ok("RECADOS ABERTOS PARA ELE" in ctx and f"recado_id {rid}" in ctx, "recado aberto não foi no contexto dela")
+
+# 9. comandos de formato fixo, financeiro e foto ficam com o código de sempre
+n_modelo = len(modelo.recebido)
+for t, tipo in (("OK 1234", "CHAT"), ("PASTA D3", "CHAT"), ("OK D7", "CHAT"), ("NÃO D7", "CHAT"),
+                ("CLIENTE D7: pode trazer amanhã", "CHAT"), ("lança a receita do cliente no financeiro", "CHAT"),
+                ("", "IMAGE")):
+    z.msg(LUCAS, "CONTACT", t, AGORA[0] + timedelta(seconds=5), tipo=tipo)
+    volta(30)
+ok(len(modelo.recebido) == n_modelo, "o secretário pegou comando fixo, financeiro ou foto")
+
+# 10. autocorreção: a lição entra nas instruções das próximas conversas, sem dado de cliente
+modelo.roteiro = [[bloco_ferramenta("registrar_licao", {"licao": "Recado à Dra. Danielle sempre com o horário. "
+                                                                 "Ex.: 94 99999-0000"})],
+                  [bloco_texto("Entendi, não repito.")]]
+z.msg(LUCAS, "CONTACT", "errado, eu disse para mandar com o horário", AGORA[0] + timedelta(seconds=5))
+volta(30)
+ok(e["licoes"] and "99999" not in e["licoes"][0], f"lição não guardada ou com telefone: {e['licoes']}")
+modelo.roteiro = [[bloco_texto("Amanhã o senhor tem 2 compromissos.")]]
+z.msg(LUCAS, "CONTACT", "o que tenho amanhã?", AGORA[0] + timedelta(seconds=5))
+volta(30)
+ok("LIÇÕES APRENDIDAS" in modelo.recebido[-1]["system"][0]["text"], "lição não entrou nas instruções")
+
+# 11. falha técnica: tenta de novo; na 2ª avisa o advogado e o Dr. Lucas
+class Quebrado(Modelo):
+    def create(self, **k):
+        raise RuntimeError("API fora do ar")
+
+
+q = Quebrado()
+z.msg(DANI, "CONTACT", "quais meus prazos da semana?", AGORA[0] + timedelta(seconds=5))
+AGORA[0] += timedelta(seconds=30)
+s.rodada(S, q, e, AGORA[0])
+s.rodada(S, q, e, AGORA[0] + timedelta(seconds=20))
+ok("problema técnico" in ultima_para(DANI), "não avisou a Dra. Danielle da falha")
+ok("falha ao atender Dra. Danielle" in ultima_para(LUCAS), "não avisou o Dr. Lucas da falha")
+
+# 12. vigia: avisa se o cliente não respondeu até a hora
+S._zf.conv.setdefault(CLI_TEL, [])
+s._estado["contatos"][CLI_ID] = {"tel": CLI_TEL, "nome": "Cliente Fictício"}
+s.f_vigiar_resposta(S, "lucas", {"contato_id": CLI_ID, "ate": (AGORA[0] + timedelta(hours=1)).astimezone(s.BRT)
+                                 .strftime("%Y-%m-%dT%H:%M")}, e, AGORA[0])
+volta(3700)
+ok("não respondeu até" in ultima_para(LUCAS), "vigia não avisou")
+
+# 13. relatório das 19h ao Dr. Lucas, com custo e lições novas, uma vez por dia
+AGORA[0] = datetime(2026, 12, 3, 22, 5, tzinfo=timezone.utc)  # 19h05 BRT
+s.relatorio_diario(S, e, AGORA[0])
+r = ultima_para(LUCAS)
+ok("Secretário com IA" in r and "US$" in r and "Lições novas" in r, f"relatório errado: {r!r}")
+n_env = len(z.enviados())
+s.relatorio_diario(S, e, AGORA[0] + timedelta(minutes=30))
+ok(len(z.enviados()) == n_env, "relatório saiu duas vezes")
+
+# 14. "sim" e "não"
+for t in ("sim", "Pode fazer", "ok pode", "👍", "isso mesmo", "Sim!"):
+    ok(s.so_sim(t), f"não reconheceu o sim: {t}")
+for t in ("sim, mas muda para 15h", "pode marcar para quinta", "não sei"):
+    ok(not s.so_sim(t), f"tratou como sim: {t}")
+ok(s.so_nao("Não") and s.so_nao("cancela") and not s.so_nao("não, muda o horário"), "não mal reconhecido")
+
+# 15. estado gravado em disco e sem telefone de cliente
+s.gravar_estado(e)
+ok(s.mascarar("cpf 123.456.789-00 tel 94 99999-0000") == "cpf [CPF] tel [telefone]", s.mascarar("cpf 123.456.789-00 tel 94 99999-0000"))
+
+print("OK" if not erros else f"{len(erros)} falha(s)")
+raise SystemExit(1 if erros else 0)

@@ -574,6 +574,15 @@ ok("sou advogada" not in f.RESPOSTAS["advogada"].lower(), "a Annie afirmou ser a
 ok("—" not in f.RESPOSTAS["advogada"] and ":" not in f.RESPOSTAS["advogada"], "travessão ou dois-pontos na resposta")
 cli.intencao = "responde"
 
+# 27. teste vencido não silencia o Dr. Lucas para sempre (bug de 28/11 a 02/12: janela (início, agora) crescia)
+ini = T0 - timedelta(days=4)
+f._estado.update(teste_janela=(ini, T0))
+ok(f.no_teste(iso(ini + timedelta(hours=2)), d), "mensagem dentro das 24 h do teste deixou de ser teste")
+ok(not f.no_teste(iso(T0 - timedelta(hours=1)), d), "teste vencido ainda engole as mensagens do Dr. Lucas")
+f._estado.update(teste_janela=(ini, None))
+ok(not f.no_teste(iso(T0), d), "teste aberto há 4 dias ainda engole as mensagens")
+f._estado.update(teste_janela=None)
+
 # 15. textos ao cliente sem travessão
 for nome in ("PERGUNTAS", "IMPACTO", "RESPOSTAS", "DADOS_CONTRATO"):
     ok("—" not in json.dumps(getattr(f, nome), ensure_ascii=False), f"travessão em {nome}")

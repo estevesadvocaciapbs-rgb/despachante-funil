@@ -1297,7 +1297,10 @@ def no_teste(quando_iso, d):
     if not jan or not quando_iso:
         return False
     q = d.ler_iso(quando_iso)
-    return q >= jan[0] and (jan[1] is None or q <= jan[1])
+    # 03/12: a janela nunca passa de TESTE_MAX. Antes, o teste vencido gravava (início, agora) a cada rodada e a
+    # janela crescia sem fim: desde 28/11 toda mensagem do Dr. Lucas era "teste" e o Secretário não acordava.
+    fim = jan[0] + TESTE_MAX if jan[1] is None else min(jan[1], jan[0] + TESTE_MAX)
+    return jan[0] <= q <= fim
 
 
 RE_DECISAO_LINHA = re.compile(r"^\s*\*?(ok|reuniao|nao)\s*v?\s*\d{4}\*?\.?\s*$")
