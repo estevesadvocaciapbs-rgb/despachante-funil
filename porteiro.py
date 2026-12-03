@@ -621,14 +621,21 @@ def atualizar_despesas(zaia, agora):
         return
     avisar_pendencias(zaia, msgs, agora)
     lembrar_pedintes(zaia, msgs, agora)
+    gravar_despesas(msgs, agora)
+
+
+def gravar_despesas(msgs, agora):
+    """Grava despesas.json (o robô só roda se houver pendência nele). O secretário chama na hora do "sim"."""
     pend = despesas_pendentes(msgs, agora)
     if pend == _estado["despesas"]:
-        return
+        return True
     conteudo = json.dumps({"pendentes": pend, "atualizado": agora.replace(microsecond=0)
                            .isoformat().replace("+00:00", "Z")}, ensure_ascii=False) + "\n"
     if gravar_no_ramo(ARQUIVO_DESPESAS, conteudo, "despesas aprovadas a lançar"):
         _estado["despesas"] = pend
         _log(f"despesas a lançar: {len(pend)}")
+        return True
+    return False
 
 
 def rodada(zaia, agora=None, contagem=None, conversas_lidas=None):

@@ -503,7 +503,7 @@ def gravar_direto(s, itens, chave, aprovado_por, agora):
     return frases, sobra
 
 
-def disparar_robo(e, agora):
+def disparar_robo(s, e, agora):
     """Chama o robô do EasyJur na hora (workflow_dispatch), em vez de esperar a rodada de hora em hora.
     Precisa de ROBO_DISPARO_TOKEN no servidor (token só do repositório do robô, permissão Actions)."""
     token = os.environ.get("ROBO_DISPARO_TOKEN")
@@ -512,6 +512,16 @@ def disparar_robo(e, agora):
     ultimo = e.get("robo_disparado_em")
     if ultimo and agora - ler_iso(ultimo) < ROBO_DISPARO_INTERVALO:
         return True  # já chamado há pouco: a rodada em fila pega este também
+    try:  # o robô só roda se despesas.json (ramo sinal) já mostrar a pendência: grava antes de chamar
+        import porteiro
+        msgs = []
+        for g in porteiro.GRUPOS_DESPESAS:
+            msgs += (s.zaia.chamar("ler_grupo", grupoId=g, limit=100) or {}).get("mensagens", [])
+        if not porteiro.gravar_despesas(msgs, agora):
+            return False
+    except Exception as erro:
+        print(f"[financeiro] despesas.json não gravado: {type(erro).__name__}", flush=True)
+        return False
     req = urllib.request.Request(
         f"https://api.github.com/repos/{ROBO_REPO}/actions/workflows/robo.yml/dispatches", method="POST",
         data=json.dumps({"ref": "main", "inputs": {"simulacao": "false"}}).encode(),
@@ -574,7 +584,7 @@ def publicar(s, acoes, aprovado_por, pedido_de, canal, e, agora):
                  f"🧾 {chave} lançada no EasyJur pelo Secretário — " + "; ".join(feito))
         s.zaia.chamar("enviar_mensagem_grupo", assinatura="ia", grupoId=GRUPO, texto=texto)
         return "lancei agora no EasyJur: " + "; ".join(feito)
-    chamado = disparar_robo(e, agora)
+    chamado = disparar_robo(s, e, agora)
     quando = ("o robô já foi chamado e lança em alguns minutos" if chamado
               else "o robô lança em até 1 hora, das 7h às 23h")
     texto = (f"✅ F{n} lançamento aprovado por {quem} — ⏳ *AINDA NÃO LANÇADO* "

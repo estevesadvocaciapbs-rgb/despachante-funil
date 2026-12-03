@@ -403,6 +403,7 @@ for i in range(2):
     volta(30)
 ok(len(chamadas) == 1 and chamadas[0] == {"ref": "main", "inputs": {"simulacao": "false"}}, f"chamadas ao robô: {chamadas}")
 ok("já foi chamado" in ultima(LUCAS) and "já foi chamado" in z.no_grupo()[-1], f"{ultima(LUCAS)!r}")
+ok(any(a[0] == "despesas.json" and "F" in a[1] for a in gravou), f"despesas.json não gravado antes de chamar o robô: {gravou}")
 del os.environ["ROBO_DISPARO_TOKEN"]
 
 print("OK" if not erros else f"{len(erros)} falha(s)")
