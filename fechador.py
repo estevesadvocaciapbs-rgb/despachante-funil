@@ -1236,8 +1236,12 @@ def objecoes(L):
     feitas = sum(1 for m in L.msgs if do_escritorio(m) and m["createdAt"] > m_prop["createdAt"])
     i = r["intencao"]
     if i == "aceitou":
-        L.annie(f"Que bom{', ' + L.nome if L.nome else ''}! {DADOS}. {DADOS_CONTRATO[0][1]}")
         L.evento("aceitou a proposta")
+        falta = dado_que_falta(L, r)
+        if not falta:  # a Annie já colheu os 5 dados ao marcar a reunião (03/12): o contrato sai direto
+            dados(L, r)
+            return
+        L.annie(f"Que bom{', ' + L.nome if L.nome else ''}! {DADOS}. {falta}")
         return
     if i == "valor":
         L.annie(f"Esse ponto {L.adv_a()} conversa direto com você.")
@@ -1262,14 +1266,26 @@ def objecoes(L):
     L.annie("Posso preparar o seu contrato?")
 
 
-def dados(L):
-    r = L.ler("coleta dos dados para o contrato")
-    if intencao_geral(L, r) in ("fim", "robo"):
-        return
+def dado_que_falta(L, r):
+    """Primeira pergunta de DADOS_CONTRATO ainda sem resposta, contando o que a Annie já colheu ao marcar a reunião
+    (dados_contrato.py, 03/12); None quando não falta nada."""
+    import dados_contrato
+    dados_contrato.completar(r, L.tel)
     feitas = perguntadas(L.msgs, DADOS_CONTRATO)
     for chave, perg in DADOS_CONTRATO:
         if chave in feitas or r.get(chave):
             continue
+        return perg
+    return None
+
+
+def dados(L, r=None):
+    if r is None:
+        r = L.ler("coleta dos dados para o contrato")
+        if intencao_geral(L, r) in ("fim", "robo"):
+            return
+    perg = dado_que_falta(L, r)
+    if perg:
         L.annie(perg)
         return
     escolhe = FA.ADVOGADO_ESCOLHE.get(L.area)

@@ -2423,6 +2423,11 @@ def main():
         confirmar(zaia, conversas, easyjur_fn, agenda_fn, leads_conf, pendentes, agora, contagem, grupo)
     except OrcamentoEasyJur as erro:  # sem EasyJur não dá para ofertar nem gravar; o resto segue
         _avisar_orcamento(zaia, erro)
+    try:  # dados do contrato que a Annie colheu ao marcar a reunião: nota no contato + registro do fechador (03/12)
+        import dados_contrato
+        dados_contrato.rodada(zaia, conversas, leads_conf, datetime.now(timezone.utc), contagem, sys.modules[__name__])
+    except Exception as erro:
+        log(f"dados do contrato falhou: {type(erro).__name__}")
     try:  # processo novo distribuído (e-mail Push do PJe) que ninguém cadastrou no EasyJur: o robô cadastra (25/11)
         import agenda_google
         import distribuicoes
