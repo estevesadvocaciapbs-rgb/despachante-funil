@@ -462,7 +462,10 @@ def f_remover_licao(s, adv, a, e, agora):
 
 # ------------------------------------------------------------------ plano (só com o "sim")
 TIPOS_ACAO = ("mensagem_cliente", "compromisso", "tarefa", "etiqueta", "nota", "lancamento", "salvar_contato",
-              "contrato_zapsign")
+              "contrato_zapsign", "atualizar_processo")
+# atualizar_processo (03/12, Dr. Lucas): fase, arquivamento e nota nas observações do processo, só com o "sim"
+import fase_processual  # noqa: E402  (os mesmos códigos de fase_atual da rotina diária)
+FASES_PROCESSO = fase_processual.FASES
 LINK_CONTRATO = "Aqui está o seu contrato"  # a mesma frase do fechador: é por ela que ele confere a assinatura
 AREAS_KIT = {"civel": "Direito Civil e do Consumidor"}
 TIPOS_AGENDA = ("ATENDIMENTO", "REUNIAO", "AUDIENCIA", "PERICIA", "TAREFA", "COMPROMISSO", "PRAZO", "VIAGEM",
@@ -563,6 +566,19 @@ def validar_acao(s, acao, adv, acoes=()):
         if not os.environ.get(p["kit_env"]):
             raise ValueError("o kit desta área ainda não está no ZapSign (falta o segredo do modelo): diga isso ao "
                              "advogado e proponha só uma tarefa, se ele quiser")
+    elif t == "atualizar_processo":
+        if not acao.get("processo_id"):
+            raise ValueError("falta o processo_id (ache o processo antes, pelas consultas)")
+        if not (acao.get("fase") or acao.get("arquivar") or (acao.get("nota") or "").strip()):
+            raise ValueError("diga o que mudar no processo: fase, arquivar ou nota")
+        if acao.get("fase") and acao["fase"] not in FASES_PROCESSO:
+            raise ValueError(f"fase inválida: {acao['fase']}")
+        if acao.get("encerramento"):
+            if _data_iso(acao["encerramento"]) > datetime.now(BRT).date().isoformat():
+                raise ValueError("data de encerramento no futuro")
+        p = (s.ej("get_processo", processo_id=int(acao["processo_id"])) or {}).get("data") or {}
+        if not p:
+            raise ValueError("processo não encontrado no EasyJur")
     elif t in ("etiqueta", "nota"):
         contato_info(s, acao["contato_id"])
         if t == "etiqueta" and not acao.get("etiqueta"):
@@ -624,6 +640,16 @@ def descrever(acao, adv):
             f" com a etiqueta \"{acao['etiqueta']}\"" if acao.get("etiqueta") else "")
     if t == "etiqueta":
         return f"{'Tirar' if acao.get('acao') == 'tirar' else 'Pôr'} a etiqueta \"{acao['etiqueta']}\" em *{nome}*"
+    if t == "atualizar_processo":
+        partes = []
+        if acao.get("fase"):
+            partes.append(f"fase → *{fase_processual.NOMES.get(acao['fase'], acao['fase'])}*")
+        if acao.get("arquivar"):
+            quando = _data_br(acao["encerramento"]) if acao.get("encerramento") else "hoje"
+            partes.append(f"*arquivar* (definitivo, encerramento {quando})")
+        if (acao.get("nota") or "").strip():
+            partes.append(f"acrescentar nas observações: _\"{acao['nota'].strip()}\"_")
+        return f"No EasyJur, processo {int(acao['processo_id'])}: " + "; ".join(partes)
     return f"Anotar no contato de *{nome}*: \"{acao['texto']}\""
 
 
@@ -737,12 +763,41 @@ def executar_acao(s, acao, adv, plano_id, ordem):
         if r.get("id"):
             _estado["contatos"][r["id"]] = {"tel": c["tel"], "nome": nome}
         return f"contato {nome} salvo na Za.Ia"
+    if t == "atualizar_processo":
+        return atualizar_processo(s, acao, adv)
     if t == "etiqueta":
         f = "remover_etiqueta_contato" if acao.get("acao") == "tirar" else "adicionar_etiqueta_contato"
         s.zaia.chamar(f, contatoId=acao["contato_id"], etiquetaNome=acao["etiqueta"])
         return f"etiqueta {'retirada' if acao.get('acao') == 'tirar' else 'colocada'}"
     s.zaia.chamar("salvar_nota_contato", contatoId=acao["contato_id"], conteudo=acao["texto"][:4900], visivelIa=True)
     return "nota salva no contato"
+
+
+def atualizar_processo(s, acao, adv):
+    """update_processo só com o que muda; a nota vai ao FIM das observações, sem apagar nada."""
+    pid = int(acao["processo_id"])
+    p = (s.ej("get_processo", processo_id=pid) or {}).get("data") or {}
+    if not p:
+        raise RuntimeError("processo não encontrado no EasyJur")
+    args, feito = {}, []
+    if acao.get("fase") and acao["fase"] != p.get("fase_atual"):
+        args["fase_atual"] = acao["fase"]
+        feito.append(f"fase {fase_processual.NOMES.get(acao['fase'], acao['fase'])}")
+    if acao.get("arquivar") and int(p.get("status") or p.get("status_processo") or 0) != 3:
+        args["status_processo"] = 3
+        args["encerramento"] = (_data_iso(acao["encerramento"]) if acao.get("encerramento")
+                                else datetime.now(BRT).date().isoformat())
+        feito.append("arquivado")
+    nota = (acao.get("nota") or "").strip()
+    if nota:
+        velhas = (p.get("observacoes") or "").rstrip()
+        linha = f"{datetime.now(BRT):%d/%m/%Y} ({ADVS[adv]['nome']}): {nota}"
+        args["observacoes"] = f"{velhas}\n{linha}" if velhas else linha
+        feito.append("nota nas observações")
+    if not args:
+        return f"processo {pid}: já estava assim no EasyJur"
+    s.ej("update_processo", processo_id=pid, **args)
+    return f"processo {pid} atualizado no EasyJur: " + ", ".join(feito)
 
 
 def executar_plano(s, adv, plano, e=None, agora=None, aprovado_por=None):
@@ -824,6 +879,11 @@ COMO VOCÊ TRABALHA
 - CLIENTE: ache primeiro com buscar_contato (Za.Ia) para ter o contato_id; para processos, ache a pessoa no EasyJur
   (pessoa_easyjur) e use processos_do_cliente. Ao contar como está um processo, diga em linguagem simples: em que fase está,
   o último andamento relevante (com data) e o próximo passo/evento, se houver.
+- PROCESSO NO EASYJUR (fase, arquivamento, observação): quando o advogado disser em que fase um processo está, que ele
+  acabou/foi arquivado, ou pedir para anotar algo no processo (inclusive respondendo a uma pergunta do relatório
+  "Fase processual"), proponha atualizar_processo com o processo_id achado nas consultas e só o que ele disse: fase
+  (código), arquivar=true (+ encerramento DD/MM/AAAA, se ele disser a data; senão vale hoje) e/ou nota (vai ao fim das
+  observações, sem apagar nada). Nunca arquive nem mude fase por conta própria.
 - Datas: hoje e "amanhã" estão no cabeçalho. Use datas DD/MM/AAAA nas ações e horas HH:MM. "quando" e "ate" em
   AAAA-MM-DDTHH:MM (hora de Belém).
 - FINANCEIRO (receita, entrada, parcelas, baixa, repasse, despesa, valor na aba do processo): é com você, pelo plano
@@ -923,7 +983,9 @@ ACAO = {"type": "object", "additionalProperties": False, "required": ["tipo"], "
     "cliente_nome_incompleto": B,
     # contrato_zapsign (cível: forma de honorários escolhida pelo advogado)
     "contrato_id": S, "honorarios_iniciais": S, "honorarios_exito": S, "objeto": S, "fases": S, "areas": S,
-    "tipo_processo": {"type": "string", "enum": list(fin.TIPOS_PROCESSO)}, "rateio": S}}
+    "tipo_processo": {"type": "string", "enum": list(fin.TIPOS_PROCESSO)}, "rateio": S,
+    # atualizar_processo (capa do processo no EasyJur)
+    "fase": {"type": "string", "enum": list(FASES_PROCESSO)}, "arquivar": B, "nota": S, "encerramento": S}}
 
 FERRAMENTAS = [
     _ferramenta("buscar_contato", "Procura cliente/lead na Za.Ia por nome (ou parte). Devolve contato_id, nome, final do "
@@ -966,7 +1028,8 @@ FERRAMENTAS = [
                 "fim?, cliente_pessoa_id ou cliente_nome_completo?, processo_id?, local?, descricao, online?, agenda_id? ou "
                 "data_antiga+hora_antiga para remarcar/desmarcar); tarefa(responsavel, titulo, descricao?, prazo?, "
                 "contato_id?); etiqueta(contato_id, etiqueta, acao); nota(contato_id, texto); salvar_contato(contato_id do cartão, nome?, etiqueta?); "
-                "contrato_zapsign(contrato_id, honorarios_iniciais, honorarios_exito, objeto, fases, areas?); lancamento(operacao e: "
+                "contrato_zapsign(contrato_id, honorarios_iniciais, honorarios_exito, objeto, fases, areas?); "
+                "atualizar_processo(processo_id, fase?, arquivar?, encerramento?, nota?); lancamento(operacao e: "
                 "receita → cliente_pessoa_id ou cliente_novo+cliente_nome_completo, valor (de cada parcela), vencimento, "
                 "pago_em?+forma, parcelas?, plano_receita, advogado, processo_id?, rateio?, descricao; baixa_receita → "
                 "receita_id, cliente_nome_completo, valor, pago_em, forma; repasse → receita_id? (vazio = receita do mesmo "

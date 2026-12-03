@@ -439,5 +439,44 @@ ok(z.enviados(INF) and z.enviados(INF)[0]["texto"].startswith("*Dr. Lucas*:\n"),
    f"informe não enviado: {z.enviados(INF)}")
 ok("Feito" in z.conv[G17][-1]["content"] and "automacao" not in e["planos"], "não confirmou no grupo")
 
+# 21. processo no EasyJur (fase, arquivar, nota): só com o "sim"; update só com o que muda; nota no fim das observações
+CAPA = {"id_processo": 4242, "status": 1, "fase_atual": "instrucao", "observacoes": "Observação antiga fictícia"}
+_chamar_ej = ej.chamar
+ej.chamar = lambda f, **a: {"data": dict(CAPA)} if f == "get_processo" else _chamar_ej(f, **a)
+for ruim, motivo in (({"tipo": "atualizar_processo", "processo_id": 4242}, "o que mudar"),
+                     ({"tipo": "atualizar_processo", "processo_id": 4242, "fase": "inventada"}, "fase inválida"),
+                     ({"tipo": "atualizar_processo", "fase": "decisao"}, "processo_id"),
+                     ({"tipo": "atualizar_processo", "processo_id": 4242, "arquivar": True, "encerramento": "31/12/2099"},
+                      "futuro")):
+    try:
+        s.validar_acao(S, ruim, "danielle")
+        ok(False, f"aceitou ação de processo inválida: {ruim}")
+    except ValueError as erro:
+        ok(motivo in str(erro), f"motivo errado: {erro}")
+ACAO_P = {"tipo": "atualizar_processo", "processo_id": 4242, "fase": "decisao", "arquivar": True,
+          "encerramento": "02/12/2026", "nota": "Sentença de improcedência, sem recurso."}
+modelo.roteiro = [[bloco_ferramenta("propor_plano", {"acoes": [ACAO_P]})], [bloco_texto("Deixa eu ver se entendi:")]]
+z.msg(DANI, "CONTACT", "esse processo teve sentença e já pode arquivar", AGORA[0] + timedelta(seconds=5))
+volta(30)
+r = ultima_para(DANI)
+ok("processo 4242" in r and "decisão" in r and "arquivar" in r and "02/12/2026" in r and "Posso fazer?" in r,
+   f"plano do processo: {r!r}")
+ok(not [a for f, a in ej.feito if f == "update_processo"], "mexeu no processo antes do sim")
+z.msg(DANI, "CONTACT", "sim", AGORA[0] + timedelta(seconds=5))
+volta(30)
+ups = [a for f, a in ej.feito if f == "update_processo"]
+ok(len(ups) == 1 and ups[0]["processo_id"] == 4242 and ups[0]["fase_atual"] == "decisao"
+   and ups[0]["status_processo"] == 3 and ups[0]["encerramento"] == "2026-12-02", f"update do processo: {ups}")
+ok(ups and ups[0]["observacoes"].startswith("Observação antiga fictícia\n")
+   and ups[0]["observacoes"].endswith("(Dra. Danielle): Sentença de improcedência, sem recurso."),
+   f"nota não foi ao fim das observações: {ups}")
+ok(ups and set(ups[0]) == {"processo_id", "fase_atual", "status_processo", "encerramento", "observacoes"},
+   "update com campo a mais")
+ok("atualizado no EasyJur" in ultima_para(DANI), f"confirmação: {ultima_para(DANI)!r}")
+CAPA["fase_atual"] = "decisao"
+ok(s.atualizar_processo(S, {"processo_id": 4242, "fase": "decisao"}, "lucas").endswith("já estava assim no EasyJur"),
+   "regravou fase igual")
+ej.chamar = _chamar_ej
+
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)
