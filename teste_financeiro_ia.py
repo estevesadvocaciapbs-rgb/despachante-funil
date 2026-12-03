@@ -310,5 +310,14 @@ gravou = []
 porteiro.gravar_no_ramo = lambda *a: gravou.append(a) or True
 ok(porteiro.avisar_financeiro() and not gravou, "acordou a rotina financeira da nuvem com o secretário no ar")
 
+# 13. EasyJur devolve valor e datas aninhados (get_despesa/list_despesas reais): o resumo ao modelo não pode perdê-los
+aninhado = {"id": 3164030, "status": "Aberto", "id_fornecedor": 683222084, "plano_contas": {"id": 332, "descricao":
+            "3.12.30 - Despesas com Software"}, "datas": {"vencimento": "2026-12-28", "pagamento": None},
+            "valores": {"valor": 89, "valor_total": 89}}
+c = fin._compacto(aninhado)
+ok(c.get("valor") == 89 and c.get("vencimento") == "2026-12-28" and c.get("plano_contas", "").startswith("3.12.30"),
+   f"compactação perdeu campos aninhados: {c}")
+ok(fin._valor(aninhado) == 89, "valor aninhado não lido")
+
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)

@@ -96,7 +96,13 @@ def _compacto(item):
         if v in (None, "", [], {}) or k in ("cpf", "cnpj", "rg", "agencia", "conta"):
             continue
         if isinstance(v, dict):
-            v = v.get("nome") or v.get("descricao") or v.get("name") or v.get("id")
+            rotulo = v.get("nome") or v.get("descricao") or v.get("name")
+            if not rotulo:  # "datas": {"vencimento": ...}, "valores": {"valor": 89}: sobe os campos simples
+                for k2, v2 in v.items():
+                    if v2 not in (None, "", [], {}) and not isinstance(v2, (dict, list)):
+                        saida[k2 if k2 not in saida else f"{k}_{k2}"] = v2
+                continue
+            v = rotulo
         elif isinstance(v, list):
             continue
         if isinstance(v, str):
@@ -106,11 +112,12 @@ def _compacto(item):
 
 
 def _valor(item):
-    for k in ("valor", "valor_parcela", "valor_total"):
-        try:
-            return round(float(str(item[k]).replace(",", ".")), 2)
-        except (KeyError, TypeError, ValueError):
-            continue
+    for fonte in (item, item.get("valores") if isinstance(item.get("valores"), dict) else {}):
+        for k in ("valor", "valor_parcela", "valor_total"):
+            try:
+                return round(float(str(fonte[k]).replace(",", ".")), 2)
+            except (KeyError, TypeError, ValueError):
+                continue
     return None
 
 
@@ -245,7 +252,8 @@ def validar(a, plano_acoes=()):
 def _pagamento(a):
     if a.get("pago_em"):
         return f"já pago em {_br(a['pago_em'])} por {FORMAS[a['forma']]}, conta Nubank"
-    return "a receber/pagar" + (f", vencimento {_br(a['vencimento'])}" if a.get("vencimento") else "")
+    falta = "a receber" if a.get("operacao") in ("receita", "processo") else "a pagar"
+    return falta + (f", vencimento {_br(a['vencimento'])}" if a.get("vencimento") else "")
 
 
 def descrever(a):
@@ -281,7 +289,7 @@ def descrever(a):
     else:
         texto = f"Cancelar (sem apagar) a despesa nº {a['despesa_id']}"
     if a.get("descricao"):
-        texto += f" · \"{_limpo(a['descricao'], 90)}\""
+        texto += f" · \"{_limpo(a['descricao'], 160)}\""
     return texto
 
 
