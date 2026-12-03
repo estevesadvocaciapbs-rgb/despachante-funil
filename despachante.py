@@ -2601,6 +2601,13 @@ def main():
             _avisar_orcamento(zaia, erro)
         except Exception as erro:
             log(f"controladoria (alertas) falhou: {type(erro).__name__}")
+        try:  # fase processual e arquivamento definitivo pelos andamentos do EasyJur, dias úteis 7h-9h (03/12)
+            import fase_processual
+            fase_processual.rodada(zaia, easyjur_fn, datetime.now(timezone.utc), contagem, sys.modules[__name__])
+        except OrcamentoEasyJur as erro:
+            _avisar_orcamento(zaia, erro)
+        except Exception as erro:
+            log(f"fase processual falhou: {type(erro).__name__}")
         try:  # pauta da reunião de sexta: pedido na quinta 17h, reunião no EasyJur, pauta às 8h de sexta (29/10)
             import pauta
             pauta.rodada(zaia, easyjur_fn, lidas, datetime.now(timezone.utc), log)
