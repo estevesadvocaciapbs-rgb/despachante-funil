@@ -1121,6 +1121,16 @@ def avisar_nao_agendado(zaia, grupo, lead, av):
 RE_CRIMINAL = re.compile(r"\b(criminal|penal|crimes?|agress\w*|violencia domestica|maria da penha|medida protetiva|"
                          r"ameac\w*|boletim de ocorrencia|delegacia|flagrante|inquerito|pres[oa]|estupro|homicidio|"
                          r"furto|roubo|estelionato|calunia|difamacao|injuria)\b")
+# Em lead trabalhista ou previdenciário as palavras comuns do assédio moral não bastam (7 dos 9 avisos de 03 a 20/11
+# foram falsos: "ameaçado de demissão", "ia na delegacia denunciar a humilhação", "chefe agressiva", "boletim de
+# ocorrência" do assédio, "nunca roubei nada"). Ali só avisa a Dra. Fernanda o sinal forte de matéria penal;
+# acusação de furto para justa causa também fica no trabalhista.
+RE_CRIMINAL_FORTE = re.compile(
+    r"\b(processo criminal|acao penal|inquerito|flagrante|estupro|homicidio|latrocinio|lesao corporal|trafico|"
+    r"violencia domestica|maria da penha|medida protetiva|audiencia de custodia|tornozeleira|"
+    r"(fui|foi|esta|estou|ficou|fiquei|saiu|sai) (pres[oa]|detid[oa])|prisao|mandado de prisao|"
+    r"(fui|foi|estou|esta|sou) (indiciad[oa]|denunciad[oa] pelo ministerio publico|investigad[oa] pela policia))\b")
+AREAS_TRIAGEM_PROPRIA = ("trabalhista", "previdenciario")
 MARCA_CRIMINAL = "🚨 *CASO CRIMINAL"
 _criminais = set()  # telefones já conferidos neste plantão (evita baixar a conversa da Dra. Fernanda a cada minuto)
 
@@ -1129,7 +1139,9 @@ def avisar_criminal(zaia, conversas, lead, area):
     """Todo lead com matéria criminal vai ao privado da Dra. Fernanda, seja qual for a área (pedido da usuária, 30/10)."""
     if lead["tel"] in _criminais:
         return
-    if area not in ("criminal", "vd") and not RE_CRIMINAL.search(sem_acento(lead["texto"])):
+    relato = sem_acento(lead["texto"])
+    padrao = RE_CRIMINAL_FORTE if area in AREAS_TRIAGEM_PROPRIA else RE_CRIMINAL
+    if area not in ("criminal", "vd") and not padrao.search(relato):
         return
     _criminais.add(lead["tel"])
     if any(MARCA_CRIMINAL in (m.get("content") or "") and lead["tel"] in (m.get("content") or "")

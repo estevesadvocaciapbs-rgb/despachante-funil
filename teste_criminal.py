@@ -51,3 +51,37 @@ z, c = Z(), Conv([{"content": "*Annie*:\n🚨 *CASO CRIMINAL — Fulana (5594000
 d.avisar_criminal(z, c, lead("5594000000001", AG), "familia")
 assert not z.env
 print("OK — não repete depois de reiniciar o plantão")
+
+# lead trabalhista: as palavras do assédio moral não avisam mais (falsos alarmes de 03 a 20/11/2026)
+d._criminais.clear()
+falsos = [
+    "ÁREA: Trabalhista\nAssédio do coordenador; era ameaçado de demissão quando reclamava.",
+    "ÁREA: Trabalhista\nFalou ao patrão que ia na delegacia denunciar a humilhação.",
+    "ÁREA: Trabalhista\nA chefe foi agressiva e gritou; tentou registrar boletim de ocorrência e o delegado recusou.",
+    "ÁREA: Trabalhista\nNunca roubei nada, cumpro meus horários. Desvio de função e sem insalubridade.",
+    "ÁREA: Trabalhista\nAcusado de furto e demitido por justa causa; quer reverter.",
+    "ÁREA: Previdenciário — BPC\nRelata ameaça de corte do benefício pelo INSS.",
+]
+z, c = Z(), Conv()
+for i, texto in enumerate(falsos):
+    d.avisar_criminal(z, c, lead(f"55940000001{i:02d}", texto), "previdenciario" if "Previd" in texto else "trabalhista")
+assert not z.env, [x["texto"][:60] for x in z.env]
+print("OK — ameaça de demissão, delegacia, chefe agressiva, BO do assédio e acusação de furto não avisam no trabalhista")
+
+# sinal forte de matéria penal em lead trabalhista continua avisando
+fortes = [
+    "ÁREA: Trabalhista\nO gerente cometeu estupro contra a funcionária no depósito.",
+    "ÁREA: Trabalhista\nFui preso no serviço e respondo a processo criminal por isso.",
+    "ÁREA: Trabalhista\nAbriram inquérito contra mim depois da demissão.",
+]
+z, c = Z(), Conv()
+for i, texto in enumerate(fortes):
+    d.avisar_criminal(z, c, lead(f"55940000002{i:02d}", texto), "trabalhista")
+assert len(z.env) == 3
+print("OK — estupro, prisão/processo criminal e inquérito em lead trabalhista avisam a Dra. Fernanda")
+
+# nas outras áreas segue a lista larga (agressão em Família, ameaça em cível)
+z, c = Z(), Conv()
+d.avisar_criminal(z, c, lead("5594000000301", "ÁREA: Cível\nO vizinho fez ameaças de morte."), "civel")
+assert len(z.env) == 1
+print("OK — fora do trabalhista e do previdenciário a lista larga continua")

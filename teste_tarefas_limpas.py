@@ -68,3 +68,49 @@ _n = tl.novidades(_o, _r)
 assert _n == "detalhe_problema: Acrescenta: tem prints.\n\nprova: prints", _n
 assert tl.novidades(_o, _o) == ""
 print("OK — atualização da tarefa leva só o que é novo nos dados coletados")
+
+
+# tarefas de cliente repetidas (erro aberto até 03/12/2026): o mesmo pedido abria 5 ou 6 tarefas do mesmo contato
+import tarefas_limpas as _tl
+
+
+class _Z:
+    def __init__(s):
+        s.env = []
+
+    def chamar(s, f, **a):
+        s.env.append((f, a))
+        return {}
+
+
+def _t(i, quando, titulo, corpo, dep="acompanhamento_de_clientes", contato="claude-contato-1", resp="u1"):
+    return {"id": f"claude-tarefa-{i}", "title": titulo, "createdAt": quando, "contatoId": contato, "assigneeId": resp,
+            "description": f"{corpo}\n\nResumo do atendimento: (raciocínio interno da IA retirado)\n\n"
+                           f"Tom do cliente: CALMO\n\nDepartamento: {dep}\nContato: Fulano (5594900000001)"}
+
+
+tarefas = [
+    _t(1, "2026-11-30T12:00:00Z", "Fulano, retorno sobre o pedido no INSS", "Cliente quer saber se o pedido foi protocolado."),
+    _t(2, "2026-12-01T19:00:00Z", "Acompanhamento de cliente", "Cliente pergunta de novo se o pedido foi protocolado."),
+    _t(3, "2026-12-03T18:00:00Z", "Fulano, envio de documentos médicos", "Mandou o laudo novo do ortopedista."),
+    _t(4, "2026-12-03T18:05:00Z", "Outro contato", "Pedido de andamento.", contato="claude-contato-2"),
+    _t(5, "2026-12-03T18:10:00Z", "Fulano, dúvida", "Outra advogada cuida deste.", resp="u2"),
+    _t(6, "2026-12-03T18:20:00Z", "IA optou por não responder: revisar a conversa", "Verificar se cabe resposta."),
+    {"id": "claude-tarefa-7", "title": "🆕 NOVO LEAD · Trabalhista — Fulano", "createdAt": "2026-12-03T18:30:00Z",
+     "contatoId": "claude-contato-1", "assigneeId": "u1", "description": "‼️NOVA OPORTUNIDADE‼️\nLEAD: Fulano"},
+    _t(8, "2026-12-09T12:00:00Z", "Acompanhamento de cliente", "Assunto novo depois de 6 dias."),
+]
+z = _Z()
+n = _tl.juntar_de_cliente(z, tarefas)
+concluidas = [a["tarefaId"] for f, a in z.env if f == "completar_tarefa"]
+assert concluidas == ["claude-tarefa-2", "claude-tarefa-3"], concluidas
+desc1 = tarefas[0]["description"]
+assert "Novo pedido em 01/12 16:00 (claude-tarefa-2)" in desc1 and "laudo novo do ortopedista" in desc1, desc1
+titulos = {a["tarefaId"]: a["campos"].get("titulo") for f, a in z.env if f == "atualizar_tarefa" and "titulo" in a["campos"]}
+assert titulos["claude-tarefa-2"].startswith("DUPLICADA (ver claude-tarefa-1)")
+# rodada seguinte (a 2 já concluída, mas a junção não pode repetir o texto se a conclusão tiver falhado)
+z2 = _Z()
+_tl.juntar_de_cliente(z2, tarefas)
+assert tarefas[0]["description"].count("(claude-tarefa-2)") == 1
+print("OK — tarefas repetidas do mesmo cliente ficam numa só; outro contato, outra advogada, aviso da Za.Ia, "
+      "briefing e assunto de 6 dias depois ficam separados")

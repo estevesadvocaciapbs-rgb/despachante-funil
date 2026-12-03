@@ -92,3 +92,23 @@ p = dict(PARECER, decisao="NAO_INTERESSA", nota=2, mensagem_ao_cliente="Obrigada
 txt = a.texto_parecer(p, "Fulano", TEL)
 assert "⛔" in txt and "NÃO enviada" in txt
 print("ok — analista de viabilidade (modo teste)")
+
+
+# 03/12: cada parecer fica no banco (eventos), só com o id do contato, a área e a decisão, para comparar com o que
+# os advogados decidiram (a sombra de 24 a 28/11 só foi ao grupo e não pôde ser comparada)
+import banco as _banco
+
+_gravados = []
+_orig = (_banco.disponivel, _banco.evento)
+_banco.disponivel = lambda: True
+_banco.evento = lambda tipo, detalhe=None, abrir=None: _gravados.append((tipo, detalhe))
+try:
+    import analista as _an
+    _an.registrar({"decisao": "ACAO_JUDICIAL", "nota": 8, "prova": 3, "solidez": 2, "valor": 2, "risco": 1,
+                   "recomendacao": "texto livre que não vai ao banco"}, "claude-contato-1", "trabalhista", "sombra")
+finally:
+    _banco.disponivel, _banco.evento = _orig
+tipo, det = _gravados[0]
+assert tipo == "parecer" and det["contato"] == "claude-contato-1" and det["decisao"] == "ACAO_JUDICIAL" and det["nota"] == 8
+assert "recomendacao" not in det and "nome" not in det and "tel" not in str(det)
+print("OK — parecer gravado no banco só com id, área, decisão, nota e eixos")

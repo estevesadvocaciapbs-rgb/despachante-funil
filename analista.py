@@ -145,6 +145,19 @@ def analisar(conversa, briefing, cliente=None, provas=None, criterios=None, area
     return json.loads(texto)
 
 
+def registrar(p, contato, area, origem, log=None):
+    """Guarda o parecer no banco (tabela eventos, tipo "parecer"), sem nome, telefone nem trecho da conversa.
+
+    Até 03/12 o parecer só ia ao grupo e a Za.Ia devolve só as últimas 200 mensagens dele: a comparação da sombra
+    com a decisão dos advogados (pendência 1 do atendimento) ficou sem dados. Com isto, basta cruzar o contato com
+    o que aconteceu (etiqueta Cliente, contrato, oportunidade no EasyJur)."""
+    import banco
+    banco.evento_seguro("parecer", {
+        "contato": contato, "area": area, "origem": origem, "decisao": p.get("decisao"), "nota": p.get("nota"),
+        "eixos": {k: p.get(k) for k in ("prova", "solidez", "valor", "risco")}, "modelo": MODELO,
+    }, log or _log)
+
+
 def texto_parecer(p, nome, tel):
     linhas = [f"{MARCA} (teste) — {nome} ({tel})*",
               f"{DECISOES.get(p['decisao'], p['decisao'])} · nota {p['nota']}/10",
@@ -209,5 +222,6 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, cliente=None):
             continue
         nome = (conv.get("contact") or {}).get("name") or lead.get("nome") or ""
         zaia.chamar("enviar_mensagem_grupo", assinatura="ia", grupoId=d.GRUPO, texto=texto_parecer(p, nome, tel))
+        registrar(p, (conv.get("contact") or {}).get("id"), "trabalhista", "sombra")
         contagem["pareceres"] = contagem.get("pareceres", 0) + 1
         _log(f"parecer publicado ({p['decisao']}, nota {p['nota']})")

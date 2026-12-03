@@ -21,6 +21,14 @@ escritório avisando cancelamento ou remarcação antes do cliente, alguém da e
 cliente, contrato/ZapSign, cliente que diz que não quer mais, atendimento concluído ou reunião nova.
 No R1 o advogado é avisado no privado (📵); 5 dias úteis depois do R4 sem resposta, recebe o aviso final.
 
+3. VOLTOU DEPOIS DE CANCELADA (03/12): a reunião foi cancelada (pelo escritório, por falta de retorno, ou pelo
+   cliente antes do dia, quando o vigia já tirou os lembretes) e depois o próprio cliente escreve querendo
+   remarcar ou retomar ("desculpa não ter retornado", "dá para remarcar?"). Antes ninguém mandava horário:
+   o lead já tinha passado das 48 h da oferta e o resgate parava em "o escritório avisou cancelamento"
+   (caso de 23/11, reunião de 09/11). Agora vai UMA oferta, com o texto já aprovado do R1 "avisou", 15 min
+   depois da mensagem dele (a Annie responde antes), se ninguém da equipe respondeu e se ele não tem
+   reunião nova. Não há R2 a R4 nesse caso: quem cancelou a reunião não é perseguido; só respondemos a ele.
+
 Gasto no EasyJur: 1 ou 2 listagens por hora (todas as reuniões de lead, sem filtrar advogado) + a agenda
 do advogado só quando vai mandar horários. Privacidade: o log não leva nome nem telefone.
 """
@@ -62,6 +70,14 @@ RE_DESISTE = re.compile(
     # "Eu ja consegui, obrigada!" (Ezequias, 04/11): resolveu sozinho, não remarca mais (13/11)
     r"ja consegui\s*(resolver|negociar|limpar|tirar|quitar|pagar)?\s*([,.!]|obrigad|$)|consegui resolver|"
     r"ja (esta|ta|foi|estao|foram) resolvid|ja (negociei|quitei|paguei|limpei)|ja deu certo|nao precisa mais")
+# cliente que volta depois da reunião cancelada pedindo para remarcar ou retomar (texto já sem acento)
+RE_VOLTA = re.compile(
+    r"remarc|reagend|marcar (de novo|novamente|outr[oa]|um novo|uma nova)|novo horario|outro horario|outro dia|"
+    r"outra data|nova data|ainda (quero|tenho interesse|preciso|posso)|desculp\w* (por )?(n|nao) (ter |poder |podido )*"
+    r"(te )?(retorn|respond)|retomar|continuar (o|com o|meu)|(tem|teria|ha) (horario|vaga|agenda)|"
+    r"quando (posso|pode|da|seria)|(posso|podemos|da pra|da para) (marcar|agendar|fazer a reuniao)")
+VOLTA_MAX = timedelta(days=3)        # pedido mais antigo que isso não recebe oferta automática
+MOTIVO_VOLTOU = "voltou depois de cancelada"
 _estado = {"ultima": None, "ativos": {}, "avisados": set()}
 
 
@@ -189,11 +205,60 @@ def caso_do_dia(d, inicio, msgs):
     return "faltou", None
 
 
+def voltou(d, item, msgs, agora):
+    """(1, quando, "voltou") se o cliente voltou pedindo horário depois da reunião cancelada; (None, motivo, None)
+    se não há pedido, ou ("já", motivo, None) se a oferta já foi mandada."""
+    inicio = inicio_da_reuniao(d, item)
+    texto = lambda m: d.sem_acento(m.get("content") or "")  # noqa: E731
+    # corte: o último cancelamento visível na conversa (escritório avisando ou cliente desmarcando); sem nenhum,
+    # o começo do dia da reunião (cancelada no EasyJur sem aviso na conversa)
+    cancelamentos = [d.ler_iso(m["createdAt"]) for m in msgs
+                     if (m.get("sender") != "CONTACT" and MARCA not in (m.get("content") or "")
+                         and not RE_LEMBRETE.search(texto(m)) and RE_CANCELADA.search(texto(m)))
+                     or (m.get("sender") == "CONTACT" and RE_NAO_PODE.search(texto(m)))]
+    corte = max(cancelamentos) if cancelamentos else inicio.replace(hour=0, minute=0)
+    escritorio = [m for m in msgs if m.get("sender") != "CONTACT" and MARCA not in (m.get("content") or "")
+                  and not RE_LEMBRETE.search(texto(m)) and RE_CANCELADA.search(texto(m))]
+    if item.get("status") != "S" and not escritorio:
+        return None, "reunião não cancelada", None  # só o cliente dizendo "outro dia" numa reunião viva não basta
+    # ">=": "não vou poder, tem outro dia?" desmarca e já pede horário na mesma mensagem
+    pedidos = [m for m in msgs if m.get("sender") == "CONTACT" and d.ler_iso(m["createdAt"]) >= corte
+               and len(m.get("content") or "") <= 400 and RE_VOLTA.search(texto(m))]
+    if not pedidos:
+        return None, "cliente não voltou a pedir horário", None
+    pedido = d.ler_iso(pedidos[-1]["createdAt"])
+    depois = [m for m in msgs if d.ler_iso(m["createdAt"]) > pedido]
+    if any(MARCA in (m.get("content") or "") or d.MARCA_OFERTA in (m.get("content") or "")
+           or d.MARCA_CONFIRMACAO in (m.get("content") or "").lower() for m in depois):
+        return "já", "voltou: horários enviados", None
+    if any(e_humano(m) for m in depois):
+        return None, "equipe falou com o cliente", None
+    if any("zapsign" in texto(m) for m in msgs if d.ler_iso(m["createdAt"]) > corte):
+        return None, "contrato", None
+    if any(RE_DESISTE.search(texto(m)) for m in msgs if m.get("sender") == "CONTACT"
+           and d.ler_iso(m["createdAt"]) > corte):
+        return None, "cliente desistiu", None
+    import nao_contatar
+    if nao_contatar.pediu_nas(msgs, d):
+        return None, "pediu para não receber mais mensagens", None
+    if agora - pedido > VOLTA_MAX:
+        return None, "pedido antigo", None
+    return 1, pedido + ESPERA_AVISO, "voltou"
+
+
 def proximo_passo(d, item, msgs, agora):
     """(n, quando, motivo) do próximo resgate a mandar, ou (None, motivo_de_parar, None)."""
     inicio = inicio_da_reuniao(d, item)
-    caso, aviso = caso_do_dia(d, inicio, msgs)
+    if item.get("status") == "S" and inicio.date() > agora.astimezone(d.BRT).date():
+        caso, aviso = None, "cancelada antes do dia"
+    else:
+        caso, aviso = caso_do_dia(d, inicio, msgs)
     if caso is None:
+        n, quando, motivo = voltou(d, item, msgs, agora)
+        if n == "já":
+            return None, quando, MOTIVO_VOLTOU
+        if n:
+            return n, quando, motivo
         return None, aviso, None
     dia = inicio.replace(hour=0, minute=0)
     depois = [m for m in msgs if d.ler_iso(m["createdAt"]) >= dia]
@@ -251,7 +316,9 @@ def rodada(zaia, easyjur_fn, agenda_fn, conversas, agora, contagem, d, pendentes
         inicio = inicio_da_reuniao(d, item)
         adv = ids_adv.get(item.get("id_advogado"))
         # reunião de outro dia no futuro = já remarcada; a de hoje entra (o cliente pode ter avisado que não vem)
-        if inicio.date() < COMECO or inicio.date() > local.date() or item.get("status") == "C" or not adv:
+        # a cancelada (S) no futuro entra: o cliente pode voltar pedindo outra data antes dela
+        if (inicio.date() < COMECO or (inicio.date() > local.date() and item.get("status") != "S")
+                or item.get("status") == "C" or not adv):
             continue
         conv, msgs = conversas.de(tel)
         if not conv:
@@ -263,7 +330,8 @@ def rodada(zaia, easyjur_fn, agenda_fn, conversas, agora, contagem, d, pendentes
         lead = {"nome": nome, "tel": tel, "texto": resumo, "quando": inicio, "origem": "resgate"}
         dia = inicio.replace(hour=0, minute=0)
         ja_recebeu = any(MARCA in (m.get("content") or "") and d.ler_iso(m["createdAt"]) >= dia for m in msgs)
-        if ja_recebeu and (n is not None or quando in ("fim", "cliente esperando resposta")):
+        if (ja_recebeu or motivo == MOTIVO_VOLTOU) and (n is not None or quando in (
+                "fim", "cliente esperando resposta", "voltou: horários enviados")):
             ativos[tel] = lead  # já recebeu horários: a resposta dele passa pela confirmação do despachante
         if n is None:
             if quando == "fim":
@@ -279,7 +347,8 @@ def rodada(zaia, easyjur_fn, agenda_fn, conversas, agora, contagem, d, pendentes
             _log("sem horário livre do advogado — resgate fica para a próxima hora")
             continue
         dois = d.manha_e_tarde(livres)
-        texto = texto_resgate(d, n, nome, adv, inicio, dois, motivo)
+        # quem voltou depois da reunião cancelada recebe o texto já aprovado do R1 "avisou" (imprevistos acontecem)
+        texto = texto_resgate(d, n, nome, adv, inicio, dois, "avisou" if motivo == "voltou" else motivo)
         contagem["resgates"] = contagem.get("resgates", 0) + 1
         if d.DRY_RUN:
             _log(f"[simulação] mandaria o resgate R{n} ({motivo})")
@@ -289,7 +358,7 @@ def rodada(zaia, easyjur_fn, agenda_fn, conversas, agora, contagem, d, pendentes
                     dataHora=hora, assinatura="ia", ativarIaAoResponder=True)
         ativos[tel] = lead
         _log(f"resgate R{n} agendado ({adv['curto']}, {motivo})")
-        if n == 1:
+        if n == 1 and motivo != "voltou":
             avisar_advogado(zaia, d, adv, nome, tel, inicio, item, motivo, msgs)
     _estado["ativos"] = ativos
     return list(ativos.values())

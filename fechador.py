@@ -850,6 +850,8 @@ def parecer(L, privados):
         return
     import analista
     p = analisar(L)
+    if not L.teste:  # trilha para comparar o parecer com a decisão dos advogados (03/12)
+        analista.registrar(p, (L.conv.get("contact") or {}).get("id"), L.area, "fechador")
     cod = codigo(L.tel)
     avisos = filtros(r, L.tese, L.agora, L.area)
     if automatico(p, avisos) and L.tese not in L.c["sem_auto"]:
