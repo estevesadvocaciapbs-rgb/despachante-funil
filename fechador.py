@@ -1374,6 +1374,10 @@ def gerar_contrato(L, r):
     import zapsign
     if L.d.DRY_RUN or not zapsign.ativo():
         return None, ""
+    import dados_contrato
+    pronto = None if L.teste else dados_contrato.kit_pronto(L.tel)
+    if pronto:  # a Annie já colheu os dados ao marcar a reunião e o kit foi gerado antes (03/12): não gera outro
+        return pronto, ""
     modelo = None
     if L.area != "trabalhista":  # outras áreas: só com o id do kit no segredo ZAPSIGN_MODELO_<AREA>
         modelo = os.environ.get(L.c["kit"] or "")
