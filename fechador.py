@@ -891,12 +891,14 @@ def analisar(L):
     """Parecer do analista com os critérios e as provas da área (trabalhista: segredo CRITERIOS_TRIAGEM)."""
     import analista
     if L.area == "trabalhista":
-        return analista.analisar(L.transcricao(), L.lead.get("texto", ""), L.cliente, provas=provas_da_tese(L.tese))
+        return analista.analisar(L.transcricao(), L.lead.get("texto", ""), L.cliente,
+                                 provas=provas_do_caso(L.lead.get("texto", ""), L.d, L.area, L.tese))
     criterios = os.environ.get(L.c["criterios"]) or ("CRITÉRIOS DE TESTE: aplique só o que está nas provas abaixo."
                                                     if L.teste else "")
     if not criterios:
         raise RuntimeError(f"sem {L.c['criterios']}")
-    return analista.analisar(L.transcricao(), L.lead.get("texto", ""), L.cliente, provas=provas_da_tese(L.tese),
+    return analista.analisar(L.transcricao(), L.lead.get("texto", ""), L.cliente,
+                             provas=provas_do_caso(L.lead.get("texto", ""), L.d, L.area, L.tese),
                              criterios=criterios, area=L.c["nome"], decisoes=L.c["decisoes"])
 
 
@@ -1012,10 +1014,28 @@ def provas_da_tese(tese):
     partes = [f"Tese: {t['tese']}"]
     for titulo, chave in (("Requisitos que as sentenças exigem", "requisitos"), ("Documentos para ajuizar", "documentos_para_ajuizar"),
                           ("Provas que levaram à procedência", "provas_que_ganharam"),
-                          ("O que derrubou o pedido", "o_que_derrubou"), ("Para a triagem", "para_a_triagem")):
+                          ("O que derrubou o pedido", "o_que_derrubou"), ("Para a triagem", "para_a_triagem"),
+                          ("Taxa de procedência nas sentenças da região (DJEN)", "regional")):
         if t.get(chave):
             partes.append(titulo + ":\n" + "\n".join(f"- {i}" for i in t[chave]))
     return "\n".join(partes)
+
+
+def provas_do_caso(texto, d, area, tese=None):
+    """Base do DJEN para o analista (pedido do Dr. Lucas, 03/12): a tese principal e as secundárias que o briefing
+    cita, cada uma com requisitos, documentos, provas que ganharam, o que derrubou e a taxa da região."""
+    try:
+        principal, secundarias = teses_do_caso(texto, d, area)
+        principal = principal or tese or tese_do(texto, d, area)  # "outros" do trabalhista = rescisão indireta
+    except Exception:  # nunca trava o parecer
+        principal, secundarias = tese or "", []
+    blocos, vistos = [], set()
+    for rotulo, chave in [("TESE PRINCIPAL", principal)] + [("TESE SECUNDÁRIA", s) for s in secundarias]:
+        bloco = provas_da_tese(chave) if chave else ""
+        if bloco and bloco not in vistos:
+            vistos.add(bloco)
+            blocos.append(f"== {rotulo} ==\n{bloco}")
+    return "\n\n".join(blocos)
 
 
 def automatico(p, avisos):

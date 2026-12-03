@@ -64,9 +64,11 @@ Como trabalhar:
 - Aplique primeiro o filtro de entrada, depois o Raio-X e a nota pelos quatro eixos (prova 0-3, solidez 0-3, \
 valor 0-2, risco 0-2; nota = soma).
 - teses: de 0 a 4, da mais forte para a mais fraca, cada uma em uma linha curta.
-- Quando vier o bloco PROVAS QUE GANHAM ESTA TESE (pesquisa de decisões de 2026 no DJEN), use-o no eixo prova: \
-sobe quando o cliente diz ter os documentos e as provas que levaram à procedência, cai quando o caso se parece com o \
-que derrubou o pedido. documentos_tem: o que o cliente disse ter, em poucas palavras ("" se nada). \
+- Quando vier o bloco PROVAS QUE GANHAM ESTA TESE (base do escritório com sentenças de dez/2024 a nov/2026 no DJEN: \
+tese principal e secundárias), ele é o parâmetro de viabilidade. Confira os requisitos que as sentenças exigem; no \
+eixo prova, a nota sobe quando o cliente diz ter os documentos e as provas que levaram à procedência e cai quando o \
+caso se parece com o que derrubou o pedido; no eixo risco, considere a taxa de procedência da região (só a que vier \
+no bloco). Tese secundária só entra em teses se a conversa sustentar. documentos_tem: o que o cliente disse ter, em poucas palavras ("" se nada). \
 documentos_faltam: os documentos para ajuizar dessa lista que ele ainda não disse ter, em uma linha ("" sem o bloco).
 - recomendacao: 2 a 3 linhas para a advogada, incluindo o que dizer ao cliente no fechamento.
 - mensagem_ao_cliente: só para SEM_ACAO e NAO_INTERESSA, um texto curto, acolhedor e honesto que a Annie poderia \
@@ -216,7 +218,8 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, cliente=None):
             _log("[simulação] analisaria um lead trabalhista")
             continue
         try:
-            p = analisar(transcricao(msgs, d), lead.get("texto", ""), cliente)
+            provas = fechador.provas_do_caso(lead.get("texto", ""), d, "trabalhista")  # base do DJEN (03/12)
+            p = analisar(transcricao(msgs, d), lead.get("texto", ""), cliente, provas=provas)
         except Exception as erro:
             _log(f"análise falhou: {type(erro).__name__}")
             continue

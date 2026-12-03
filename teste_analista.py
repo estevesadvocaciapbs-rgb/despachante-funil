@@ -76,6 +76,15 @@ pedido = c.pedidos[0]
 assert pedido["model"] == "claude-haiku-5-5" and "fallbacks" not in pedido and "CRITÉRIOS FICTÍCIOS" in pedido["system"][0]["text"]
 assert "não depositam meu FGTS" in pedido["messages"][0]["content"]
 assert pedido["output_config"]["format"]["type"] == "json_schema"
+# base do DJEN (03/12): o analista em sombra também recebe a tese principal com requisitos, provas e taxa da região
+conteudo = pedido["messages"][0]["content"]
+assert "PROVAS QUE GANHAM ESTA TESE" in conteudo and "== TESE PRINCIPAL ==" in conteudo, conteudo[-500:]
+assert "Requisitos que as sentenças exigem" in conteudo and "Taxa de procedência" in conteudo
+import fechador as _f
+bloco = _f.provas_do_caso("ÁREA: Trabalhista — Assédio\ntambém fazia hora extra sem receber", d, "trabalhista")
+assert "== TESE PRINCIPAL ==" in bloco and "== TESE SECUNDÁRIA ==" in bloco, bloco[:300]
+assert _f.provas_do_caso("", d, "trabalhista") == "" or "TESE" in _f.provas_do_caso("", d, "trabalhista")
+print("OK — analista recebe a base do DJEN: tese principal, secundárias e taxa da região")
 # não repete no mesmo plantão nem depois do reinício (parecer já no grupo)
 z2, env2 = rodar([lead()], Cliente(), grupo=[{"content": enviados[0]}])
 assert env2 == []
