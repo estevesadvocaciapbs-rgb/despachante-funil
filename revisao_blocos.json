@@ -5,7 +5,13 @@
   3
  ],
  "enviada_em": "2026-12-03T17:19:24Z",
- "respostas": [],
+ "respostas": [
+  {
+   "bloco": 1,
+   "quando": "2026-12-03T22:09:46.000Z",
+   "texto": "1 ok"
+  }
+ ],
  "rodada": 1,
- "atualizado_em": "2026-12-03T20:10:10Z"
+ "atualizado_em": "2026-12-03T22:12:13Z"
 }
