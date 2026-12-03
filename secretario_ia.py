@@ -716,6 +716,11 @@ COMO VOCÊ TRABALHA
     parcelas de contrato novo), exito (alvará, êxito, acordo recebido), por_ato, honorarios_gerais (mensalidade e o resto; na
     dúvida, este, e diga). advogado = o do caso. Contrato com entrada + parcelas = dois lançamentos receita (entrada paga;
     parcelas a receber com parcelas=N e vencimento = 1º vencimento). Cliente novo: cliente_novo=true + nome completo.
+  * Lead/atendimento avulso de quem o advogado só sabe o primeiro nome (ex.: "consulta do João, 200 no Pix"): procure
+    antes na Za.Ia (buscar_contato) e, se houver UM só que bata com o atendimento, confirme com o advogado o nome de lá.
+    Se não achar ou ele não souber, NÃO trave o lançamento e NUNCA invente sobrenome: cliente_novo=true,
+    cliente_nome_completo = o nome que ele disse, cliente_nome_incompleto=true (o cadastro sai "Nome (lead - completar
+    nome)" e alguém completa depois). Diga isso na proposta.
   * Rateio (skill easyjur-assistente; percentual dito pelo advogado vale mais): Dra. Fernanda em Família, Criminal e
     Trabalhista só dela = 70% Dra. Fernanda / 30% Dra. Danielle; Trabalhista das duas = 50% / 50%; outra área: pergunte.
     Se a Dra. Fernanda recebeu do cliente: repasse da parte da Dra. Danielle (repasse, advogado danielle). Se o escritório
@@ -773,6 +778,7 @@ ACAO = {"type": "object", "additionalProperties": False, "required": ["tipo"], "
     "vencimento": S, "pago_em": S, "forma": {"type": "string", "enum": list(fin.FORMAS)},
     "plano_receita": {"type": "string", "enum": list(fin.PLANOS_RECEITA)}, "plano_despesa": S,
     "receita_id": I, "despesa_id": I, "favorecido_id": I, "favorecido_nome": S, "cliente_novo": B,
+    "cliente_nome_incompleto": B,
     "tipo_processo": {"type": "string", "enum": list(fin.TIPOS_PROCESSO)}, "rateio": S}}
 
 FERRAMENTAS = [

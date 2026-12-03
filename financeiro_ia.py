@@ -194,6 +194,18 @@ def _br(t):
     return f"{_data(t):%d/%m/%Y}"
 
 
+MARCA_LEAD = "(lead - completar nome)"
+
+
+def nome_cliente(a):
+    """Nome do cadastro. Lead que só deu o primeiro nome (caso do F3 de 02/12: consulta paga de um "João" que a Dra.
+    Fernanda atendeu) entra com o nome que se sabe + a marca de completar, em vez de travar ou inventar sobrenome."""
+    nome = re.sub(r"\s+", " ", a.get("cliente_nome_completo") or "").strip()
+    if a.get("cliente_nome_incompleto") and len(nome.split()) < 2 and MARCA_LEAD not in nome:
+        nome = f"{nome} {MARCA_LEAD}"
+    return nome
+
+
 def _limpo(t, n=120):
     return re.sub(r"\s+", " ", str(t or "").replace("·", "-").replace("🤖", "")).strip()[:n]
 
@@ -221,9 +233,10 @@ def validar(a, plano_acoes=()):
             raise ValueError("plano_receita inválido (pro_labore, exito, por_ato ou honorarios_gerais)")
         if not a.get("vencimento"):
             raise ValueError("falta o vencimento (para receita paga, o dia do pagamento)")
-        if not (a.get("cliente_pessoa_id") or (a.get("cliente_novo") and len((a.get("cliente_nome_completo") or "")
-                                                                               .split()) >= 2)):
-            raise ValueError("falta o cliente: cliente_pessoa_id da consulta, ou cliente_novo com o nome completo")
+        if not (a.get("cliente_pessoa_id") or (a.get("cliente_novo") and len(nome_cliente(a).split()) >= 2)):
+            raise ValueError("falta o cliente: cliente_pessoa_id da consulta, ou cliente_novo com o nome completo "
+                             "(lead de quem só se sabe o primeiro nome: procure na Za.Ia e, se não achar, "
+                             "cliente_nome_incompleto=true; nunca invente sobrenome)")
         if (a.get("advogado") or "") not in ADV_EJ:
             raise ValueError("falta o advogado do caso (lucas, danielle, fernanda ou diva)")
         if a.get("parcelas") and not 1 <= int(a["parcelas"]) <= 120:
@@ -275,7 +288,7 @@ def _pagamento(a):
 
 def descrever(a):
     op = a["operacao"]
-    quem = a.get("cliente_nome_completo") or "cliente"
+    quem = nome_cliente(a) or "cliente"
     if op == "receita":
         n = int(a.get("parcelas") or 1)
         valor = (f"{n} parcelas de *{reais(a['valor'])}*" if n > 1 else f"*{reais(a['valor'])}*")
@@ -328,7 +341,7 @@ def _itens(acoes):
 
 def _linha(tipo, a):
     if tipo == "cliente":
-        return ["CLIENTE", f"nome {_limpo(a['cliente_nome_completo'])}"]
+        return ["CLIENTE", f"nome {_limpo(nome_cliente(a))}"]
     if tipo == "receita":
         p = ["RECEITA", f"cliente {'novo' if a.get('cliente_novo') else int(a['cliente_pessoa_id'])}",
              reais(a["valor"]), f"venc {_br(a['vencimento'])}"] + _pago(a)
@@ -400,7 +413,7 @@ def _receitas_com_marca(s, cliente, marca, agora):
 
 
 def _gravar_cliente(s, a, ctx):
-    nome = a["cliente_nome_completo"].strip()
+    nome = nome_cliente(a)
     alvo = _sem_acento(nome)
     achados = [p for p in _lista(s.ej("list_pessoas", nome=nome, page_size=50)) if _sem_acento(p.get("nome")) == alvo]
     if len(achados) > 1:

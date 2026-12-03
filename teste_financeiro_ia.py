@@ -426,5 +426,20 @@ ok("anulado no grupo" in ultima(LUCAS) and "Entrou no EasyJur" not in ultima(LUC
 if fichas_robo:
     ok(ab["chave"] not in fichas_robo.pendentes(z.grupo, AGORA[0]), "o robô ainda lançaria o F anulado")
 
+# 19. caso do F3 de 02/12: lead que só deu o primeiro nome não trava nem ganha sobrenome inventado
+LEAD = {"tipo": "lancamento", "operacao": "receita", "cliente_novo": True, "cliente_nome_completo": "João",
+        "valor": 200, "vencimento": "01/12/2026", "pago_em": "01/12/2026", "forma": "pix", "plano_receita": "por_ato",
+        "advogado": "fernanda", "rateio": "70% Dra. Fernanda / 30% Dra. Danielle", "descricao": "consulta"}
+try:
+    fin.validar(dict(LEAD))
+    ok(False, "primeiro nome sem a marca de lead passou")
+except ValueError as erro:
+    ok("nunca invente sobrenome" in str(erro), str(erro))
+lead = dict(LEAD, cliente_nome_incompleto=True)
+fin.validar(lead)
+ok(fin._linha("cliente", lead) == ["CLIENTE", "nome João (lead - completar nome)"], f"{fin._linha('cliente', lead)}")
+ok("João (lead - completar nome)" in fin.descrever(lead), fin.descrever(lead))
+ok(fin.nome_cliente(dict(lead, cliente_nome_completo="João Pereira Lima")) == "João Pereira Lima", "nome completo ganhou marca")
+
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)
