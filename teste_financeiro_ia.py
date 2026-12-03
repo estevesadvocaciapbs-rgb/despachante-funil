@@ -107,14 +107,20 @@ class EJ:
             return {"data": []}
         if f == "get_receita":
             return {"data": dict(self.receitas.get(a["receita_id"]) or {})}
-        if f == "create_receita":
-            rid = 9100 + len([x for x in self.receitas if x >= 9100])
-            self.receitas[rid] = {"id": rid, "status": a["status"], "observacao": a["observacao"],
-                                  "id_cliente": a["id_cliente"], "valores": {"valor": a["valor"]},
-                                  "tipo_receita": {"id": a["tipo_receita"]}}
-            return {"data": {"id": rid}}
+        if f == "create_receita":  # como o EasyJur real: o valor é DIVIDIDO pelas parcelas
+            n, ids = a.get("parcelas") or 1, []
+            for _ in range(n):
+                rid = 9100 + len([x for x in self.receitas if x >= 9100])
+                ids.append(rid)
+                self.receitas[rid] = {"id": rid, "status": a["status"], "observacao": a["observacao"],
+                                      "id_cliente": a["id_cliente"], "valores": {"valor": round(a["valor"] / n, 2)},
+                                      "tipo_receita": {"id": a["tipo_receita"]}}
+            return {"data": {"id": ids[0]}}
         if f == "update_receita":
-            self.receitas[a["receita_id"]]["status"] = a.get("status", self.receitas[a["receita_id"]]["status"])
+            r = self.receitas[a["receita_id"]]
+            r["status"] = a.get("status", r["status"])
+            if "valor" in a:
+                r["valores"] = {"valor": a["valor"]}
             return {"data": {"id": a["receita_id"]}}
         return {"data": []}
 
@@ -469,6 +475,20 @@ ok("· FORNECEDOR · nome Renê Júnior" in g and "· NOVA · favorecido novo ·
    and g.index("FORNECEDOR") < g.index("NOVA"), f"{g!r}")
 if fichas_robo:
     ok(any(fichas_robo.pendentes(z.grupo, AGORA[0]).values()), "o robô não leu a ficha do fornecedor novo")
+
+# 21. caso de 03/12 (F41): "4 parcelas de R$ 500" vai ao EasyJur como total R$ 2.000 e cada parcela fica com R$ 500
+ej_p = EJ()
+ctx_p = {}
+parc = {"tipo": "lancamento", "operacao": "receita", "cliente_pessoa_id": 555, "valor": 500, "parcelas": 4,
+        "vencimento": "18/12/2026", "plano_receita": "pro_labore", "advogado": "fernanda",
+        "rateio": "70% Dra. Fernanda / 30% Dra. Danielle", "descricao": "parcelas 2 a 5"}
+sp = type("S", (), {"ej": staticmethod(ej_p.chamar)})()
+frase = fin._gravar_receita(sp, parc, ctx_p, "[F9 de 03/12 #1 robo]", "fernanda", AGORA[0])
+cr = next(a for f, a in ej_p.feito if f == "create_receita")
+ok(cr["valor"] == 2000 and cr["parcelas"] == 4, f"{cr}")
+novas = [r for k, r in ej_p.receitas.items() if k >= 9100]
+ok(len(novas) == 4 and all(r["valores"]["valor"] == 500 for r in novas), f"{novas}")
+ok("em 4 parcelas" in frase, frase)
 
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)

@@ -410,6 +410,19 @@ def _receita_de_processo(a):
     return a.get("plano_receita") == "exito" or bool(RE_DE_PROCESSO.search(norm(a.get("descricao"))))
 
 
+def _conferir_parcelas(s, receitas, valor):
+    """Cada parcela gravada tem de ter o valor pedido; se não tiver, acerta e confere de novo (nunca publica o
+    "🧾" com valor errado)."""
+    def v(r):
+        return float((r.get("valores") or {}).get("valor") or 0)
+    erradas = [r for r in receitas if abs(v(r) - valor) > 0.02]
+    for r in erradas:
+        s.ej("update_receita", receita_id=int(r["id"]), valor=valor)
+    for r in erradas:
+        if abs(v(_dados(s.ej("get_receita", receita_id=int(r["id"])))) - valor) > 0.02:
+            raise RuntimeError(f"a parcela nº {r['id']} não ficou com {reais(valor)}")
+
+
 def _receitas_com_marca(s, cliente, marca, agora):
     """A lista não traz a observação: abre as receitas do cliente cadastradas nos últimos 10 dias."""
     ini = (agora.astimezone(BRT).date() - timedelta(days=10)).isoformat()
@@ -450,7 +463,8 @@ def _gravar_receita(s, a, ctx, marca, aprovado_por, agora):
         venc = _data_iso(a["vencimento"])
         args = {"id_cliente": int(cliente), "id_advogado": ADV_EJ[a["advogado"]],
                 "tipo_receita": int(PLANOS_RECEITA[a["plano_receita"]][0]), "tipo_valor": "F",
-                "valor": float(a["valor"]), "data_vencimento": venc, "data_competencia": venc, "aprovado": "sim",
+                # o EasyJur DIVIDE o valor pelas parcelas; aqui "valor" é o de CADA parcela (caso F41/F43/F46, 03/12)
+                "valor": round(float(a["valor"]) * int(a.get("parcelas") or 1), 2), "data_vencimento": venc, "data_competencia": venc, "aprovado": "sim",
                 "id_banco": NUBANK, "forma_pagamento": FORMA_EJ.get(a.get("forma") or ""),
                 "observacao": f"{_desc_receita(a)} (lançado pelo Secretário, aprovado por "
                               f"{NOME_ADV.get(aprovado_por, aprovado_por)}) {marca}"}
@@ -468,6 +482,7 @@ def _gravar_receita(s, a, ctx, marca, aprovado_por, agora):
         ja = _receitas_com_marca(s, cliente, marca, agora)
         if not ja:
             raise RuntimeError("a receita não apareceu no EasyJur depois de gravar")
+    _conferir_parcelas(s, ja, float(a["valor"]))
     rid = min(int(r["id"]) for r in ja)
     ctx.setdefault("receita", rid)
     frase = f"receita nº {rid} de {reais(a['valor'])}"
