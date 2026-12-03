@@ -395,8 +395,9 @@ fin.urllib.request.urlopen = lambda req, timeout=0: chamadas.append(json.loads(r
 os.environ["ROBO_DISPARO_TOKEN"] = "teste"
 DESP = {"tipo": "lancamento", "operacao": "baixa_despesa", "despesa_id": 3164030, "pago_em": "03/12/2026", "forma": "pix"}
 fin._estado["ids"].add(3164030)
-for i in range(2):
-    modelo.roteiro = [[ferr("propor_plano", {"acoes": [DESP]})], [texto("Deixa eu ver se entendi:")]]
+for desp in (DESP, dict(DESP, despesa_id=3164031)):
+    fin._estado["ids"].add(desp["despesa_id"])
+    modelo.roteiro = [[ferr("propor_plano", {"acoes": [desp]})], [texto("Deixa eu ver se entendi:")]]
     z.msg(LUCAS, "CONTACT", "paguei o software hoje", AGORA[0] + timedelta(seconds=5))
     volta(30)
     z.msg(LUCAS, "CONTACT", "sim", AGORA[0] + timedelta(seconds=5))
@@ -405,6 +406,25 @@ ok(len(chamadas) == 1 and chamadas[0] == {"ref": "main", "inputs": {"simulacao":
 ok("já foi chamado" in ultima(LUCAS) and "já foi chamado" in z.no_grupo()[-1], f"{ultima(LUCAS)!r}")
 ok(any(a[0] == "despesas.json" and "F" in a[1] for a in gravou), f"despesas.json não gravado antes de chamar o robô: {gravou}")
 del os.environ["ROBO_DISPARO_TOKEN"]
+
+# 17. caso de 03/12: o mesmo lançamento pedido de novo (descrição um pouco diferente) não vai ao grupo outra vez
+n_g = len(z.no_grupo())
+modelo.roteiro = [[ferr("propor_plano", {"acoes": [dict(DESP, descricao="de novo, outra descrição")]})],
+                  [texto("Deixa eu ver se entendi:")]]
+z.msg(LUCAS, "CONTACT", "lança de novo o software, parece que falhou", AGORA[0] + timedelta(seconds=5))
+volta(30)
+z.msg(LUCAS, "CONTACT", "sim", AGORA[0] + timedelta(seconds=5))
+volta(30)
+ok(len(z.no_grupo()) == n_g, f"lançamento repetido foi ao grupo: {z.no_grupo()[-1]!r}")
+ok("não mandei de novo" in ultima(LUCAS) and "esperando o robô" in ultima(LUCAS), f"{ultima(LUCAS)!r}")
+
+# 18. F anulado no grupo ("🧾 F.. — sem lançamento"): quem pediu não recebe "Entrou no EasyJur"
+ab = next(a for a in e["fin_abertos"] if a["pedido_de"] == "lucas")
+z.gmsg("USER", f"🧾 {ab['chave']} — sem lançamento: repetia outro F. Fica valendo o outro.", AGORA[0])
+volta(30)
+ok("anulado no grupo" in ultima(LUCAS) and "Entrou no EasyJur" not in ultima(LUCAS), f"{ultima(LUCAS)!r}")
+if fichas_robo:
+    ok(ab["chave"] not in fichas_robo.pendentes(z.grupo, AGORA[0]), "o robô ainda lançaria o F anulado")
 
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)

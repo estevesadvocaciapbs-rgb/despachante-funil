@@ -557,12 +557,53 @@ def proximo_f(s, e, agora):
     return maior + 1
 
 
+RE_APROVADA = re.compile(r"✅\s*\*?F(\d+)\*?\s+(?:despesa|repasse|lan[cç]amento)\b[^\n]{0,40}?aprovad", re.I)
+RE_LANCADA = re.compile(r"🧾\s*\*?F(\d+)\*?\s+de\s+(\d{2})/(\d{2})", re.I)
+RE_LINHA = re.compile(r"^\s*🤖\s*\*?F(\d+)\*?\s*·\s*(.+?)\s*$", re.M)
+
+
+def _assinatura(corpo):
+    """A linha 🤖 sem o F e sem a descrição: mesma operação, mesmos números, valor e datas."""
+    partes = [p.strip() for p in corpo.split("·")]
+    return " · ".join(p for p in partes if not p.lower().startswith("desc "))
+
+
+def aprovados_esperando(msgs, agora):
+    """{assinatura: "F4 de 02/12"} das linhas 🤖 aprovadas nos últimos 7 dias que ainda não têm 🧾 (o robô vai lançar)."""
+    feitas = {f"F{int(n)} de {d}/{m}" for msg in msgs for n, d, m in RE_LANCADA.findall(msg.get("content") or "")}
+    saida = {}
+    for msg in msgs:
+        texto = msg.get("content") or ""
+        if msg.get("sender") == "CONTACT" or agora - ler_iso(msg["createdAt"]) > JANELA_ABERTOS:
+            continue
+        aprovadas = {int(n) for n in RE_APROVADA.findall(texto)}
+        dia = ler_iso(msg["createdAt"]).astimezone(BRT).strftime("%d/%m")
+        for n, corpo in RE_LINHA.findall(texto):
+            chave = f"F{int(n)} de {dia}"
+            if int(n) in aprovadas and chave not in feitas:
+                saida.setdefault(_assinatura(corpo), chave)
+    return saida
+
+
 def publicar(s, acoes, aprovado_por, pedido_de, canal, e, agora):
     """No "sim": grava já pela API o que dá (receita, cliente novo, baixa de receita); o que precisa da tela vai ao
     robô pelo grupo Financeiro (linhas 🤖), e o robô é chamado na hora quando houver o token. Guarda para avisar."""
+    # 03/12: o mesmo lançamento aprovado duas vezes (pedido repetido depois de um aviso do robô) lançaria em dobro
+    esperando = aprovados_esperando(_msgs_grupo(s), agora)
+    itens, repetidos = [], {}
+    for tipo, a in _itens(acoes):
+        ja = esperando.get(_assinatura(" · ".join(_linha(tipo, a))))
+        if ja:
+            repetidos.setdefault(ja, []).append(descrever(a) if tipo != "cliente" else "cadastro do cliente")
+        else:
+            itens.append((tipo, a))
+    aviso_rep = "; ".join(f"{k} (já aprovado, esperando o robô): {len(v)} item(ns)" for k, v in repetidos.items())
+    if not itens:
+        return ("não mandei de novo: isso já foi aprovado e está esperando o robô ("
+                + ", ".join(repetidos) + "). Eu aviso quando entrar")
+    acoes = [a for a in acoes if any(a is x for _, x in itens)]
     n = proximo_f(s, e, agora)
     chave = f"F{n} de {agora.astimezone(BRT):%d/%m}"
-    itens = _itens(acoes)
     resumo = [f"• {descrever(a)}" for a in acoes]
     desc = next((_limpo(a["descricao"], 150) for a in acoes
                  if a["operacao"] in ("repasse", "baixa_receita", "baixa_despesa") and a.get("descricao")), "")
@@ -583,7 +624,7 @@ def publicar(s, acoes, aprovado_por, pedido_de, canal, e, agora):
         texto = (f"✅ F{n} lançamento aprovado por {quem}\n{corpo}\n"
                  f"🧾 {chave} lançada no EasyJur pelo Secretário — " + "; ".join(feito))
         s.zaia.chamar("enviar_mensagem_grupo", assinatura="ia", grupoId=GRUPO, texto=texto)
-        return "lancei agora no EasyJur: " + "; ".join(feito)
+        return "lancei agora no EasyJur: " + "; ".join(feito) + (f". Não repeti {aviso_rep}" if aviso_rep else "")
     chamado = disparar_robo(s, e, agora)
     quando = ("o robô já foi chamado e lança em alguns minutos" if chamado
               else "o robô lança em até 1 hora, das 7h às 23h")
@@ -598,9 +639,11 @@ def publicar(s, acoes, aprovado_por, pedido_de, canal, e, agora):
                                             "resumo": (resto or [descrever(a) for a in acoes])[:4],
                                             "criado": iso(agora), "avisado": False, "chamado": chamado})
     if feito:
-        return f"lancei agora no EasyJur: {'; '.join(feito)}. O resto vai pelo robô ({quando}; eu aviso quando entrar)"
+        return (f"lancei agora no EasyJur: {'; '.join(feito)}. O resto vai pelo robô ({quando}; eu aviso quando entrar)"
+                + (f". Não repeti {aviso_rep}" if aviso_rep else ""))
     return (f"mandei para o lançamento no EasyJur ({quando}; eu aviso quando entrar)"
-            + (f". Não deu para gravar direto ({motivo})" if motivo else ""))
+            + (f". Não deu para gravar direto ({motivo})" if motivo else "")
+            + (f". Não repeti {aviso_rep}" if aviso_rep else ""))
 
 
 def _horas_do_robo(desde, agora):
@@ -632,8 +675,12 @@ def acompanhar(s, e, agora):
             abertos.remove(ab)
             if ab["canal"] == "privado" and tel:
                 extra = m.group(0).split("—", 1)[1].strip() if "—" in m.group(0) else ""
-                s.enviar_interno(tel, f"{sec.MARCA} ✅ Entrou no EasyJur: " + "; ".join(ab["resumo"])
-                                 + (f"\n_{extra[:200]}_" if extra else ""))
+                if "sem lancamento" in norm(m.group(0)):
+                    s.enviar_interno(tel, f"{sec.MARCA} ℹ️ Este lançamento foi anulado no grupo e não vai ao EasyJur: "
+                                     + "; ".join(ab["resumo"])[:300] + (f"\n_{extra[:200]}_" if extra else ""))
+                else:
+                    s.enviar_interno(tel, f"{sec.MARCA} ✅ Entrou no EasyJur: " + "; ".join(ab["resumo"])
+                                     + (f"\n_{extra[:200]}_" if extra else ""))
             continue
         if agora - criado > JANELA_ABERTOS:
             abertos.remove(ab)
