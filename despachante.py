@@ -72,7 +72,7 @@ EQUIPE = set(filter(None, os.environ.get(
     "TELEFONES_EQUIPE", "").replace(" ", "").split(",")))
 
 # ---------------------------------------------------------------- orçamento do EasyJur
-# A cota da API do EasyJur é mensal (10.000 chamadas no plano starter) e é dividida com as
+# A cota da API do EasyJur é mensal (20.000 chamadas no plano lite, conferido no get_api_status em 03/12/2026) e é dividida com as
 # rotinas com IA. O despachante só chama o EasyJur ao ofertar, ao gravar a reunião e, uma vez
 # por hora, ao conferir atendimentos concluídos. Este contador é uma trava contra qualquer
 # defeito que faça chamadas em excesso: passou do limite do plantão, ele continua lendo a

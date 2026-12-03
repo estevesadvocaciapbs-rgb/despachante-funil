@@ -421,7 +421,7 @@ decisão (✅/⏭️/🧾), dizendo o que falta. Sem pendência, não manda nada
 de 21/10: F4 ficou esperando a forma de pagamento sem ninguém lembrar, e F5/F6 ficaram
 "aprovadas" no grupo enquanto o lançamento da noite avisava só o Dr. Lucas no privado.
 
-## Consumo da API do EasyJur (cota mensal de 10.000 chamadas)
+## Consumo da API do EasyJur (cota mensal de 20.000 chamadas, plano lite; conferido em 03/12/2026)
 
 - O despachante lê a Za.Ia a cada minuto, mas só chama o EasyJur quando precisa:
   ao montar uma oferta de horários, ao gravar uma reunião confirmada e, uma vez
