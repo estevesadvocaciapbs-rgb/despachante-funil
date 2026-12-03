@@ -219,10 +219,15 @@ def filtros_prev(c, tese, agora):
         av.append("📋 ainda não pediu no INSS: primeiro vem o pedido administrativo (sem ele a ação é extinta, Tema 350 "
                   "do STF); proposta automática só para ação judicial")
     if tese in ("rural", "salario_maternidade") and _nada(c.get("provas")):
-        av.append("⚠️ trabalho rural sem documento: na amostra do DJEN, 4 em cada 10 sentenças desfavoráveis de rural "
-                  "foram extinção por falta de início de prova material (Tema 629 do STJ)")
+        av.append("⚠️ trabalho rural sem documento: no DJEN (TRF1, dez/2024 a nov/2026) 2 em cada 3 sentenças "
+                  "desfavoráveis de aposentadoria rural citam falta de prova material, e quase todas as extinções vêm "
+                  "do Tema 629 do STJ")
     if tese in ("incapacidade", "bpc", "auxilio_acidente") and (c.get("laudos") or "") == "nao":
-        av.append("⚠️ sem laudo ou atestado recente: a perícia decide quase todos esses casos")
+        av.append("⚠️ sem laudo ou atestado recente: a perícia decide quase todos esses casos (no DJEN, 'perícia "
+                  "concluiu capaz' em 4 a 7 de cada 10 sentenças desfavoráveis de incapacidade)")
+    if tese in ("incapacidade", "auxilio_acidente") and (c.get("situacao_inss") or "") == "em_analise":
+        av.append("⚠️ pedido ainda em análise no INSS: ação com o processo administrativo pendente tem sido extinta por "
+                  "falta de interesse de agir; esperar a decisão ou o prazo do INSS")
     meses = _meses(c.get("data_evento"), agora)
     if tese == "revisao" and meses is not None and meses > 114:
         av.append("⛔ benefício com quase 10 anos ou mais: risco de decadência da revisão")
@@ -241,9 +246,12 @@ def filtros_civel(c, tese, agora):
     if tese == "tributario":
         av.append("🧾 tributário: sempre com o Dr. Lucas, sem proposta automática")
     if tese == "rmc" and _sim(c.get("recebeu_dinheiro")):
-        av.append("⚠️ cartão consignado com dinheiro creditado ou uso do cartão: na amostra do DJEN (TJPA) 7 em cada 10 "
-                  "sentenças desfavoráveis citaram TED ou saque e o termo assinado, e mais da metade discutiu má-fé. "
-                  "Sugestão: REUNIAO")
+        av.append("⚠️ cartão consignado com dinheiro creditado ou uso do cartão: no DJEN (TJPA, dez/2024 a nov/2026) "
+                  "a tese perde mais do que ganha (236 x 302; no sudeste do Pará 22 x 77) e a má-fé aparece em 90 "
+                  "desfavoráveis contra 17 favoráveis. Sugestão: REUNIAO")
+    if tese == "descontos" and _sim(c.get("recebeu_dinheiro")):
+        av.append("⚠️ caiu dinheiro na conta: com contrato e depósito o banco costuma ganhar (no sudeste do Pará o "
+                  "consignado ficou 10 x 43) e a má-fé aparece em 121 desfavoráveis contra 31 favoráveis. Sugestão: REUNIAO")
     if tese == "descontos" and _sim(c.get("reconhece")):
         av.append("⚠️ reconhece a contratação: a tese de desconto indevido perde força (vira revisão ou nada)")
     if tese == "negativacao" and _sim(c.get("outras_negativacoes")):
@@ -251,8 +259,9 @@ def filtros_civel(c, tese, agora):
     if tese == "negativacao" and _sim(c.get("reconhece")):
         av.append("⚠️ reconhece a dívida: só cabe se a inscrição for irregular (valor, prazo ou sem aviso)")
     if tese == "juros" and _nada(c.get("provas")):
-        av.append("⚠️ sem contrato nem taxa: a revisão depende de a taxa estar bem acima da média do BACEN do mês "
-                  "(Tema 27 do STJ); peça o contrato antes de fechar")
+        av.append("⚠️ sem contrato nem taxa: a revisão depende de a taxa passar de 1,5 vez a média do BACEN do mês "
+                  "(Tema 27 do STJ); no TJPA a tese perde quase sempre (pessoal 159 x 722, veículo 87 x 234). Peça o "
+                  "contrato antes de fechar")
     meses = _meses(c.get("data_fato"), agora)
     if meses is not None and meses > 36:
         av.append("⚠️ fato há mais de 3 anos: conferir prescrição")

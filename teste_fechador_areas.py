@@ -227,6 +227,9 @@ ok(ultima().startswith("*Dr. Lucas Seoane*:") and f.DESCARTE in ultima() and "tr
 ok(any("Súmula 385" in a for a in FA.filtros_civel({"outras_negativacoes": "sim"}, "negativacao", T0)),
    "negativação anterior sem alerta")
 ok(any("REUNIAO" in a for a in FA.filtros_civel({"recebeu_dinheiro": "sim"}, "rmc", T0)), "RMC com TED sem alerta")
+ok(any("REUNIAO" in a for a in FA.filtros_civel({"recebeu_dinheiro": "sim"}, "descontos", T0)), "descontos com dinheiro creditado sem alerta")
+ok(any("em análise" in a for a in FA.filtros_prev({"situacao_inss": "em_analise"}, "incapacidade", T0)), "incapacidade em análise no INSS sem alerta")
+ok(not any("em análise" in a for a in FA.filtros_prev({"situacao_inss": "em_analise"}, "bpc", T0)), "alerta de análise fora da incapacidade")
 
 # 6. TESTE FECHADOR com área e textos sem travessão nem dois-pontos nas perguntas
 ok("ÁREA: Previdenciário — bpc" in f.texto_do_teste("previdenciario bpc"), "teste prev")
