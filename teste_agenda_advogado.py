@@ -32,7 +32,8 @@ z = Zaia()
 f = {"op": "AGENDA", "tipo": "REUNIAO", "advogado": 378457, "data": date(2026, 12, 10), "hora": "14:00",
      "fim": "14:30", "desc": "Reunião com perito [IA7 #1]", "local": "Escritório"}
 
-# 1. chave desligada (padrão): nada acontece
+# 1. chave desligada: nada acontece
+os.environ["AGENDA_ADVOGADO"] = "0"
 assert aa.depois_da_ficha(f, "agenda nº 900 (10/12 14:00)", "fernanda", z, log=lambda *_: None) == ""
 assert not chamadas
 

@@ -22,7 +22,7 @@ import os
 import re
 from datetime import datetime, timedelta
 
-LIGADO_PADRAO = "0"
+LIGADO_PADRAO = "1"   # ligado em 04/12 depois do teste na ponte v13 (modo convite, sem permissão nova)
 MODOS = ("auto", "direto", "convite")
 POR_EASYJUR = {344268: "lucas", 344269: "danielle", 378457: "fernanda"}
 ZAIA = {"lucas": "claude-usuario-2", "danielle": "claude-usuario-1", "fernanda": "claude-usuario-3"}
