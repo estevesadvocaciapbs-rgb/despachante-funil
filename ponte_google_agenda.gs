@@ -57,6 +57,8 @@ function doPost(e) {
     if (p.acao === 'descartar') return saida(descartar(p));
     if (p.acao === 'marcar_telefone') return saida(marcarTelefone(p));  // versão 6 (04/12): telefone na pasta
     if (p.acao === 'pasta_do_telefone') return saida(pastaDoTelefone(p));
+    if (p.acao === 'resgatar') return saida(resgatar(p));              // versão 8 (04/12): resgate de Mídias
+    if (p.acao === 'ver_midia') return saida(verMidia(p));
     if (p.acao === 'teste') return saida({ ok: true, calendario: CALENDARIO, versao: VERSAO });
     return saida({ ok: false, erro: 'ação desconhecida' });
   } catch (err) {
@@ -161,7 +163,7 @@ function criarSalaAberta() {
  * e prova encaminhada por lead que ainda não era cliente se perdia). Mídia de GRUPO (pasta com o número do grupo,
  * 18 dígitos, não telefone) não interessa: vai para a lixeira na limpeza seguinte, de qualquer idade.
  */
-var VERSAO = 7;
+var VERSAO = 8;
 var PASTA_MIDIAS = '1x8EkMbdFFHt8Bl4uF-QRHxi8t9jfbYH8';
 var DIAS_MIDIAS = 30;
 var DIAS_DOCS = 30;
@@ -632,4 +634,50 @@ function pastaDoTelefone(p) {
     achadas.push({ id: f.getId(), caminho: caminhoDe(f), modificado: f.getLastUpdated().toISOString() });
   }
   return { ok: true, pastas: achadas };
+}
+
+
+/**
+ * Versão 8 (04/12/2026), resgate de "Mídias - Whatsapp" decidido pelo Dr. Lucas na planilha.
+ * resgatar: tira da lixeira (se estiver) e move para a pasta do cliente. Só arquivo que está (ou estava) em Mídias e
+ * só para pasta DENTRO de Processos. Nunca apaga nada.
+ * ver_midia: devolve o conteúdo (base64) de uma imagem de Mídias até 3 MB, para conferir se é comprovante de pagamento.
+ */
+function deMidias(a) {
+  var pais = a.getParents();
+  while (pais.hasNext()) {
+    var atual = pais.next();
+    for (var n = 0; n < 3 && atual; n++) {
+      if (atual.getId() === PASTA_MIDIAS) return true;
+      var cima = atual.getParents();
+      atual = cima.hasNext() ? cima.next() : null;
+    }
+  }
+  return false;
+}
+
+function resgatar(p) {
+  var feitos = [];
+  (p.itens || []).forEach(function (it) {
+    try {
+      var a = DriveApp.getFileById(it.id), destino = DriveApp.getFolderById(it.pasta_id);
+      if (!deMidias(a)) { feitos.push({ id: it.id, ok: false, erro: 'fora de Mídias' }); return; }
+      if (!dentroDeProcessos(destino)) { feitos.push({ id: it.id, ok: false, erro: 'destino fora de Processos' }); return; }
+      var estava = a.isTrashed();
+      if (estava) a.setTrashed(false);
+      a.moveTo(destino);
+      feitos.push({ id: it.id, ok: true, nome: a.getName(), da_lixeira: estava, destino: destino.getName() });
+    } catch (e) {
+      feitos.push({ id: it.id, ok: false, erro: String(e) });
+    }
+  });
+  return { ok: true, itens: feitos };
+}
+
+function verMidia(p) {
+  var a = DriveApp.getFileById(p.id);
+  if (!deMidias(a)) return { ok: false, erro: 'fora de Mídias' };
+  var b = a.getBlob();
+  if (!/^image\//.test(b.getContentType()) || b.getBytes().length > 3 * 1024 * 1024) return { ok: false, erro: 'não é imagem pequena' };
+  return { ok: true, nome: a.getName(), tipo: b.getContentType(), base64: Utilities.base64Encode(b.getBytes()) };
 }
