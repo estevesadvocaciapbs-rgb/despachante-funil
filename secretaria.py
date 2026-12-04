@@ -223,7 +223,7 @@ def sem_assinatura(texto):
     Desde 20/10/2026 o envio exige assinatura e o resumo chega como "*Annie*:\\n*Bom dia, Dra..."; sem
     isto o resumo do dia não era reconhecido e o comando caía no resumo da véspera (caso de 21/10)."""
     corpo = RE_ASSINATURA.sub("", texto or "", count=1)
-    if corpo.lstrip().startswith("🌅 MANHÃ · "):  # parte da mensagem única que saiu sozinha (matinal.py)
+    if corpo.lstrip().startswith(("🌅 MANHÃ · ", "🌇 TARDE · ")):  # parte da mensagem única que saiu sozinha
         corpo = corpo.lstrip().partition(chr(10))[2]
     return corpo
 

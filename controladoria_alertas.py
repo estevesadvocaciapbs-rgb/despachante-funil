@@ -27,6 +27,7 @@ import re
 from datetime import date, datetime, timedelta, timezone
 
 import controladoria
+import matinal
 import secretaria
 from retorno import ADVOGADOS
 
@@ -109,8 +110,9 @@ def mensagens_do_privado(zaia, tel):
     conv = (zaia.chamar("buscar_conversa_por_telefone", telefone=tel) or {}).get("conversa")
     if not conv:
         return []
-    return [m for m in (zaia.chamar("ler_conversa", conversaId=conv["id"]) or {}).get("messages", [])
-            if m.get("sender") != "CONTACT"]
+    # expandir: a seção dentro da "🌇 *Seu fim de dia" também conta como já enviada (matinal.py, D78)
+    return matinal.expandir([m for m in (zaia.chamar("ler_conversa", conversaId=conv["id"]) or {}).get("messages", [])
+                             if m.get("sender") != "CONTACT"])
 
 
 def ja_enviado(msgs, inicio, hoje):
@@ -285,7 +287,7 @@ def mensagem_dia(adv_id, hoje, pubs, escalonadas, prots, nomes):
     return [p.rstrip() for p in partes]
 
 
-def rodada_dia(zaia, ej, hoje, drive, enviar=True):
+def rodada_dia(zaia, ej, hoje, drive, enviar=True, agora=None):
     nomes = {k: v["nome"] for k, v in ADVOGADOS.items()}
     paradas = publicacoes_paradas(publicacoes_da_janela(ej, hoje), hoje)
     estado = ler_estado()
@@ -306,8 +308,7 @@ def rodada_dia(zaia, ej, hoje, drive, enviar=True):
         textos = mensagem_dia(adv_id, hoje, meus, esc, meus_prots, nomes)
         if not textos or not enviar or ja_enviado(msgs[adv_id], INICIO_DIA, hoje):
             continue
-        for t in textos:
-            zaia.chamar("enviar_mensagem", assinatura="ia", numero=adv["tel"], texto=t)
+        matinal.entregar(zaia, adv["tel"], "Controladoria", textos, agora)   # até 18h10: vai na mensagem das 18h15
         for i, _ in meus_prots:
             estado["protocolo"][str(i.get("id"))] = hoje.isoformat()
         enviados += 1
@@ -363,7 +364,7 @@ def mensagem_semana(hoje, cumpridos, vencidos, sem_resp, paradas, prots, nao_con
     return "\n".join(linhas)
 
 
-def rodada_semana(zaia, ej, hoje, drive, enviar=True):
+def rodada_semana(zaia, ej, hoje, drive, enviar=True, agora=None):
     nomes = {k: v["nome"] for k, v in ADVOGADOS.items()}
     segunda = hoje - timedelta(days=hoje.weekday())
     cumpridos = prazos_concluidos(ej, segunda, hoje)
@@ -377,7 +378,7 @@ def rodada_semana(zaia, ej, hoje, drive, enviar=True):
     tel = ADVOGADOS[LUCAS]["tel"]
     enviado = False
     if enviar and not ja_enviado(mensagens_do_privado(zaia, tel), INICIO_SEMANA, hoje):
-        zaia.chamar("enviar_mensagem", assinatura="ia", numero=tel, texto=texto)
+        matinal.entregar(zaia, tel, "Controladoria da semana", texto, agora)
         enviado = True
     _log(f"relatório da semana {'enviado' if enviado else 'não enviado'}; cumpridos {len(cumpridos)}, vencidos "
          f"{len(vencidos)}, sem responsável {len(sem_resp)}, paradas {len(paradas)}, protocolo sem peça {len(prots)}")
@@ -459,12 +460,12 @@ def rodada(zaia, ej_fn, agora=None, contagem=None, drive=None, enviar=True):
         _estado["dia"] = hoje   # uma tentativa por plantão e por dia, mesmo se falhar (poupa a cota)
         ej = ej_fn()
         if not secretaria.e_feriado(ej, hoje):
-            contagem["controladoria_pendencias"] = rodada_dia(zaia, ej, hoje, drive, enviar)
+            contagem["controladoria_pendencias"] = rodada_dia(zaia, ej, hoje, drive, enviar, agora)
             feito = "dia"
     if local.weekday() == 4 and HORA_SEMANA[0] <= local.hour < HORA_SEMANA[1] and _estado["semana"] != hoje:
         _estado["semana"] = hoje
         ej = ej or ej_fn()
-        rodada_semana(zaia, ej, hoje, drive, enviar)   # sexta-feira com feriado também recebe o relatório
+        rodada_semana(zaia, ej, hoje, drive, enviar, agora)   # sexta-feira com feriado também recebe o relatório
         feito = "semana"
     if rodada_acompanhamento(zaia, hoje, local, enviar):
         feito = feito or "acompanhamento"

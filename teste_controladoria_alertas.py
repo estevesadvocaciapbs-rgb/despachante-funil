@@ -1,4 +1,6 @@
 """Testes offline do controladoria_alertas.py. Só dados inventados. Rodar: python teste_controladoria_alertas.py"""
+import os
+os.environ["MATINAL"] = "0"   # sem mensagem única: o teste confere o envio direto
 import contextlib
 import io
 from datetime import date, datetime, timezone

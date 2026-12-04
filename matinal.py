@@ -17,6 +17,11 @@ prazos da controladoria, retorno mensal, pendências do financeiro, fase process
 O texto de cada seção é o da rotina, sem mudança: a secretaria (LIDA, OK 2, CLIENTE T1...) e as conferências
 "já mandei hoje?" acham as seções pela `expandir()`, que desfaz a junção na leitura.
 
+FIM DO DIA (04/12/2026, D78). O mesmo vale à tarde: das 12h às 18h10 as partes (pendências da Dani, do
+Dr. Lucas e da Dra. Fernanda, controladoria, relatório da sexta, cronômetro) são agendadas para as 18h15 com
+a marca "🌇 TARDE · <seção>"; às 18h10 viram UMA mensagem por advogado, "🌇 *Seu fim de dia · qui, 04/12*".
+Entre 8h10 e 12h e depois das 18h10, a parte sai na hora.
+
 Privacidade: o log só leva contagens; nunca nome, telefone ou texto.
 """
 
@@ -25,21 +30,30 @@ import re
 from datetime import datetime, time, timedelta, timezone
 
 BRT = timezone(timedelta(hours=-3))
-MARCA = "🌅 MANHÃ · "
-CABECALHO = "☀️ *Sua manhã"
 SEPARADOR = "┈┈┈┈┈┈┈┈┈┈"
-HORA_ENVIO = time(8, 15)
-HORA_JUNTAR = time(8, 10)
-HORA_ABRE = time(5, 0)      # antes disto, nada é guardado (madrugada: manda na hora, como sempre)
 LIMITE = 3900               # caracteres por mensagem
-# Ordem das seções (o que não estiver aqui vai no fim, pela hora em que chegou)
-ORDEM = ["Prazos", "Publicações e andamentos", "Agenda e e-mails", "Pendências do financeiro", "Retorno mensal",
-         "Fase processual", "Em alta da sexta"]
 DIAS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
-RE_MARCA = re.compile(r"^\s*🌅 MANHÃ · ([^\n]*?)(?: \((\d+)/(\d+)\))?\s*\n", re.S)
+# Janelas: até `juntar` a parte é guardada para `envio`; antes de `abre` (ou entre janelas) sai na hora.
+# Ordem das seções: o que não estiver na lista vai no fim, pela hora em que chegou.
+JANELAS = {
+    "manha": {"marca": "🌅 MANHÃ · ", "cab": "☀️ *Sua manhã", "abre": time(5, 0), "juntar": time(8, 10),
+              "envio": time(8, 15), "nome": "8h15",
+              "ordem": ["Prazos", "Publicações e andamentos", "Agenda e e-mails", "Pendências do financeiro",
+                        "Retorno mensal", "Fase processual", "Em alta da sexta"]},
+    "tarde": {"marca": "🌇 TARDE · ", "cab": "🌇 *Seu fim de dia", "abre": time(12, 0), "juntar": time(18, 10),
+              "envio": time(18, 15), "nome": "18h15",
+              "ordem": ["Pendências", "Controladoria", "Controladoria da semana", "Cronômetro"]},
+}
+# Nomes antigos (manhã), mantidos para quem já importa
+MARCA, CABECALHO = JANELAS["manha"]["marca"], JANELAS["manha"]["cab"]
+HORA_ENVIO, HORA_JUNTAR, HORA_ABRE = JANELAS["manha"]["envio"], JANELAS["manha"]["juntar"], JANELAS["manha"]["abre"]
+ORDEM = JANELAS["manha"]["ordem"]
+MARCAS = tuple(j["marca"] for j in JANELAS.values())
+CABECALHOS = tuple(j["cab"] for j in JANELAS.values())
+RE_MARCA = re.compile(r"^\s*(?:🌅 MANHÃ|🌇 TARDE) · ([^\n]*?)(?: \((\d+)/(\d+)\))?\s*\n", re.S)
 RE_ASSINATURA = re.compile(r"^\s*\*[^*\n]{1,40}\*\s*:[ \t]*\n?")
 
-_estado = {"dia": None}
+_estado = {"manha": None, "tarde": None}
 
 
 def _log(msg):
@@ -50,23 +64,30 @@ def ligado():
     return os.environ.get("MATINAL", "1") != "0"
 
 
-def hora_envio(dia):
-    return datetime.combine(dia, HORA_ENVIO, tzinfo=BRT)
+def hora_envio(dia, janela="manha"):
+    return datetime.combine(dia, JANELAS[janela]["envio"], tzinfo=BRT)
+
+
+def janela_de(agora):
+    """'manha' ou 'tarde' se a parte ainda pode entrar numa mensagem única de hoje; None se sai na hora."""
+    local = agora.astimezone(BRT)
+    if not ligado() or local.weekday() >= 5:
+        return None
+    return next((k for k, j in JANELAS.items() if j["abre"] <= local.time() < j["juntar"]), None)
 
 
 def na_janela(agora):
-    """True se a parte ainda pode entrar na mensagem única de hoje."""
-    local = agora.astimezone(BRT)
-    return ligado() and local.weekday() < 5 and HORA_ABRE <= local.time() < HORA_JUNTAR
+    return janela_de(agora) is not None
 
 
 def _iso(dt):
     return dt.astimezone(BRT).isoformat(timespec="seconds")
 
 
-def pendentes(zaia, dia, telefones=None):
-    """Partes com a marca, PENDING, marcadas para as 8h15 de `dia`."""
-    h = hora_envio(dia)
+def pendentes(zaia, dia, telefones=None, janela="manha"):
+    """Partes com a marca da janela, PENDING, marcadas para o horário de envio dela (8h15 ou 18h15) de `dia`."""
+    h = hora_envio(dia, janela)
+    marca = JANELAS[janela]["marca"].split(" · ")[0]
     args = {"status": "PENDING", "tipo": "MESSAGE", "desde": _iso(h - timedelta(minutes=1)),
             "ate": _iso(h + timedelta(minutes=1)), "limit": 100}
     if telefones:
@@ -78,7 +99,7 @@ def pendentes(zaia, dia, telefones=None):
             texto = "\n".join(m.get("texto") or "" for m in (a.get("mensagens") or []) if m.get("tipo") == "texto") \
                 or a.get("content") or ""
             m = RE_MARCA.match(texto)
-            if not m:
+            if not m or not texto.lstrip().startswith(marca):
                 continue
             saida.append({"id": a["id"], "tel": "".join(ch for ch in str((a.get("contact") or {}).get("phone") or "")
                                                         if ch.isdigit()),
@@ -102,19 +123,21 @@ def entregar(zaia, tel, titulo, textos, agora=None):
     if not textos:
         return None
     agora = agora or datetime.now(timezone.utc)
-    if na_janela(agora):
+    jan = janela_de(agora)
+    if jan:
+        j = JANELAS[jan]
         try:
             hoje = agora.astimezone(BRT).date()
-            if any(p["titulo"] == titulo for p in pendentes(zaia, hoje, [tel])):
+            if any(p["titulo"] == titulo for p in pendentes(zaia, hoje, [tel], jan)):
                 return "ja"  # o plantão reiniciou depois de agendar: não duplica
             cid, conv_id = _contato(zaia, tel)
             if cid:
                 n = len(textos)
                 for i, t in enumerate(textos, 1):
                     zaia.chamar("agendar_mensagem", _guarda="humano", contatoId=cid, conversaId=conv_id,
-                                dataHora=_iso(hora_envio(hoje)), assinatura="ia", ativarIaAoResponder=False,
-                                mensagem=f"{MARCA}{titulo}" + (f" ({i}/{n})" if n > 1 else "") + "\n" + t)
-                _log(f"parte guardada para as 8h15: {titulo} ({n})")
+                                dataHora=_iso(hora_envio(hoje, jan)), assinatura="ia", ativarIaAoResponder=False,
+                                mensagem=f"{j['marca']}{titulo}" + (f" ({i}/{n})" if n > 1 else "") + "\n" + t)
+                _log(f"parte guardada para as {j['nome']}: {titulo} ({n})")
                 return "agendado"
         except Exception as erro:  # agenda da Za.Ia fora: manda na hora, como antes
             _log(f"não guardei a parte ({type(erro).__name__}); vai na hora")
@@ -123,8 +146,8 @@ def entregar(zaia, tel, titulo, textos, agora=None):
     return "enviado"
 
 
-def _ordem(p):
-    i = ORDEM.index(p["titulo"]) if p["titulo"] in ORDEM else len(ORDEM)
+def _ordem(p, ordem=ORDEM):
+    i = ordem.index(p["titulo"]) if p["titulo"] in ordem else len(ordem)
     return (i, p["quando"], p["titulo"], p["parte"])
 
 
@@ -146,11 +169,12 @@ def _pedacos(texto, limite):
     return saida
 
 
-def montar(partes, dia):
+def montar(partes, dia, janela="manha"):
     """Textos da mensagem única (normalmente 1; 2 ou mais só se passar do limite do WhatsApp)."""
-    partes = sorted(partes, key=_ordem)
+    j = JANELAS[janela]
+    partes = sorted(partes, key=lambda p: _ordem(p, j["ordem"]))
     titulos = list(dict.fromkeys(p["titulo"] for p in partes))
-    cab = f"{CABECALHO} · {DIAS[dia.weekday()]}, {dia:%d/%m}*"
+    cab = f"{j['cab']} · {DIAS[dia.weekday()]}, {dia:%d/%m}*"
     indice = "_" + " · ".join(titulos) + "_"
     folga = LIMITE - len(cab) - len(indice) - 20
     secoes = []
@@ -171,16 +195,19 @@ def montar(partes, dia):
 
 
 def juntar(zaia, agora=None, contagem=None):
-    """Entre 8h10 e 8h14 dos dias úteis: troca as partes agendadas por uma mensagem por advogado."""
+    """Entre 8h10 e 8h14 (e 18h10 e 18h14) dos dias úteis: troca as partes agendadas por uma mensagem por
+    advogado."""
     agora = agora or datetime.now(timezone.utc)
     contagem = contagem if contagem is not None else {}
     local = agora.astimezone(BRT)
     hoje = local.date()
-    if not ligado() or local.weekday() >= 5 or not HORA_JUNTAR <= local.time() < HORA_ENVIO \
-            or _estado["dia"] == hoje:
+    if not ligado() or local.weekday() >= 5:
         return None
-    partes = pendentes(zaia, hoje)   # falhou → tenta de novo na próxima volta (até 8h14)
-    _estado["dia"] = hoje
+    jan = next((k for k, j in JANELAS.items() if j["juntar"] <= local.time() < j["envio"]), None)
+    if not jan or _estado[jan] == hoje:
+        return None
+    partes = pendentes(zaia, hoje, janela=jan)   # falhou → tenta de novo na próxima volta (até o envio)
+    _estado[jan] = hoje
     por_tel = {}
     for p in partes:
         if p["tel"]:
@@ -196,7 +223,7 @@ def juntar(zaia, agora=None, contagem=None):
                 _log(f"parte não cancelada ({type(erro).__name__}); sai sozinha")
         if not canceladas:
             continue
-        textos = montar(canceladas, hoje)
+        textos = montar(canceladas, hoje, jan)
         try:
             for t in textos:
                 zaia.chamar("enviar_mensagem", assinatura="ia", numero=tel, texto=t)
@@ -209,13 +236,13 @@ def juntar(zaia, agora=None, contagem=None):
                 except Exception as erro2:
                     _log(f"parte perdida, avise o Dr. Lucas ({type(erro2).__name__})")
                     contagem["matinal_perdidas"] = contagem.get("matinal_perdidas", 0) + 1
-    contagem["matinal"] = enviadas
-    _log(f"{len(partes)} parte(s) de {len(por_tel)} advogado(s) em {enviadas} mensagem(ns)")
+    contagem["matinal" if jan == "manha" else "fim_do_dia"] = enviadas
+    _log(f"{jan}: {len(partes)} parte(s) de {len(por_tel)} advogado(s) em {enviadas} mensagem(ns)")
     return por_tel
 
 
 def sem_marca(texto):
-    """Tira a linha "🌅 MANHÃ · ..." de uma parte que saiu sozinha (junção fora do ar)."""
+    """Tira a linha "🌅 MANHÃ · ..." ou "🌇 TARDE · ..." de uma parte que saiu sozinha (junção fora do ar)."""
     corpo = RE_ASSINATURA.sub("", texto or "", count=1)
     m = RE_MARCA.match(corpo)
     return corpo[m.end():] if m else texto
@@ -224,7 +251,7 @@ def sem_marca(texto):
 def secoes(texto):
     """As seções de uma mensagem única, cada uma com o texto original da rotina; [] se não for mensagem única."""
     corpo = RE_ASSINATURA.sub("", texto or "", count=1).lstrip()
-    if not corpo.startswith(CABECALHO):
+    if not corpo.startswith(CABECALHOS):
         return []
     partes = corpo.split("\n\n", 1)
     if len(partes) < 2:
@@ -244,7 +271,7 @@ def expandir(msgs):
             if ss:
                 saida += [dict(m, content=s) for s in ss]
                 continue
-            if MARCA in texto[:80]:
+            if any(mc in texto[:80] for mc in MARCAS):
                 saida.append(dict(m, content=sem_marca(texto)))
                 continue
         saida.append(m)

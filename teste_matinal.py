@@ -44,7 +44,7 @@ def quando(h, m, dia=4):  # 04/12/2026 é sexta? não: quinta-feira (dia útil)
 
 
 def novo():
-    matinal._estado["dia"] = None
+    matinal._estado.update(manha=None, tarde=None)
 
 
 def teste_junta_uma_por_advogado():
@@ -128,6 +128,39 @@ def teste_envio_falhou_manda_partes():
     z.chamar = falha_primeira
     matinal.juntar(z, quando(8, 10))
     assert chamadas and [t for _, t in z.enviadas] == ["📌 *Controladoria*\nA", "🗓️ *Retorno mensal*\nB"]
+
+
+def teste_fim_do_dia():
+    novo()
+    z = ZaiaFalsa()
+    assert matinal.entregar(z, TEL_A, "Controladoria", "📌 *Controladoria · pendências — 04/12*\npub parada", quando(15, 0)) == "agendado"
+    assert matinal.entregar(z, TEL_A, "Pendências", "📋 *Pendências*\nitem 1", quando(17, 30)) == "agendado"
+    assert matinal.entregar(z, TEL_A, "Cronômetro", "⏱️ *Cronômetro*\nsem tempo", quando(18, 0)) == "agendado"
+    assert matinal.entregar(z, TEL_A, "Pendências", "de novo", quando(17, 50)) == "ja"
+    assert all(a["scheduledAt"].startswith("2026-12-04T18:15") for a in z.ag), z.ag
+    assert all(a["mensagens"][0]["texto"].startswith("🌇 TARDE · ") for a in z.ag)
+    matinal.juntar(z, quando(8, 10))   # de manhã não pega as partes da tarde
+    assert not z.enviadas and all(a["status"] == "PENDING" for a in z.ag)
+    matinal.juntar(z, quando(18, 10))
+    assert len(z.enviadas) == 1 and all(a["status"] == "CANCELLED" for a in z.ag)
+    _, texto = z.enviadas[0]
+    assert texto.startswith("🌇 *Seu fim de dia · sex, 04/12*"), texto
+    assert "_Pendências · Controladoria · Cronômetro_" in texto, texto
+    assert "🌇 TARDE" not in texto
+    # leitura: cada seção volta a ser mensagem própria (controladoria acha "já enviado")
+    msgs = [{"id": "m", "sender": "AI", "createdAt": "2026-12-04T21:10:00Z", "content": "*Annie*:\n" + texto}]
+    assert [m["content"].splitlines()[0] for m in matinal.expandir(msgs)][1] == "📌 *Controladoria · pendências — 04/12*"
+    solta = {"sender": "AI", "createdAt": "x", "content": "*Annie*:\n🌇 TARDE · Cronômetro\n⏱️ *Cronômetro*\nx"}
+    assert matinal.expandir([solta])[0]["content"].startswith("⏱️")
+    assert secretaria.sem_assinatura(solta["content"]).startswith("⏱️")
+
+
+def teste_entre_janelas_manda_na_hora():
+    novo()
+    z = ZaiaFalsa()
+    assert matinal.entregar(z, TEL_A, "Controladoria", "x", quando(11, 0)) == "enviado"
+    assert matinal.entregar(z, TEL_A, "Controladoria", "x", quando(18, 20)) == "enviado"
+    assert len(z.enviadas) == 2 and not z.ag
 
 
 def teste_limite_do_whatsapp():

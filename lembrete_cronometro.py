@@ -85,8 +85,9 @@ def rodada(ej, zaia, dia, enviar=False, previa=False):
         msg = texto(nome, itens)
         if previa:
             print("-----\n" + msg)
-        if enviar:
-            zaia.chamar("enviar_mensagem", assinatura="ia", numero=tel, texto=msg)
+        if enviar:   # dia útil às 18h: entra na mensagem única das 18h15 (matinal.py, D78)
+            import matinal
+            matinal.entregar(zaia, tel, "Cronômetro", msg)
             enviados += 1
     _log(f"{enviados} lembrete(s) enviado(s)" if enviar else "sem --enviar: nada foi mandado")
     return falta

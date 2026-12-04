@@ -1,4 +1,6 @@
 """Teste offline do lembrete do cronômetro (dados inventados). Rodar: python teste_lembrete_cronometro.py"""
+import os
+os.environ["MATINAL"] = "0"   # sem mensagem única: o teste confere o envio direto
 from datetime import date
 
 import lembrete_cronometro as lc

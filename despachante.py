@@ -2636,7 +2636,7 @@ def main():
             import matinal
             matinal.juntar(zaia, datetime.now(timezone.utc), contagem)
         except Exception as erro:
-            log(f"mensagem única da manhã falhou: {type(erro).__name__}")
+            log(f"mensagem única (manhã ou fim do dia) falhou: {type(erro).__name__}")
         try:  # pauta da reunião de sexta: pedido na quinta 17h, reunião no EasyJur, pauta às 8h de sexta (29/10)
             import pauta
             pauta.rodada(zaia, easyjur_fn, lidas, datetime.now(timezone.utc), log)
