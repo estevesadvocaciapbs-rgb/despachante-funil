@@ -33,6 +33,45 @@ function configurar() {
   UrlFetchApp.getRequest('https://meet.googleapis.com/v2/spaces');
 }
 
+/**
+ * Versão 12 (04/12/2026, D85): o Redator trabalhista roda na nuvem do Claude e não consegue subir arquivo binário
+ * pelo conector do Drive. Ele manda o DOCX e o PDF do Revisor para cá. Chave PRÓPRIA (CHAVE_UPLOAD), que só vale para
+ * subir_arquivo e só grava dentro de uma pasta "RT - rascunho" de cliente em Processos. Rode configurarUpload() uma
+ * vez e copie a chave mostrada para a variável PONTE_CHAVE_UPLOAD do ambiente da nuvem (nunca para o chat).
+ */
+function configurarUpload() {
+  var props = PropertiesService.getScriptProperties();
+  var chave = props.getProperty('CHAVE_UPLOAD');
+  if (!chave) {
+    chave = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+    props.setProperty('CHAVE_UPLOAD', chave);
+  }
+  Logger.log('Copie esta chave para PONTE_CHAVE_UPLOAD no ambiente da nuvem do Claude: ' + chave);
+}
+
+var PASTA_RASCUNHO = 'RT - rascunho';
+var LIMITE_UPLOAD = 25 * 1024 * 1024;
+
+/** subir_arquivo {pasta_id, nome, mime, base64}: cria o arquivo na pasta "RT - rascunho" de um cliente. Se já houver
+ * um arquivo com o mesmo nome, o antigo fica, renomeado "(anterior DD-MM HHmm)"; nada vai para a lixeira. */
+function subirArquivo(p) {
+  var pasta = DriveApp.getFolderById(String(p.pasta_id || ''));
+  if (pasta.getName() !== PASTA_RASCUNHO || !dentroDeProcessos(pasta)) {
+    return { ok: false, erro: 'só sobe para "RT - rascunho" dentro de uma pasta de cliente em Processos' };
+  }
+  var nome = String(p.nome || '').trim();
+  if (!nome || nome.length > 200 || /[\\\/]/.test(nome)) return { ok: false, erro: 'nome inválido' };
+  var dados = Utilities.base64Decode(String(p.base64 || ''));
+  if (!dados.length || dados.length > LIMITE_UPLOAD) return { ok: false, erro: 'tamanho inválido' };
+  var quando = Utilities.formatDate(new Date(), FUSO, 'dd-MM HHmm'), antigos = pasta.getFilesByName(nome);
+  while (antigos.hasNext()) {
+    var a = antigos.next();
+    if (!a.isTrashed()) a.setName(nome.replace(/(\.[^.]+)?$/, ' (anterior ' + quando + ')$1'));
+  }
+  var arq = pasta.createFile(Utilities.newBlob(dados, String(p.mime || 'application/octet-stream'), nome));
+  return { ok: true, id: arq.getId(), url: arq.getUrl(), tamanho: dados.length };
+}
+
 /** Teste à mão no editor: cria uma sala e mostra se ela nasceu aberta. */
 function testarSalaAberta() {
   var sala = criarSalaAberta();
@@ -42,6 +81,11 @@ function testarSalaAberta() {
 function doPost(e) {
   try {
     var p = JSON.parse(e.postData.contents);
+    if (p.acao === 'subir_arquivo') {   // versão 12 (04/12, D85): chave PRÓPRIA, só esta ação
+      var cu = PropertiesService.getScriptProperties().getProperty('CHAVE_UPLOAD');
+      if (!cu || p.chave !== cu) return saida({ ok: false, erro: 'chave inválida' });
+      return saida(subirArquivo(p));
+    }
     if (p.chave !== PropertiesService.getScriptProperties().getProperty('CHAVE')) {
       return saida({ ok: false, erro: 'chave inválida' });
     }
@@ -164,7 +208,7 @@ function criarSalaAberta() {
  * e prova encaminhada por lead que ainda não era cliente se perdia). Mídia de GRUPO (pasta com o número do grupo,
  * 18 dígitos, não telefone) não interessa: vai para a lixeira na limpeza seguinte, de qualquer idade.
  */
-var VERSAO = 11;
+var VERSAO = 12;
 var PASTA_MIDIAS = '1x8EkMbdFFHt8Bl4uF-QRHxi8t9jfbYH8';
 var DIAS_MIDIAS = 30;
 var DIAS_DOCS = 30;
