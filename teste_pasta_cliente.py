@@ -439,3 +439,32 @@ lote(nome="Ana")
 roda(Z(), AGORA)
 assert p.chamadas[-1]["pasta_id"] == "tel" and not p.criadas, p.chamadas
 print("OK — pasta criada com o telefone é trocada pela do nome completo quando ela existe")
+
+# 14) o que já estava na pasta do telefone vai junto para a pasta certa; sem lote novo, a varredura de 6 h acha sozinha
+JUNTADAS = []
+agenda_google.juntar_pastas = lambda de, para: JUNTADAS.append((de, para)) or {"ok": True, "n": 3, "origem_na_lixeira": True}
+zera()
+p = liga(Ponte([{"id": "certa", "caminho": "Processos › TRABALHISTA › Ana Souza Lima", "area": "TRABALHISTA"}]))
+cadastro(["ANA SOUZA LIMA"])
+e = pc.ler_estado()
+e["pastas"][CLI] = {"id": "tel", "caminho": "Processos › TRABALHISTA › Ana (5500000000011)"}
+pc.gravar_estado(e)
+roda(Z(), AGORA)                                   # nenhum lote na fila: a varredura faz sozinha
+assert JUNTADAS == [("tel", "certa")], JUNTADAS
+e = pc.ler_estado()
+assert e["pastas"][CLI]["id"] == "certa" and not e["juntar"] and any("levados" in l for l in LOG), (e, LOG)
+# ponte antiga (sem a ação): fica pendente e tenta de novo na rodada seguinte
+JUNTADAS.clear()
+agenda_google.juntar_pastas = lambda de, para: {"ok": False, "erro": "ação desconhecida"}
+zera()
+p = liga(Ponte([{"id": "certa", "caminho": "Processos › TRABALHISTA › Ana Souza Lima", "area": "TRABALHISTA"}]))
+cadastro(["ANA SOUZA LIMA"])
+e = pc.ler_estado()
+e["pastas"][CLI] = {"id": "tel", "caminho": "Processos › TRABALHISTA › Ana (5500000000011)"}
+pc.gravar_estado(e)
+roda(Z(), AGORA)
+assert pc.ler_estado()["juntar"] == [{"de": "tel", "para": "certa", "desde": AGORA.isoformat()}]
+agenda_google.juntar_pastas = lambda de, para: JUNTADAS.append((de, para)) or {"ok": True, "n": 1, "origem_na_lixeira": True}
+roda(Z(), AGORA + timedelta(hours=1))
+assert JUNTADAS == [("tel", "certa")] and not pc.ler_estado()["juntar"]
+print("OK — pasta do telefone é juntada à pasta certa, com nova tentativa se a ponte recusar")

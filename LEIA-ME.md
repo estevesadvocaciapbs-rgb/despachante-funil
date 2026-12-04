@@ -195,8 +195,15 @@ advogado como co-organizador da chamada.
 
 ## Arquivos do cliente na pasta do Drive (`pasta_cliente.py`, desde 12/11/2026)
 
-A Za.Ia salva toda mídia do WhatsApp em "Mídias - Whatsapp" › telefone. A limpeza das 21h manda para a lixeira o
-áudio com mais de 7 dias e o resto com mais de 30 (era tudo em 7 até 28/11).
+A Za.Ia salva toda mídia do WhatsApp em "Mídias - Whatsapp" › telefone. A limpeza das 21h manda para a lixeira só o
+áudio com mais de 7 dias. Desde 03/12 (ponte v5) foto, PDF e vídeo nunca são apagados: documento de cliente não pode
+sumir (era tudo em 7 dias até 28/11 e o resto em 30 até 03/12).
+
+Pasta criada com o telefone ("Ana (55...)", 8 pastas em 28/11 das 21h36 às 21h40, ao lado da pasta que o cliente já
+tinha): `consolidar()` procura de novo a cada 6 h a pasta do nome completo pelo cadastro do EasyJur. Achando, a ponte
+(ação `juntar`, v5) leva tudo para lá, nas mesmas subpastas, e só manda a pasta do telefone para a lixeira quando ela
+fica vazia. Ponte recusou: tenta de novo na rodada seguinte. A ponte também tem `renomear` e `descartar` (só pastas
+dentro de Processos; `descartar` com arquivo dentro só com `confirmado=true`, que o despachante nunca manda).
 
 Desde 28/11 ninguém precisa responder nada (o código D e o `PASTA D3` acabaram):
 

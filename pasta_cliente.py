@@ -282,7 +282,7 @@ def escolher_pasta(nome, tel, area, adv_curto, d, conhecidas=None, confirmado=Fa
         outra = escolher_pasta(nome, tel, area, adv_curto, d, None, confirmado)
         if (outra and not outra.get("pular") and not outra["criar"] and outra["id"] != fixa.get("id")
                 and not PASTA_COM_TEL.search(outra["caminho"].split(" › ")[-1])):
-            return dict(outra, trocou=True)
+            return dict(outra, trocou=True, de_id=fixa.get("id"))
         return dict(fixa, criar=False, duvida="")
     nomes = nomes_do_cliente(nome, tel, d)
     achadas = {}
@@ -511,7 +511,9 @@ def guardar_lote(job, e, agora, d, cliente_ia=None):
     caminho = (r.get("caminho") or esc["caminho"]).replace(" › Docs de Prova", "")
     if pasta_id:
         e["pastas"][job["tel"]] = {"id": pasta_id, "caminho": caminho}
-    if esc.get("trocou"):
+    if esc.get("trocou") and esc.get("de_id"):
+        # o que já estava na pasta do telefone vai junto para a pasta certa (consolidar(), com nova tentativa)
+        e.setdefault("juntar", []).append({"de": esc["de_id"], "para": pasta_id, "desde": agora.isoformat()})
         d.log("pasta do cliente: a pasta criada com o telefone foi trocada pela pasta do nome completo")
     job["movidos"] += r.get("n") or 0
     if arquivos:
@@ -625,6 +627,37 @@ def _legado(zaia, e, agora, d):
 
 
 # ---------------------------------------------------------------- volta do plantão
+CONSOLIDAR_A_CADA = timedelta(hours=6)
+
+
+def consolidar(e, agora, d):
+    """Pasta criada com o telefone ("Ana (55...)") ao lado da pasta que o cliente já tinha (28/11): a cada 6 h procura
+    de novo, pelo cadastro do EasyJur, a pasta do nome completo; achando, a ponte leva TUDO para lá (mesmas subpastas)
+    e a pasta do telefone, vazia, vai para a lixeira. Nada é apagado; sem pasta certa, fica como está."""
+    import agenda_google
+    if not e.get("consolidado") or agora - datetime.fromisoformat(e["consolidado"]) >= CONSOLIDAR_A_CADA:
+        e["consolidado"] = agora.isoformat()
+        for tel, fixa in list(e["pastas"].items()):
+            partes = (fixa.get("caminho") or "").split(" › ")
+            if not PASTA_COM_TEL.search(partes[-1]) or any(j["de"] == fixa.get("id") for j in e.get("juntar", [])):
+                continue
+            esc = escolher_pasta("", tel, partes[1] if len(partes) > 2 else "", "", d, None, True)
+            if (esc and not esc.get("pular") and not esc["criar"] and esc["id"] != fixa.get("id")
+                    and not PASTA_COM_TEL.search(esc["caminho"].split(" › ")[-1])):
+                e.setdefault("juntar", []).append({"de": fixa["id"], "para": esc["id"], "desde": agora.isoformat()})
+                e["pastas"][tel] = {"id": esc["id"], "caminho": esc["caminho"]}
+    fica = []
+    for j in e.get("juntar", []):
+        r = agenda_google.juntar_pastas(j["de"], j["para"]) or {}
+        if r.get("ok"):
+            d.log(f"pasta do cliente: {r.get('n', 0)} arquivo(s) levados da pasta do telefone para a pasta certa"
+                  + ("" if r.get("origem_na_lixeira") else f" ({r.get('sobrou')} ficaram, confira)"))
+        else:
+            d.log(f"pasta do cliente: junção de pastas recusada pela ponte ({str(r.get('erro'))[:60]}); tenta de novo")
+            fica.append(j)
+    e["juntar"] = fica
+
+
 def rodada(zaia, agora, contagem, d, cliente_ia=None):
     if _estado["ultima"] and agora - _estado["ultima"] < INTERVALO:
         return
@@ -656,6 +689,10 @@ def rodada(zaia, agora, contagem, d, cliente_ia=None):
                 job["proxima"] = (agora + INTERVALO * 2).isoformat()
             fica.append(job)
     e["fila"] = fica
+    try:
+        consolidar(e, agora, d)
+    except Exception as erro:
+        d.log(f"pasta do cliente: junção de pastas não feita ({type(erro).__name__}); tenta de novo")
     segunda_revisao(e, agora, d, cliente_ia)
     e["legado"] = e["legado"][-300:]
     e["feitos"] = e["feitos"][-500:]

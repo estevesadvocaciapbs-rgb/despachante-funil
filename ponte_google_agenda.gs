@@ -52,6 +52,9 @@ function doPost(e) {
     if (p.acao === 'listar_docs') return saida(listarDocs(p));
     if (p.acao === 'conferir') return saida(conferir(p));
     if (p.acao === 'arquivos_desde') return saida(arquivosDesde(p));   // versão 3 (03/12): confirmação de protocolo
+    if (p.acao === 'juntar') return saida(juntarPastas(p));                 // versão 5 (03/12): pasta do cliente
+    if (p.acao === 'renomear') return saida(renomear(p));
+    if (p.acao === 'descartar') return saida(descartar(p));
     if (p.acao === 'teste') return saida({ ok: true, calendario: CALENDARIO, versao: VERSAO });
     return saida({ ok: false, erro: 'ação desconhecida' });
   } catch (err) {
@@ -152,7 +155,7 @@ function criarSalaAberta() {
  * Desde 28/11 só o ÁUDIO sai em 7 dias; foto, PDF e vídeo ficam 30 dias (documento de cliente foi parar na lixeira
  * enquanto esperava resposta; agora o despachante guarda sozinho, e a folga cobre falha da ponte).
  */
-var VERSAO = 4;
+var VERSAO = 5;
 var PASTA_MIDIAS = '1x8EkMbdFFHt8Bl4uF-QRHxi8t9jfbYH8';
 var DIAS_MIDIAS = 7;
 var DIAS_DOCS = 30;
@@ -168,12 +171,13 @@ function limparMidias() {
     var arqs = pasta.getFiles();
     while (arqs.hasNext()) {
       var a = arqs.next();
+      // Desde 03/12 (Dr. Lucas: documento de cliente nunca pode ser apagado) só o ÁUDIO vai para a lixeira.
+      // Foto, PDF e vídeo ficam aqui até o despachante guardar na pasta do cliente. DIAS_DOCS não é mais usado.
       var audio = /^audio\//.test(a.getMimeType());
-      if (a.getDateCreated() < (audio ? limite : limiteDocs)) { a.setTrashed(true); n++; }
+      if (audio && a.getDateCreated() < limite) { a.setTrashed(true); n++; }
     }
   });
-  Logger.log(n + ' arquivo(s) foram para a lixeira (áudio com mais de ' + DIAS_MIDIAS + ' dias, o resto com mais de '
-    + DIAS_DOCS + ')');
+  Logger.log(n + ' áudio(s) com mais de ' + DIAS_MIDIAS + ' dias foram para a lixeira (documento nunca sai daqui)');
 }
 
 /** Rode uma vez no editor: agenda limparMidias todo dia às 21h (depois da última rodada da Pós-reunião). */
@@ -462,4 +466,76 @@ function testarCriarEvento() {
   var ev = Calendar.Events.get(CALENDARIO, r.id);
   Logger.log(JSON.stringify({ link: r.link, aberta: r.aberta, linkDaAgenda: ev.hangoutLink || '', local: ev.location }));
   Calendar.Events.remove(CALENDARIO, r.id);
+}
+
+
+/**
+ * Versão 5 (03/12/2026), pedido do Dr. Lucas: a automação precisa mover sozinha, sem ninguém entrar na pasta.
+ * Em 28/11 o despachante criou pastas "Nome (telefone)" ao lado da pasta que o cliente já tinha.
+ * juntar: leva TUDO de uma pasta de cliente para outra (mesmas subpastas: Docs de Prova, A conferir...) e só manda a
+ * pasta de origem para a lixeira quando ela fica sem nenhum arquivo. Nada é apagado.
+ * renomear: troca o nome da pasta (ex.: "Carlos (55...)" -> nome completo).
+ * descartar: lixeira de uma pasta de cliente; com arquivo dentro, só com confirmado=true (o despachante nunca manda).
+ * As três só mexem em pastas DENTRO de Processos (e nunca na pasta de uma área).
+ */
+function dentroDeProcessos(pasta) {
+  var atual = pasta;
+  for (var nivel = 0; nivel < 5; nivel++) {
+    var pais = atual.getParents();
+    if (!pais.hasNext()) return false;
+    atual = pais.next();
+    if (atual.getId() === PASTA_PROCESSOS) return nivel >= 1;   // nível 0 = a própria pasta da área
+  }
+  return false;
+}
+
+function contarArquivos(pasta) {
+  var n = 0, arqs = pasta.getFiles();
+  while (arqs.hasNext()) { arqs.next(); n++; }
+  var subs = pasta.getFolders();
+  while (subs.hasNext()) n += contarArquivos(subs.next());
+  return n;
+}
+
+function moverTudo(de, para, movidos) {
+  var arqs = de.getFiles();
+  while (arqs.hasNext()) {
+    var a = arqs.next();
+    a.moveTo(para);
+    movidos.push({ id: a.getId(), nome: a.getName() });
+  }
+  var subs = de.getFolders();
+  while (subs.hasNext()) {
+    var s = subs.next();
+    moverTudo(s, subpasta(para, s.getName()), movidos);
+  }
+}
+
+function juntarPastas(p) {
+  var de = DriveApp.getFolderById(p.de_id), para = DriveApp.getFolderById(p.para_id);
+  if (p.de_id === p.para_id) return { ok: false, erro: 'mesma pasta' };
+  if (!dentroDeProcessos(de) || !dentroDeProcessos(para)) return { ok: false, erro: 'fora de Processos' };
+  var movidos = [];
+  moverTudo(de, para, movidos);
+  var sobrou = contarArquivos(de);
+  if (!sobrou) de.setTrashed(true);
+  return { ok: true, n: movidos.length, arquivos: movidos, sobrou: sobrou, origem_na_lixeira: !sobrou,
+           destino: para.getName() };
+}
+
+function renomear(p) {
+  var pasta = DriveApp.getFolderById(p.pasta_id);
+  if (!dentroDeProcessos(pasta)) return { ok: false, erro: 'fora de Processos' };
+  if (!String(p.nome || '').trim()) return { ok: false, erro: 'nome vazio' };
+  pasta.setName(String(p.nome).trim());
+  return { ok: true, nome: pasta.getName() };
+}
+
+function descartar(p) {
+  var pasta = DriveApp.getFolderById(p.pasta_id);
+  if (!dentroDeProcessos(pasta)) return { ok: false, erro: 'fora de Processos' };
+  var n = contarArquivos(pasta);
+  if (n && p.confirmado !== true) return { ok: false, erro: 'pasta com ' + n + ' arquivo(s)', n: n };
+  pasta.setTrashed(true);
+  return { ok: true, n: n };
 }

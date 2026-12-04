@@ -67,6 +67,15 @@ def conferir(pasta_id, itens):
     return _chamar({"acao": "conferir", "pasta_id": pasta_id, "itens": itens}, timeout=180)
 
 
+def juntar_pastas(de_id, para_id):
+    """Ponte v5: leva tudo de uma pasta de cliente para outra (mesmas subpastas); a origem vazia vai para a lixeira."""
+    return _chamar({"acao": "juntar", "de_id": de_id, "para_id": para_id}, timeout=300)
+
+
+def renomear_pasta(pasta_id, nome):
+    return _chamar({"acao": "renomear", "pasta_id": pasta_id, "nome": nome}, timeout=60)
+
+
 def arquivos_desde(nome, desde):
     """Arquivos criados ou editados desde `desde` (date/datetime) nas pastas do cliente, fora de Docs de Prova:
     {'pastas': n, 'arquivos': [{'nome','criado','mexido'}]}. None sem ponte. Ponte da versão 3 (03/12) em diante;
