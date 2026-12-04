@@ -163,6 +163,21 @@ def teste_entre_janelas_manda_na_hora():
     assert len(z.enviadas) == 2 and not z.ag
 
 
+def teste_relatorio_lucas_no_fim_do_dia():
+    novo()
+    z = ZaiaFalsa()
+    rel = ("📋 *PENDÊNCIAS DR. LUCAS — 04/12/2026 — 17:30*" + chr(10) + "Total: 1" + chr(10) + chr(10)
+           + "*1) Fulano Teste* — 📞 5500000000077" + chr(10) + "✍️ Sugestão: \"Olá, Fulano!\"")
+    matinal.entregar(z, TEL_A, "Pendências", rel, quando(17, 31))
+    matinal.entregar(z, TEL_A, "Controladoria", "📌 *Controladoria · pendências*" + chr(10) + "x", quando(15, 0))
+    matinal.juntar(z, quando(18, 11))
+    _, texto = z.enviadas[0]
+    msgs = matinal.expandir([{"id": "m", "sender": "AI", "createdAt": "2026-12-04T21:11:00Z",
+                              "content": "*Annie*:" + chr(10) + texto}])
+    _, itens = secretaria.relatorio_lucas(msgs, "2026-12-04T22:00:00Z")
+    assert "1" in itens, itens
+
+
 def teste_limite_do_whatsapp():
     partes = [{"id": str(i), "tel": TEL_A, "titulo": "Prazos", "parte": i, "quando": "", "texto": ("linha\n" * 300)}
               for i in range(3)]
