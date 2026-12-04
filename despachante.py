@@ -2557,7 +2557,7 @@ def main():
         ficha_cliente.rodada(datetime.now(timezone.utc), contagem, sys.modules[__name__])
     except Exception as erro:
         log(f"ficha do cliente falhou: {type(erro).__name__}")
-    try:  # Redator trabalhista (D80, 04/12): rascunho pronto no PC -> aviso à Dra. Danielle com o link da pasta
+    try:  # Redator trabalhista (D83, 04/12): rascunho pronto no PC -> aviso à Dra. Danielle com o link da pasta
         import redator_fila
         redator_fila.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__])
     except Exception as erro:

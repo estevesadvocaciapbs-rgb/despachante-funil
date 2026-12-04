@@ -274,7 +274,7 @@ def _ligar(docs, e, agora, d, zs):
 
 
 def _ao_redator(tok, tels, quando, d):
-    """Contrato assinado de cliente trabalhista: entra na fila do Redator (agente 3, D80). Falha não para nada."""
+    """Contrato assinado de cliente trabalhista: entra na fila do Redator (agente 3, D83). Falha não para nada."""
     try:
         import pasta_cliente as pc
         import redator_fila

@@ -1,4 +1,4 @@
-"""Gatilho do Redator trabalhista (agente 3), lado do despachante (Dr. Lucas, 04/12/2026, D80).
+"""Gatilho do Redator trabalhista (agente 3), lado do despachante (Dr. Lucas, 04/12/2026, D83).
 
 Contrato assinado + documentação conferida -> rascunho da reclamação na pasta do cliente -> aviso à Dra. Danielle.
 O despachante cuida das duas pontas que só ele vê; o meio (conferir, montar, revisar) é a tarefa local do PC, que
