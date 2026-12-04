@@ -513,6 +513,13 @@ ok(FA.campos_kit("previdenciario", "bpc_tea") is not None
 ok(any("Tema 350" not in a and "laudo" in a for a in FA.filtros_prev({"laudos": "nao"}, "bpc_tea", T0)), "TEA sem laudo")
 ok("prorrogação antes da data do corte" in FA.pergunta_tese("previdenciario", "incapacidade", "provas"),
    "incapacidade sem a pergunta da prorrogação")
+ok(FA.tese_do(sa("área: cível / consumidor / tributário — produto com defeito"), "civel") == "consumo",
+   "rótulo do roteiro virou tributário")
+ok(f.area_do({"tel": TEL, "quando": T0, "texto": "ÁREA: Cível / Consumidor / Tributário — negativação"}, d) == "civel",
+   "rótulo do roteiro mandou cível ao tributário")
+ok(f.area_do({"tel": TEL, "quando": T0, "texto": "ÁREA: Tributário — isenção do IR por doença grave"}, d) == "tributario"
+   and FA.tese_do(sa("área: tributário — isenção do ir por doença grave"), "tributario") == "isencao_ir",
+   "briefing do roteiro tributário")
 import inspect  # noqa: E402
 fonte = inspect.getsource(d.ofertar)
 ok(fonte.index("avisar_criminal(") < fonte.index("fechador.cuida("),

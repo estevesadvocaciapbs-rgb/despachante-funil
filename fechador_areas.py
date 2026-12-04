@@ -795,6 +795,8 @@ def condicoes(area, teste=False, tese=None):
 def tese_do(texto_sa, area):
     """Tese pela linha ÁREA/roteiro do briefing (texto já sem acento), depois pelo texto todo."""
     teses = AREAS[area]["teses"]
+    # o roteiro da Annie se chama "Cível / Consumidor / Tributário": o rótulo junto não diz que o caso é tributário
+    texto_sa = re.sub(r"civel\s*/\s*consumidor\s*/\s*tributario", "civel", texto_sa)
     linha = re.search(r"(?:area:|novo lead\s*[·\-—]+|roteiro:?)\s*([^\n*]+)", texto_sa)
     for alvo in ([linha.group(1)] if linha else []) + [texto_sa]:
         for chave, rx, _, _ in teses[:-1]:
