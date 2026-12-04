@@ -38,6 +38,9 @@ TENTAR_POR = timedelta(days=2)
 GUARDAR = timedelta(days=60)
 PLANO_VALE = timedelta(days=3)
 MAX_DESCRICAO = 7000
+ESPERA_MOTIVO = timedelta(hours=3)   # sem o "por que fechou" do fechador no grupo, espera até 3 h depois da assinatura
+LIMITE_CONVERSA = 30000
+MSGS_CONVERSA = 80
 TITULO = "Analisar documentação"
 _estado = {"visto": None}
 _mem = {}
@@ -64,14 +67,20 @@ ESQUEMA = {
             "required": ["documento", "detalhe", "para_provar", "prioridade", "situacao"],
             "additionalProperties": False}},
         "duvidas": {"type": "array", "items": {"type": "string"}},
+        "motivos_fechamento": {"type": "string"},
+        "combinado_com_cliente": {"type": "array", "items": {"type": "string"}},
+        "pontos_de_atencao": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["briefing", "tese_principal", "teses_secundarias", "analise_recebidos", "documentos", "duvidas"],
+    "required": ["briefing", "tese_principal", "teses_secundarias", "analise_recebidos", "documentos", "duvidas",
+                 "motivos_fechamento", "combinado_com_cliente", "pontos_de_atencao"],
     "additionalProperties": False,
 }
 
 INSTRUCOES = """Você ajuda o escritório Esteves Advocacia logo depois que um cliente ASSINA o contrato. Recebe o \
-briefing da triagem (o que o cliente contou à assistente virtual), a área, as teses já apontadas e os NOMES dos \
-arquivos que o cliente já mandou (não o conteúdo). Monte a LISTA BÁSICA de documentos que o cliente precisa mandar \
+briefing da triagem (o que o cliente contou à assistente virtual), a área, as teses já apontadas, as mensagens do \
+fechamento no grupo da equipe (parecer do analista e "por que fechou", quando houver), a conversa do escritório com o \
+cliente no WhatsApp e os NOMES dos arquivos que o cliente já mandou (não o conteúdo). Resuma para o advogado tudo o \
+que ele precisa saber do caso e Monte a LISTA BÁSICA de documentos que o cliente precisa mandar \
 para o caso andar, pela tese do caso, usando a BASE DO ESCRITÓRIO abaixo (documentos por tipo de caso e o que ganhou \
 e perdeu casos parecidos na Justiça). Depois haverá uma reunião com o advogado e uma lista complementar: aqui vai só \
 o que a tese exige e o briefing mostra.
@@ -91,6 +100,15 @@ seja (nome vago, como "IMG_123" ou "documento"); "falta" se não há arquivo par
 caso, o que precisa ser aberto para conferir. Deixe claro que a análise é só pelos nomes. Sem arquivos: "".
 - duvidas: até 4 perguntas curtas que o advogado precisa esclarecer com o cliente (fatos que faltam no briefing, \
 prova que o cliente talvez não tenha, risco que a base mostra). Nunca invente fato. Sem dúvidas: [].
+- motivos_fechamento: até 80 palavras, por que o escritório aceitou o caso: nota e decisão do parecer, o que sustenta \
+a tese, provas que o cliente diz ter, tirados do grupo, da conversa e do briefing. Sem essas fontes, diga só o que o \
+briefing mostra e que o parecer não foi achado.
+- combinado_com_cliente: até 6 itens curtos com o que o ESCRITÓRIO (Annie, fechador ou advogado) disse ou prometeu ao \
+cliente na conversa: honorários como foram ditos, o que vai ser pedido, próximos passos, prazos, reunião, documentos \
+pedidos. Só o que está escrito nas mensagens do escritório; nada de promessa que não aparece. Nada combinado: [].
+- pontos_de_atencao: até 5 itens curtos: alertas do parecer (prescrição, urgência, outro advogado, prova frágil), \
+contradições entre briefing e conversa, expectativa do cliente acima do que foi combinado, risco que a base mostra.
+- Em todos os campos: sem nome, CPF, telefone, e-mail nem endereço de ninguém; não copie diagnóstico ou doença.
 """
 
 
@@ -227,6 +245,10 @@ def montar(info, cliente=None):
     corpo = (f"ÁREA: {info.get('area') or 'não informada'} (kit assinado: {info.get('kit') or '?'})\n"
              + (f"TESES JÁ APONTADAS: {previas}\n" if previas else "")
              + f"BRIEFING DA TRIAGEM:\n{ld.mascarar(info.get('briefing') or '(sem briefing achado)')[:20000]}\n\n"
+             f"FECHAMENTO NO GRUPO DA EQUIPE (parecer e por que fechou):\n"
+             f"{ld.mascarar(info.get('grupo') or '(nada achado no grupo)')[:20000]}\n\n"
+             f"CONVERSA DO ESCRITÓRIO COM O CLIENTE (mais recentes por último):\n"
+             f"{ld.mascarar(info.get('conversa') or '(conversa não lida)')[:LIMITE_CONVERSA]}\n\n"
              f"ARQUIVOS QUE O CLIENTE JÁ MANDOU (Docs de Prova):\n{arquivos}")
     resp = cliente.messages.create(
         model=ld.MODELO, max_tokens=12000,
@@ -245,6 +267,8 @@ def montar(info, cliente=None):
     res["teses_secundarias"] = [x for x in res.get("teses_secundarias") or []
                                 if x in validas and x != res["tese_principal"]][:3]
     res["duvidas"] = [x for x in res.get("duvidas") or [] if x.strip()][:4]
+    res["combinado_com_cliente"] = [x for x in res.get("combinado_com_cliente") or [] if x.strip()][:6]
+    res["pontos_de_atencao"] = [x for x in res.get("pontos_de_atencao") or [] if x.strip()][:5]
     return res
 
 
@@ -269,29 +293,40 @@ def descricao_agenda(nome, info, res, adv_nome, quando_assinou, trabalhista):
     prim = [x for x in docs if x.get("prioridade") != "recomendavel"]
     extra = [x for x in docs if x.get("prioridade") == "recomendavel"]
     falta = [x for x in docs if x.get("situacao") != "recebido"]
+    def itens(lista, vazio):
+        return [f"- {' '.join(m(x).split())}" for x in lista or []] or [vazio]
+
     L = [f"{TITULO} - {nome}", "",
          f"Contrato assinado em {quando_assinou:%d/%m/%Y às %Hh%M} ({info.get('kit') or 'kit do ZapSign'}). "
          f"Área: {info.get('area_rotulo') or info.get('area') or 'não identificada'}. Responsável: {adv_nome}.",
-         "", "1. BRIEFING DO CASO", " ".join(m(res.get("briefing") or "Sem briefing da triagem achado.").split())]
+         "", "1. BRIEFING DO CASO", " ".join(m(res.get("briefing") or "Sem briefing da triagem achado.").split()),
+         "", "2. POR QUE O CONTRATO FOI FECHADO",
+         " ".join(m(res.get("motivos_fechamento") or "Parecer do fechamento não achado.").split()),
+         "", "3. TESE (base do DJEN)"]
     if res.get("tese_principal"):
-        L += ["", "2. TESE (base do DJEN)", f"Principal: {nomes.get(res['tese_principal'], res['tese_principal'])}"]
+        L.append(f"Principal: {nomes.get(res['tese_principal'], res['tese_principal'])}")
         if res.get("teses_secundarias"):
             L.append("Secundárias: " + "; ".join(nomes.get(x, x) for x in res["teses_secundarias"]))
-    L += ["", "3. ANÁLISE PRÉVIA DO QUE JÁ CHEGOU (pela IA, só pelos nomes dos arquivos em Docs de Prova)",
+    else:
+        L.append("Nenhuma tese da base se encaixou com segurança: definir na análise.")
+    L += ["", "4. O QUE FOI COMBINADO COM O CLIENTE (pela conversa)"]
+    L += itens(res.get("combinado_com_cliente"), "Nada específico achado na conversa: conferir.")
+    L += ["", "5. PONTOS DE ATENÇÃO"] + itens(res.get("pontos_de_atencao"), "Nenhum apontado.")
+    L += ["", "6. ANÁLISE PRÉVIA DO QUE JÁ CHEGOU (pela IA, só pelos nomes dos arquivos em Docs de Prova)",
           " ".join(m(res.get("analise_recebidos") or "").split())
           or ("Nenhum arquivo do cliente na pasta até agora." if not info.get("arquivos") else "Sem observações."),
-          "", "4. DOCUMENTOS PEDIDOS: LISTA BÁSICA PELA TESE"]
+          "", "7. DOCUMENTOS PEDIDOS: LISTA BÁSICA PELA TESE"]
     if prim:
         L += ["Imprescindíveis:"] + [_linha_doc(i, x, m) for i, x in enumerate(prim, 1)]
     if extra:
         L += ["Recomendáveis:"] + [_linha_doc(i, x, m) for i, x in enumerate(extra, len(prim) + 1)]
     if not docs:
         L.append("A IA não apontou documento além do contrato: conferir.")
-    L += ["", "5. O QUE FALTA"]
+    L += ["", "8. O QUE FALTA"]
     L.append("; ".join(" ".join(m(x["documento"]).split()).rstrip(".") for x in falta) + "."
              if falta else "Pela lista básica, nada (conferir os arquivos).")
-    L += ["", "6. DÚVIDAS DA IA"] + ([f"- {' '.join(m(x).split())}" for x in res.get("duvidas") or []] or ["Nenhuma."])
-    L += ["", "7. PRÓXIMOS PASSOS",
+    L += ["", "9. DÚVIDAS DA IA"] + itens(res.get("duvidas"), "Nenhuma.")
+    L += ["", "10. PRÓXIMOS PASSOS",
           "- A lista básica só vai ao cliente com o OK do advogado: responda ao Secretário no WhatsApp (\"pode "
           "mandar\", \"tira o 3\"). Enviada, vira a nota DOCUMENTOS PEDIDOS no contato e a cobrança segue por ela."]
     if trabalhista:
@@ -301,7 +336,8 @@ def descricao_agenda(nome, info, res, adv_nome, quando_assinou, trabalhista):
         L.append("- Se houver reunião com o cliente e ela for gravada, a lista complementar (só o que faltar) é "
                  "comentada nesta agenda.")
     L += ["- Documentação completa: a rotina Pós-reunião confere e abre a tarefa de revisão final (D85).", "",
-          "Gerado automaticamente pela IA a partir do briefing e da pasta do cliente. Conferir antes de usar."]
+          "Gerado automaticamente pela IA a partir do briefing, do fechamento no grupo, da conversa com o cliente e da "
+          "pasta do cliente. Conferir antes de usar."]
     return "\n".join(L)[:MAX_DESCRICAO]
 
 
@@ -310,7 +346,8 @@ def aviso_breve(adv, nome, dia, hoje, n_faltam, com_plano, trabalhista, sem_cont
     trat = "o senhor" if adv == "lucas" else "a senhora"
     quando = "para amanhã" if dia == hoje + timedelta(days=1) else f"para {s_dia(dia)}"
     t = (f"{s.MARCA} {s.ADVS[adv]['nome']}, *{nome}* assinou o contrato. Coloquei na sua agenda do EasyJur, {quando}, "
-         "a análise da documentação, com o briefing, o que já chegou, a lista básica de documentos e as minhas dúvidas.")
+         "a análise da documentação, com o caso, o porquê do fechamento, o que foi combinado com o cliente, o que já "
+         "chegou, a lista básica de documentos e as minhas dúvidas.")
     if com_plano:
         t += (f" A lista básica ({n_faltam} documento{'s' if n_faltam != 1 else ''}) está pronta para ir ao cliente: "
               f"se {trat} quiser, é só dizer *pode mandar*.")
@@ -352,17 +389,34 @@ def contato_zaia(zaia, tels):
     return None
 
 
-def briefing_do_lead(zaia, tels, nome, d, agora):
-    """Texto do briefing da Annie (tarefa ou grupo Firma 2026) deste celular, dos últimos 60 dias."""
+def contexto_do_caso(zaia, tels, d, agora):
+    """Briefing da Annie, mensagens do fechamento no grupo (parecer e "por que fechou") e a conversa com o cliente.
+    Devolve {'briefing', 'grupo', 'motivo', 'conversa'}; o que não for lido fica vazio."""
+    import fechador
+    out = {"briefing": "", "grupo": "", "motivo": False, "conversa": ""}
     try:
         grupo = zaia.chamar("ler_grupo", grupoId=d.GRUPO, limit=100) or {}
         tarefas = (zaia.chamar("listar_tarefas", limit=100) or {}).get("tarefas", [])
         leads = d.leads_recentes(grupo, tarefas, agora, janela_h=24 * 60)
+        achado = next((x for x in leads if x.get("tel") in tels), None)
+        out["briefing"] = (achado or {}).get("texto") or ""
+        do_caso = [m.get("content") or "" for m in grupo.get("mensagens", [])
+                   if m.get("sender") == "AGENT" and any(f"({t})" in (m.get("content") or "") for t in tels)
+                   and not d.eh_briefing(m.get("content") or "")]   # o briefing já vai à parte
+        out["grupo"] = "\n\n---\n\n".join(do_caso[-6:])
+        out["motivo"] = any(fechador.MARCA_MOTIVO in x for x in do_caso)
     except Exception as erro:
-        d.log(f"análise da documentação: briefing não lido ({type(erro).__name__})")
-        return ""
-    achado = next((x for x in leads if x.get("tel") in tels), None)
-    return (achado or {}).get("texto") or ""
+        d.log(f"análise da documentação: grupo não lido ({type(erro).__name__})")
+    try:
+        conv = (zaia.chamar("buscar_conversa_por_telefone", telefone=tels[0]) or {}).get("conversa") or {}
+        msgs = (zaia.chamar("ler_conversa", conversaId=conv["id"]) or {}).get("messages", []) if conv.get("id") else []
+        msgs = sorted(msgs, key=lambda m: m.get("createdAt") or "")[-MSGS_CONVERSA:]
+        out["conversa"] = "\n".join(
+            f"[{'Cliente' if m.get('sender') == 'CONTACT' else 'Escritório'}] {' '.join((m.get('content') or '').split())}"
+            for m in msgs if (m.get("content") or "").strip())
+    except Exception as erro:
+        d.log(f"análise da documentação: conversa não lida ({type(erro).__name__})")
+    return out
 
 
 def preparar(zaia, ej, doc, d, agora):
@@ -376,7 +430,8 @@ def preparar(zaia, ej, doc, d, agora):
     nome = ld.titulo(dados["nome"]) if dados["nome"].isupper() else dados["nome"]
     tels = dados["tels"]
     salvo = next((ld.ler_teses(t) for t in tels if ld.ler_teses(t)), None) or {}
-    briefing = briefing_do_lead(zaia, tels, dados["nome"], d, agora)
+    ctx = contexto_do_caso(zaia, tels, d, agora)
+    briefing = ctx["briefing"]
     area = (area_normal(salvo.get("area"), d) or (area_normal(d.classificar(briefing)[0] or "", d) if briefing else "")
             or area_do_kit(doc.get("name"), d))
     if not salvo.get("principal") and briefing:
@@ -396,7 +451,8 @@ def preparar(zaia, ej, doc, d, agora):
     return {"nome": nome, "tels": tels, "area": area, "kit": doc.get("name") or "",
             "area_rotulo": {"previdenciario": "Previdenciário", "trabalhista": "Trabalhista", "civel": "Cível",
                             "tributario": "Tributário", "familia": "Família", "criminal": "Criminal"}.get(area, ""),
-            "briefing": briefing, "tese_previa": salvo.get("principal", ""),
+            "briefing": briefing, "grupo": ctx["grupo"], "conversa": ctx["conversa"], "motivo": ctx["motivo"],
+            "tese_previa": salvo.get("principal", ""),
             "teses_previas": salvo.get("secundarias", []), "arquivos": [a for a in arquivos if a],
             "pessoa_id": (pessoa or {}).get("id")}
 
@@ -408,6 +464,8 @@ def processar(zaia, ej, doc, d, agora, cliente_ia=None):
     info = preparar(zaia, ej, doc, d, agora)
     if not info:
         return None
+    if not info["motivo"] and agora - quando < ESPERA_MOTIVO:
+        return "esperar"   # o fechador costuma pôr o "por que fechou" no grupo minutos depois da assinatura
     ja = (ej.chamar("list_agenda", tipo="TAREFA", descricao=f"{TITULO} - {info['nome']}",
                     data_cadastro_inicio=(agora - timedelta(days=10)).astimezone(BRT).date().isoformat(),
                     page_size=5) or {}).get("data") or []
@@ -526,6 +584,8 @@ def rodada(zaia, agora, contagem, d, cliente_ia=None):
             if type(erro).__name__ == "OrcamentoEasyJur":
                 raise
             d.log(f"análise da documentação: falhou ({type(erro).__name__}: {str(erro)[:100]}); tenta de novo")
+            continue
+        if r == "esperar":
             continue
         if d.DRY_RUN:
             continue

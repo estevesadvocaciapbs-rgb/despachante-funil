@@ -32,7 +32,7 @@ BRIEFING = ("📋 *NOVO LEAD — Fulano Teste Ficticio (5500000000077)*\nÁREA: 
             "🎯 TESES DO CASO: principal=rescisao_indireta")
 D = types.SimpleNamespace(
     log=logs.append, sem_acento=sem_acento, DRY_RUN=False, GRUPO="g", EQUIPE=set(), ADVOGADOS=[], BRT=A.BRT,
-    classificar=lambda t: ("trabalhista", None),
+    classificar=lambda t: ("trabalhista", None), eh_briefing=lambda t: "NOVO LEAD" in t,
     leads_recentes=lambda g, t, agora, janela_h=0: [{"tel": TEL, "nome": "Fulano", "texto": BRIEFING}])
 
 
@@ -47,11 +47,26 @@ class FakeIA:
                                      content=[types.SimpleNamespace(type="text", text=json.dumps(self.resposta))])
 
 
+MOTIVO = ("🧾 *POR QUE FECHOU V0077 — Fulano (5500000000077)*\nTrabalhista · nota 8/10 · ação judicial\n"
+          "*Sustenta:* rescisão indireta por falta de registro\n*Frágil:* sem testemunha confirmada")
+CONVERSA = [{"sender": "CONTACT", "content": "trabalho sem carteira faz 2 anos", "createdAt": "2026-12-04T10:00:00Z"},
+            {"sender": "AI", "content": "Você não paga nada para começar. Os honorários são de 30% do que você receber. "
+                                        "O contrato é assinado pelo celular", "createdAt": "2026-12-04T10:05:00Z"}]
+
+
 class FakeZ:
-    def __init__(self):
-        self.enviadas = []
+    def __init__(self, motivo=True):
+        self.enviadas, self.motivo = [], motivo
 
     def chamar(self, f, **a):
+        if f == "ler_grupo":
+            return {"mensagens": [{"sender": "AGENT", "content": BRIEFING},
+                                  {"sender": "AGENT", "content": "outro caso (5500000000099)"}]
+                    + ([{"sender": "AGENT", "content": MOTIVO}] if self.motivo else [])}
+        if f == "buscar_conversa_por_telefone":
+            return {"conversa": {"id": "claude-conversa-77"}}
+        if f == "ler_conversa":
+            return {"messages": CONVERSA}
         if f == "enviar_mensagem":
             self.enviadas.append((a["numero"], a["texto"]))
         elif f == "buscar_contatos":
@@ -91,7 +106,10 @@ RESPOSTA = {"briefing": "Trabalha sem registro há 2 anos, sem folga; quer sair 
                             "para_provar": "falta de registro", "prioridade": "imprescindivel", "situacao": "falta"},
                            {"documento": "Comprovantes de pagamento", "detalhe": "", "para_provar": "salário",
                             "prioridade": "imprescindivel", "situacao": "recebido"}],
-            "duvidas": ["Tem testemunha do trabalho sem folga?"]}
+            "duvidas": ["Tem testemunha do trabalho sem folga?"],
+            "motivos_fechamento": "Nota 8/10: falta de registro sustenta a rescisão indireta.",
+            "combinado_com_cliente": ["Sem custo para começar; honorários de 30% do que receber."],
+            "pontos_de_atencao": ["Sem testemunha confirmada."]}
 
 
 def doc(assinou="2026-12-05T12:30:00Z"):
@@ -127,14 +145,22 @@ r = A.processar(z, ej, doc(), D, AGORA, ia)
 assert ag["tipo"] == "TAREFA" and ag["id_advogado"] == 344269 and ag["data"] == "2026-12-07" and ag["cliente"] == 42
 desc = ag["descricao"]
 assert desc.startswith("Analisar documentação - Fulano Teste Ficticio\n"), desc[:80]
-for trecho in ("1. BRIEFING DO CASO", "2. TESE", "3. ANÁLISE PRÉVIA", "Imprescindíveis:", "Recomendáveis:",
-               "5. O QUE FALTA", "6. DÚVIDAS DA IA", "Tem testemunha", "reunião complementar", "✅ já chegou",
+for trecho in ("1. BRIEFING DO CASO", "2. POR QUE O CONTRATO FOI FECHADO", "Nota 8/10", "3. TESE",
+               "4. O QUE FOI COMBINADO", "30% do que receber", "5. PONTOS DE ATENÇÃO", "Sem testemunha confirmada",
+               "6. ANÁLISE PRÉVIA", "Imprescindíveis:", "Recomendáveis:", "8. O QUE FALTA", "9. DÚVIDAS DA IA", "Tem testemunha", "reunião complementar", "✅ já chegou",
                "❌ falta", "🔍 talvez"):
     assert trecho in desc, trecho
 assert "000.000.001-91" not in desc and "revisao da documentacao" not in sem_acento(desc).lower()
 assert "inexistente" not in desc
 corpo = ia.pedidos[0]["messages"][0]["content"]
 assert "000.000.001-91" not in corpo and "rescisao_indireta" in corpo
+assert "POR QUE FECHOU" in corpo and "[Escritório] Você não paga nada" in corpo and "5500000000099" not in corpo
+assert corpo.count("NOVO LEAD") == 1   # o briefing não vai duas vezes (grupo)
+
+# 4b. sem o "por que fechou" no grupo: espera até 3 h depois da assinatura; depois segue sem ele
+assert A.processar(FakeZ(motivo=False), FakeEJ(), doc(), D, AGORA, FakeIA(RESPOSTA)) == "esperar"
+_ej = FakeEJ()
+assert A.processar(FakeZ(motivo=False), _ej, doc(), D, AGORA + timedelta(hours=3), FakeIA(RESPOSTA))["agenda"] == 555
 print(desc)
 print()
 
