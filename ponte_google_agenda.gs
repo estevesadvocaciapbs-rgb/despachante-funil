@@ -164,7 +164,7 @@ function criarSalaAberta() {
  * e prova encaminhada por lead que ainda não era cliente se perdia). Mídia de GRUPO (pasta com o número do grupo,
  * 18 dígitos, não telefone) não interessa: vai para a lixeira na limpeza seguinte, de qualquer idade.
  */
-var VERSAO = 10;
+var VERSAO = 11;
 var PASTA_MIDIAS = '1x8EkMbdFFHt8Bl4uF-QRHxi8t9jfbYH8';
 var DIAS_MIDIAS = 30;
 var DIAS_DOCS = 30;
@@ -214,6 +214,17 @@ function audiosDeProva(arquivos, audios, ptts) {
 
 /** Casa cada mensagem (em ordem de tempo) com o 1º arquivo ainda livre que chegou entre 15 s antes e `janela` ms
  * depois dela. grupos = [[lista de horas, marca], ...]. Devolve {id do arquivo: marca}. */
+/** Na dúvida fica: arquivo marcado como do escritório volta a ser do cliente se houver mídia do cliente
+ *  na mesma janela (o print do escritório pode nem estar na pasta e "roubar" o do cliente). v11, 04/12. */
+function naDuvidaCliente(quem, arquivos, cli, janela) {
+  var ts = (cli || []).map(function (t) { return new Date(t).getTime(); });
+  arquivos.forEach(function (a) {
+    if (quem[a.id] !== 'escritorio') return;
+    if (ts.some(function (c) { return a.t >= c - 15e3 && a.t <= c + janela; })) quem[a.id] = 'cliente';
+  });
+  return quem;
+}
+
 function casar(arquivos, grupos, janela) {
   var msgs = [];
   grupos.forEach(function (g) {
@@ -364,7 +375,7 @@ function guardar(p) {
   // pasta e vai para a lixeira. O arquivo é casado com a mensagem pela hora; o que não casar vai para a pasta.
   var outros = achados.filter(function (a) { return !/^audio\//.test(a.getMimeType()); })
     .map(function (a) { return { id: a.getId(), t: a.getDateCreated().getTime() }; });
-  var quem = p.docs_esc ? casar(outros, [[p.docs_cli, 'cliente'], [p.docs_esc, 'escritorio']], 120e3) : {};
+  var quem = p.docs_esc ? naDuvidaCliente(casar(outros, [[p.docs_cli, 'cliente'], [p.docs_esc, 'escritorio']], 120e3), outros, p.docs_cli, 120e3) : {};
   var doEscritorio = [];
   for (var k = 0; k < achados.length; k++) {
     var arq = achados[k];
@@ -743,7 +754,7 @@ function limparEscritorio(p) {
   };
   var docs = pasta.getFoldersByName(DOCS);
   while (docs.hasNext()) varrer(docs.next());
-  var quem = casar(arquivos, [[p.docs_cli, 'cliente'], [p.docs_esc, 'escritorio']], 120e3), saiu = [];
+  var quem = naDuvidaCliente(casar(arquivos, [[p.docs_cli, 'cliente'], [p.docs_esc, 'escritorio']], 120e3), arquivos, p.docs_cli, 120e3), saiu = [];
   Object.keys(quem).forEach(function (id) {
     if (quem[id] !== 'escritorio') return;
     var a = porId[id];

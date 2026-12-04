@@ -209,6 +209,8 @@ e sai em 30 dias. `resgatar` tira da lixeira e move de Mídias ou de uma pasta d
 nova ao lado, `nova_pasta`), sempre dentro de Processos; `ver_midia` devolve a imagem para conferência.
 `limpar_escritorio` (v10) faz o mesmo casamento nas pastas antigas: o que o escritório mandou e estava em Docs de Prova
 vai para a lixeira (`simular` só lista).
+v11: na dúvida fica — se há mídia do cliente na mesma janela, o arquivo é tratado como do cliente (o print do
+escritório pode nem estar na pasta e "roubar" o casamento do print do cliente).
 
 Fechador com 2º caso do mesmo cliente (04/12): se a conversa já teve um atendimento do fechador antes do briefing novo,
 a etapa conta só a partir dele. Fila de casos no estado do VPS (`fechador_fila.json`, fora do repositório): o próximo

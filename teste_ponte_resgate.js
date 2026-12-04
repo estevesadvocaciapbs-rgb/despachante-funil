@@ -61,4 +61,9 @@ let r3 = g.limparEscritorio({ pasta_id: velha.id, docs_cli: ['2026-11-12T16:50:0
 assert.deepStrictEqual(r3.escritorio.map(x => x.nome), ['Comprovante Pix.jpg']); assert.strictEqual(pixEsc.lixo, false);
 r3 = g.limparEscritorio({ pasta_id: velha.id, docs_cli: ['2026-11-12T16:50:00Z'], docs_esc: ['2026-11-12T16:44:22Z'] });
 assert.strictEqual(pixEsc.lixo, true); assert.strictEqual(rgCli.lixo, false); assert.strictEqual(fora.lixo, false);
+// v11: o print do escritório não está na pasta e o da cliente chegou 1 min depois: na dúvida, fica
+const outraVelha = pasta('Sicrana', pasta('TRABALHISTA', processos));
+const meetCli = arquivo('Print Google Meet.jpg', pasta('Docs de Prova', outraVelha), false, '2026-11-23T21:05:30Z');
+const r4 = g.limparEscritorio({ pasta_id: outraVelha.id, docs_cli: ['2026-11-23T21:05:22Z'], docs_esc: ['2026-11-23T21:03:59Z'] });
+assert.deepStrictEqual(r4.escritorio, []); assert.strictEqual(meetCli.lixo, false);
 console.log('ok — ponte: resgate tira da lixeira e move só de Mídias para Processos');
