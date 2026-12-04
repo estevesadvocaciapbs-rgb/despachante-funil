@@ -1,6 +1,6 @@
 """Fechador nas outras áreas com roteiro na Annie (D50, Dr. Lucas 02/12/2026): previdenciário e cível/consumidor/
 bancário. O caminho é o mesmo do trabalhista (D32), só mudam as perguntas, as teses, os alertas e os textos.
-04/12/2026 (D80): tributário em fechador próprio (ligado a partir de NO_AR["tributario"], nunca sai sozinho, só o
+04/12/2026 (D81): tributário em fechador próprio (ligado a partir de NO_AR["tributario"], nunca sai sozinho, só o
 Dr. Lucas decide); família e criminal (Dra. Fernanda) com perguntas, alertas e textos prontos, mas DESLIGADAS até
 haver honorário aprovado (HONORARIOS_PRONTO).
 
