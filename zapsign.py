@@ -20,6 +20,7 @@ BASES = {"sandbox": "https://sandbox.api.zapsign.com.br/api/v1",
          "producao": "https://api.zapsign.com.br/api/v1"}
 MODELO_TESTE = "08035446-f7c9-4dd1-a502-3b7e00bdf38b"  # "Kit Trabalhista - Empregado/Reclamante" no sandbox
 NOME_MODELO = "Kit Trabalhista - Empregado/Reclamante"  # mesmo nome na conta de produção (pasta Trabalhista)
+NOME_MODELO_V2 = "Kit Trabalhista - Empregado/Reclamante v2"  # com a cláusula do assistente virtual (D66, 03/12)
 _cache = {}
 QTD_SM_TUTELA_PADRAO = "1"  # decisão da usuária em 24/11
 MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
@@ -82,15 +83,18 @@ def modelo(abrir=urllib.request.urlopen):
     if ambiente() != "producao":
         return MODELO_TESTE
     if "modelo" not in _cache:
-        caminho = "/templates/"
-        while caminho and "modelo" not in _cache:
+        # a v2 (cláusula do assistente virtual, D66) vale assim que existir na conta; até lá, a v1 de sempre
+        achados, caminho = {}, "/templates/"
+        while caminho and NOME_MODELO_V2 not in achados:
             r = _chamar("GET", caminho, None, abrir)
             for t in r.get("results") or []:
-                if (t.get("name") or "").strip() == NOME_MODELO and t.get("active", True) and t.get("token"):
-                    _cache["modelo"] = t["token"]
-                    break
+                nome = (t.get("name") or "").strip()
+                if nome in (NOME_MODELO_V2, NOME_MODELO) and t.get("active", True) and t.get("token"):
+                    achados.setdefault(nome, t["token"])
             prox = r.get("next") or ""
             caminho = prox[prox.index("/templates/"):] if "/templates/" in prox else ""
+        if achados:
+            _cache["modelo"] = achados.get(NOME_MODELO_V2) or achados[NOME_MODELO]
         if "modelo" not in _cache:
             raise ErroZapSign("modelo do reclamante não achado na conta")
     return _cache["modelo"]

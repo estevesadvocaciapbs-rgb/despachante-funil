@@ -81,6 +81,16 @@ corpo = json.loads(pedidos[-2].data)
 assert corpo["template_id"] == "kit-prod" and pedidos[-3].full_url.endswith("/templates/?page=2")
 assert "{{CEP}}" not in {x["de"] for x in corpo["data"]}, "campo vazio foi no data"
 assert z.modelo(abrir=lambda *a, **k: 1 / 0) == "kit-prod"  # cache
+# a v2 (cláusula do assistente virtual, D66) ganha da v1 quando as duas existem, mesmo na página seguinte
+z._cache.clear()
+paginas = [{"results": [{"name": z.NOME_MODELO, "token": "kit-v1"}], "next": "https://api.zapsign.com.br/api/v1/templates/?page=2"},
+           {"results": [{"name": z.NOME_MODELO_V2, "token": "kit-v2"}], "next": None}]
+assert z.modelo(abrir=abrir_seq) == "kit-v2"
+z._cache.clear()
+paginas = [{"results": [{"name": z.NOME_MODELO_V2, "token": "kit-v2", "active": False}, {"name": z.NOME_MODELO, "token": "kit-v1"}],
+            "next": None}]
+assert z.modelo(abrir=abrir_seq) == "kit-v1", "v2 desativada não vale"
+z._cache.clear()
 os.environ.pop("ZAPSIGN_AMBIENTE")
 os.environ["PLANTAO_LOCAL"] = "vps"
 assert z.ambiente() == "producao"
