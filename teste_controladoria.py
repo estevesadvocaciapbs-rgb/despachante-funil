@@ -136,4 +136,9 @@ assert "já protocolei o da Maria" in txt and "conclua no EasyJur" not in txt, t
 assert "Este prazo pede" in txt
 print(txt)
 c.secretario_no_ar = lambda: False
+# descrição que é só o cabeçalho da publicação, ou tudo em maiúsculas: frase legível (04/12)
+cru = c.linha(item(20, FER, "2026-12-07", "2026-12-09", desc="Orgao: 9ª Vara Inventada Data de disponibilizacao: "
+                   "30/11/2026 Tipo de comunicacao: Intimacao"), "d1", HOJE)
+assert "Prazo da publicação de 30/11." in cru and "Orgao" not in cru, cru
+assert "Prazo contrarrazões." in c.linha(item(21, FER, "2026-12-07", desc="PRAZO CONTRARRAZÕES"), "d1", HOJE)
 print("ok — controladoria")

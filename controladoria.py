@@ -131,9 +131,20 @@ def assunto(item):
     else:
         acao = re.sub(r"(?i)^publica[cç][aã]o\s+processo:?\s*", "", primeira)
         acao = RE_PROC.sub("", acao).strip(" -–:;,.")
+        n = secretaria.norm(acao)
+        if n.startswith(CABECALHO_PUB) or "data de disponibiliza" in n:   # cabeçalho cru da publicação (04/12)
+            disp = re.search(r"(?i)disponibiliza\w*:?\s*(\d{2})[/-](\d{2})", texto)
+            acao = "Prazo da publicação" + (f" de {disp.group(1)}/{disp.group(2)}" if disp else "")
+        elif sum(ch.isupper() for ch in acao) > 0.8 * sum(ch.isalpha() for ch in acao):   # TUDO EM MAIÚSCULAS
+            acao = acao.lower()
         acao = acao[:1].upper() + acao[1:]
     acao = acao[:100] + ("…" if len(acao) > 100 else "")
     return acao or "Prazo", proc.group(0) if proc else ""
+
+
+# começo de publicação copiada inteira para a descrição do prazo (não diz o que fazer)
+CABECALHO_PUB = ("orgao", "diario de justica", "no interesse do processo", "tipo de comunicacao",
+                 "data de disponibiliza", "poder judiciario")
 
 
 def situacao(item, grupo, hoje):
@@ -154,7 +165,7 @@ def linha(item, grupo=None, hoje=None):
     """Uma frase por prazo: cliente, o que fazer, processo e as datas."""
     cliente = nome_proprio(item.get("nome_cliente")) or "Sem cliente vinculado"
     acao, proc = assunto(item)
-    base = f"• *{cliente}*: {acao}" + (f" (processo {proc})" if proc else "") + "."
+    base = f"• *{cliente}*: {acao}" + (f" (processo {proc})" if proc else "") + ("" if acao.endswith(("…", ".")) and not proc else ".")
     if grupo:
         return f"{base} {situacao(item, grupo, hoje)}"
     interna, fatal = _data(item.get("data")), _data(item.get("data_fim"))

@@ -257,7 +257,8 @@ def linha_prot(item, situacao):
     acao, proc = controladoria.assunto(item)
     obs = (" Também não achei a pasta do cliente no Drive." if situacao == "sem_pasta" else "")
     return (f"• *{cliente}*: {acao}" + (f" (processo {proc})" if proc else "")
-            + f". Foi concluído no EasyJur em {concl:%d/%m}, mas não achei peça nova na pasta do cliente nem no GED."
+            + ("" if acao.endswith("…") and not proc else ".")
+            + f" Foi concluído no EasyJur em {concl:%d/%m}, mas não achei peça nova na pasta do cliente nem no GED."
             + obs)
 
 
@@ -360,13 +361,13 @@ def mensagem_semana(hoje, cumpridos, vencidos, sem_resp, paradas, prots, nao_con
     for x in paradas:
         por_dono[x["dono"]] = por_dono.get(x["dono"], 0) + 1
     quem = ", ".join(f"{nomes.get(k, '?')} {n}" for k, n in sorted(por_dono.items(), key=lambda kv: -kv[1]))
-    def n(qtd, um, varios):
-        return f"*{qtd}* {um if qtd == 1 else varios}"
+    def n(qtd, um, varios, zero="nenhum"):
+        return f"{zero} {um}" if not qtd else f"*{qtd}* {um if qtd == 1 else varios}"
     frase = [f"Nesta semana foram cumpridos {n(len(cumpridos), 'prazo', 'prazos')}"
              + (f", {atraso} depois da data fatal" if atraso else "") + ".",
              f"Ficaram {n(len(vencidos), 'prazo vencido', 'prazos vencidos')} em aberto e "
              f"{n(len(sem_resp), 'prazo', 'prazos')} sem responsável.",
-             f"Há {n(len(paradas), 'publicação parada', 'publicações paradas')} há mais de 24 h"
+             f"Há {n(len(paradas), 'publicação parada', 'publicações paradas', 'nenhuma')} há mais de 24 h"
              + (f" ({quem})" if quem else "") + ".",
              f"E {n(len(prots), 'prazo foi concluído', 'prazos foram concluídos')} sem peça nova na pasta do cliente"
              + (f" (outros {nao_conf} não deu para conferir, porque a ponte do Drive está desatualizada)" if nao_conf
