@@ -11,11 +11,12 @@ class FakeEJ:
         if ferr == "list_agenda":
             assert x["status"] == "C" and x["data_conclusao_inicio"] == "2026-11-27"
             return {"data": [
-                {"id": 1, "tipo": "PRAZO", "id_advogado": 378457, "nome_cliente": "Cliente Inventado", "descricao": "Réplica",
+                {"id": 1, "tipo": "PRAZO", "id_advogado": 344268, "nome_cliente": "Cliente Inventado", "descricao": "Réplica",
                  "data_conclusao": "2026-11-27 10:00"},
-                {"id": 2, "tipo": "TAREFA", "id_advogado": 378457, "data_conclusao": "2026-11-27"},
-                {"id": 3, "tipo": "PARTICULAR", "id_advogado": 378457, "data_conclusao": "2026-11-27"},
-                {"id": 4, "tipo": "PRAZO", "id_advogado": 999, "data_conclusao": "2026-11-27"}], "meta": {"total_pages": 1}}
+                {"id": 2, "tipo": "TAREFA", "id_advogado": 344268, "data_conclusao": "2026-11-27"},
+                {"id": 3, "tipo": "PARTICULAR", "id_advogado": 344268, "data_conclusao": "2026-11-27"},
+                {"id": 4, "tipo": "PRAZO", "id_advogado": 999, "data_conclusao": "2026-11-27"},
+                {"id": 5, "tipo": "PRAZO", "id_advogado": 378457, "data_conclusao": "2026-11-27"}], "meta": {"total_pages": 1}}
         if ferr == "list_timesheets":
             return {"data": [{"id_agenda": 2, "status": "C", "tempo_timesheet": "00:40:00"}], "meta": {"total_pages": 1}}
         raise AssertionError(ferr)
@@ -31,9 +32,9 @@ class FakeZaia:
 
 z = FakeZaia()
 falta = lc.rodada(FakeEJ(), z, date(2026, 11, 27), enviar=True)
-assert sorted(falta) == [999, 378457] and [a["id"] for a in falta[378457]] == [1]
-assert len(z.msgs) == 1 and z.msgs[0]["numero"] == "5594991742534"
-assert "Dra. Fernanda, hoje ficou 1 item concluído" in z.msgs[0]["texto"] and "Réplica" in z.msgs[0]["texto"]
+assert sorted(falta) == [999, 344268, 378457]  # Fernanda tem item sem tempo, mas não recebe mais and [a["id"] for a in falta[344268]] == [1]
+assert len(z.msgs) == 1 and z.msgs[0]["numero"] == "5524992432455"
+assert "Dr. Lucas, hoje ficou 1 item concluído" in z.msgs[0]["texto"] and "Réplica" in z.msgs[0]["texto"]
 z2 = FakeZaia()
 lc.rodada(FakeEJ(), z2, date(2026, 11, 27), enviar=False)
 assert not z2.msgs
