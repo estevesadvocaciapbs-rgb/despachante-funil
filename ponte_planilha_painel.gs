@@ -842,7 +842,10 @@ function pRendimento() {
   var rep = pLerTabela('_repasses_easyjur'), porRec = {};
   rec.forEach(function (r) { porRec[String(r['id'])] = r; });
   var nomeEq = {}, nomeCli = {}, ativos = {};
-  pLerTabela('_equipe_easyjur').forEach(function (u) { nomeEq[String(u['id'])] = u['nome']; });
+  var fora = {};   // 04/12: colaboradores (Thalyta) ficam fora do rendimento; só advogados repartem os honorários
+  pLerTabela('_equipe_easyjur').forEach(function (u) {
+    nomeEq[String(u['id'])] = u['nome']; if (/colaborador/i.test(String(u['tipo'] || ''))) fora[String(u['id'])] = 1;
+  });
   pLerTabela('_clientes_easyjur').forEach(function (k) { nomeCli[String(k['id_pessoa'])] = k['nome']; ativos[String(k['id_pessoa'])] = 1; });
 
   var cs = {}, ps = {};
@@ -868,14 +871,16 @@ function pRendimento() {
   agenda.forEach(function (it) {
     var fim = String(it['conclusao'] || '').slice(0, 10), id = String(it['id_cliente'] || '');
     if (!/^\d{4}-/.test(fim) || !id || id === '0') return;
+    var ids = [String(it['id_advogado'] || '')];
+    if (it['id_advogado2'] && String(it['id_advogado2']) !== ids[0]) ids.push(String(it['id_advogado2']));
+    ids = ids.filter(function (k) { return !fora[k]; });
+    if (!ids.length) return;   // só colaborador: não entra na conta
     var x = caso(id), tipo = String(it['tipo'] || ''), peso = PAINEL_PESO_ENTREGA[tipo] || 0.5;
     if (!x.nome) x.nome = it['nome_cliente'] || '';
     if (tipo === 'PRAZO') x.prazos++; else if (PAINEL_PESO_ENTREGA[tipo]) x.aud++; else x.outras++;
     x.pontos += peso; cedo(x, String(it['cadastro'] || '').slice(0, 10) || fim);
     if (fim > x.ult) x.ult = fim;
-    var quem = [nomeEq[String(it['id_advogado'])] || it['advogado'] || 'sem responsável'];
-    var n2 = it['id_advogado2'] && nomeEq[String(it['id_advogado2'])];
-    if (n2 && n2 !== quem[0]) quem.push(n2);
+    var quem = ids.map(function (k, i) { return nomeEq[k] || (i === 0 && it['advogado']) || 'sem responsável'; });
     quem.forEach(function (n) {
       var p = pessoa(n), parte = peso / quem.length;
       p.pontos[id] = (p.pontos[id] || 0) + parte; x.porPessoa[n] = (x.porPessoa[n] || 0) + parte;

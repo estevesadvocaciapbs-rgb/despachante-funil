@@ -104,7 +104,9 @@ assert.ok(ctx.pMesmaPessoa('Lucas Martins Seoane Rodrigues', 'LUCAS RODRIGUES'))
 assert.ok(ctx.pMesmaPessoa('Danielle Martins Esteves Moreira', 'DANIELLE MARTINS ESTEVES'));
 assert.ok(!ctx.pMesmaPessoa('Lucas Rodrigues', 'Lucas Souza'));
 // rendimento por entrega (sem tempo)
-tabela('_equipe_easyjur', [{ id: 7, nome: 'Ana Inventada Lima' }]);
+tabela('_equipe_easyjur', [{ id: 7, nome: 'Ana Inventada Lima', tipo: 'advogado' }, { id: 8, nome: 'Tais Colaboradora', tipo: 'colaborador' }]);
+abas['_agenda_easyjur'] = abas['_agenda_easyjur'].concat([{ id: 99, tipo: 'ATENDIMENTO', id_advogado: 8, advogado: 'Tais Colaboradora',
+  id_cliente: '900', cadastro: '2026-11-02', fatal: '2026-11-02', conclusao: '2026-11-02' }]);
 ctx.pRendimento();
 const ra = escritas['Rendimento por advogado'].find(l => l[0] === 'Ana Inventada Lima');
 const rcs = escritas['Rendimento por caso'].find(l => l[1] === '900');
@@ -114,5 +116,7 @@ assert.ok(ra[7] > 0 && ra[7] <= 3000, 'honorários atribuídos dentro do que o c
 const somaAtrib = escritas['Rendimento por advogado'].reduce((s, l) => s + l[7], 0);
 assert.ok(Math.abs(somaAtrib - 3000) <= 3 || somaAtrib < 3000, 'rateio não passa do recebido');
 assert.strictEqual(rcs[2], 'sim'); assert.strictEqual(rcs[3], 3000);
+assert.ok(!escritas['Rendimento por advogado'].some(l => l[0] === 'Tais Colaboradora'), 'colaborador fora');
+assert.strictEqual(rcs[11], 0, 'atendimento do colaborador não conta no caso');
 if (process.env.MOSTRAR) console.log(JSON.stringify(escritas['Rendimento por advogado']), JSON.stringify(rcs));
 console.log('ok — timesheet e valor da hora e rendimento');
