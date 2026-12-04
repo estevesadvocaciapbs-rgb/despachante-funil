@@ -83,28 +83,86 @@ def classificar(ej, item, hoje):
 
 
 GRUPOS = [
-    ("vencido", "🔴 *Vencidos* (data fatal já passou)"),
-    ("interno", "🟠 *Data interna já passou* (ainda no prazo fatal)"),
-    ("hoje", "🟠 *Hoje*"),
-    ("d1", "🟡 *Próximo dia útil*"),
-    ("d3", "🔵 *Em 3 dias úteis*"),
+    ("vencido", "🔴 *Já venceram* (a data fatal passou e o prazo segue aberto no EasyJur)"),
+    ("interno", "🟠 *A data interna já passou* (ainda dentro do fatal)"),
+    ("hoje", "🟠 *Para hoje*"),
+    ("d1", "🟡 *Para o próximo dia útil*"),
+    ("d3", "🔵 *Daqui a 3 dias úteis*"),
 ]
+# como cada grupo aparece na contagem em frase do quadro geral ("2 já venceram, 1 é para hoje")
+CONTAGEM = {"vencido": ("já venceu", "já venceram"), "interno": ("passou da data interna", "passaram da data interna"),
+            "hoje": ("é para hoje", "são para hoje"), "d1": ("é para o próximo dia útil", "são para o próximo dia útil"),
+            "d3": ("vence em 3 dias úteis", "vencem em 3 dias úteis")}
+DIAS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
+RE_PROC = re.compile(r"\b\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}\b")
 
 
-def linha(item):
+def nome_proprio(nome):
+    """'MARIA DAS DORES DE TESTE' -> 'Maria das Dores de Teste'."""
+    return " ".join(p if p in ("da", "de", "do", "das", "dos", "e") else p.capitalize()
+                    for p in _texto(nome).lower().split())
+
+
+def quando(d, hoje=None):
+    """'hoje', 'amanhã', 'sexta, 11/12' (até 6 dias à frente) ou '27/11'."""
+    if not d:
+        return "?"
+    if hoje:
+        dist = (d - hoje).days
+        if dist == 0:
+            return "hoje"
+        if dist == 1:
+            return "amanhã"
+        if 1 < dist < 7:
+            return f"{DIAS[d.weekday()]}, {d:%d/%m}"
+    return f"{d:%d/%m}"
+
+
+def assunto(item):
+    """(o que fazer, número do processo) a partir da descrição do prazo, em linguagem comum."""
+    texto = secretaria.texto_da_descricao(item.get("descricao")) or ""
+    proc = RE_PROC.search(texto)
+    linhas = [_texto(x) for x in texto.splitlines() if x.strip()]
+    primeira = linhas[0] if linhas else ""
+    if " | " in primeira:   # descrição montada pelo OK/PRAZO do WhatsApp: "RECURSO ORDINARIO | partes | Proc. N"
+        acao = primeira.split(" | ")[0].strip()
+        wf = secretaria.workflow_por_nome(acao)
+        acao = secretaria.WORKFLOWS.get(wf) or acao.capitalize()
+    else:
+        acao = re.sub(r"(?i)^publica[cç][aã]o\s+processo:?\s*", "", primeira)
+        acao = RE_PROC.sub("", acao).strip(" -–:;,.")
+        acao = acao[:1].upper() + acao[1:]
+    acao = acao[:100] + ("…" if len(acao) > 100 else "")
+    return acao or "Prazo", proc.group(0) if proc else ""
+
+
+def situacao(item, grupo, hoje):
     interna, fatal = _data(item.get("data")), _data(item.get("data_fim"))
-    quando = f"{interna:%d/%m}" if interna else "?"
-    if fatal and fatal != interna:
-        quando += f" (fatal {fatal:%d/%m})"
-    cliente = _texto(item.get("nome_cliente")).title() or "sem cliente"
-    # só a 1ª linha: desde 02/12 a descrição do prazo traz também o trecho da decisão (secretaria.descricao_prazo)
-    desc = (secretaria.texto_da_descricao(item.get("descricao")) or "").splitlines()
-    desc = _texto(desc[0] if desc else "")
-    desc = desc[:110] + ("…" if len(desc) > 110 else "")
-    return f"• {quando} · {cliente} · {desc}"
+    fatal = fatal or interna
+    if grupo == "vencido":
+        return f"O fatal era {quando(fatal)}."
+    if grupo == "interno":
+        return f"A data interna era {quando(interna)}; o fatal é {quando(fatal, hoje)}."
+    if fatal == interna:
+        return f"Vence {quando(fatal, hoje)} (data fatal)."
+    if grupo == "hoje" and fatal == hoje:
+        return f"O fatal é hoje (a data interna era {quando(interna)})."
+    return f"Data interna {quando(interna, hoje)}; o fatal é {quando(fatal, hoje)}."
 
 
-def blocos(itens_por_grupo, cabecalho=""):
+def linha(item, grupo=None, hoje=None):
+    """Uma frase por prazo: cliente, o que fazer, processo e as datas."""
+    cliente = nome_proprio(item.get("nome_cliente")) or "Sem cliente vinculado"
+    acao, proc = assunto(item)
+    base = f"• *{cliente}*: {acao}" + (f" (processo {proc})" if proc else "") + "."
+    if grupo:
+        return f"{base} {situacao(item, grupo, hoje)}"
+    interna, fatal = _data(item.get("data")), _data(item.get("data_fim"))
+    datas = f"interno {quando(interna)}" + (f", fatal {quando(fatal)}" if fatal and fatal != interna else "")
+    return f"{base} ({datas})"
+
+
+def blocos(itens_por_grupo, cabecalho="", hoje=None):
     """Um bloco por grupo; grupo grande vira vários blocos de até ~3.000 caracteres."""
     saida = []
     for chave, titulo in GRUPOS:
@@ -112,10 +170,11 @@ def blocos(itens_por_grupo, cabecalho=""):
         topo = (cabecalho + "\n" if cabecalho else "") + titulo
         atual = []
         for i in itens:
-            if atual and len(topo) + sum(len(x) + 1 for x in atual) + len(linha(i)) > 3000:
+            ln = linha(i, chave, hoje)
+            if atual and len(topo) + sum(len(x) + 1 for x in atual) + len(ln) > 3000:
                 saida.append(topo + "\n" + "\n".join(atual))
                 topo, atual = titulo + " (continuação)", []
-            atual.append(linha(i))
+            atual.append(ln)
         if atual:
             saida.append(topo + "\n" + "\n".join(atual))
             cabecalho = ""
@@ -134,13 +193,34 @@ def em_partes(titulo, intro, blocos, rodape):
     return [(f"{titulo} ({k}/{n})" if n > 1 else titulo) + "\n" + "\n\n".join(p) for k, p in enumerate(partes, 1)]
 
 
-RODAPE = "_Prazo já protocolado: conclua no EasyJur, e ele sai desta lista amanhã._"
+def secretario_no_ar():
+    """Com o Secretário com IA no ar, a resposta é em conversa livre; sem ele, vale o caminho antigo (reserva)."""
+    try:
+        import secretario_ia
+        return secretario_ia.ativo()
+    except Exception:
+        return False
+
+
+RODAPE_RESERVA = "_Prazo já protocolado: conclua no EasyJur, e ele sai desta lista amanhã._"
+RODAPE = ("_Se algum já foi protocolado, ou se precisar mudar a data ou o responsável, me responda aqui do seu jeito "
+          "(por exemplo: \"já protocolei o da Maria\" ou \"o do João passa para sexta\") que eu acerto no EasyJur._")
+RODAPE_LUCAS = ("_Para dar baixa, mudar a data ou trocar o responsável de qualquer um deles, é só me dizer aqui, "
+                "do seu jeito._")
+
+
+def contagem_em_frase(totais):
+    partes = [f"{n} {CONTAGEM[k][n > 1]}" for k, _ in GRUPOS for n in [totais.get(k, 0)] if n]
+    if not partes:
+        return ""
+    return (", ".join(partes[:-1]) + " e " + partes[-1]) if len(partes) > 1 else partes[0]
 
 
 def mensagens_advogado(adv, grupos, hoje):
     titulo = f"{INICIO} · prazos de {hoje:%d/%m}*"
-    intro = f"_{adv['nome']}, seus prazos que pedem atenção hoje:_"
-    return em_partes(titulo, intro, blocos(grupos), RODAPE)
+    n = sum(len(v) for v in grupos.values())
+    intro = f"{adv['nome']}, bom dia. {'Este prazo pede' if n == 1 else 'Estes prazos pedem'} a sua atenção:"
+    return em_partes(titulo, intro, blocos(grupos, hoje=hoje), RODAPE if secretario_no_ar() else RODAPE_RESERVA)
 
 
 def mensagens_controlador(por_adv, sem_resp, hoje, nomes):
@@ -149,14 +229,13 @@ def mensagens_controlador(por_adv, sem_resp, hoje, nomes):
     for grupos in list(por_adv.values()) + [sem_resp]:
         for k, v in grupos.items():
             totais[k] = totais.get(k, 0) + len(v)
-    resumo = " · ".join(f"{t.split('*')[1]}: {totais[k]}" for k, t in GRUPOS if totais.get(k))
-    intro = f"_Dr. Lucas, quadro da controladoria de hoje._\n{resumo}"
+    intro = f"Dr. Lucas, bom dia. No quadro de hoje da controladoria, {contagem_em_frase(totais)}."
     lista = []
     if sem_resp:
-        lista += blocos(sem_resp, "⚠️ *SEM RESPONSÁVEL* (defina no EasyJur)")
+        lista += blocos(sem_resp, "⚠️ *Sem responsável* (precisa definir quem cuida)", hoje)
     for adv_id, grupos in sorted(por_adv.items(), key=lambda kv: nomes.get(kv[0], "")):
-        lista += blocos(grupos, f"👤 *{nomes.get(adv_id, 'Responsável ' + str(adv_id))}*")
-    return em_partes(titulo, intro, lista, RODAPE)
+        lista += blocos(grupos, f"👤 *{nomes.get(adv_id, 'Responsável ' + str(adv_id))}*", hoje)
+    return em_partes(titulo, intro, lista, RODAPE_LUCAS if secretario_no_ar() else RODAPE_RESERVA)
 
 
 def ja_enviado_hoje(zaia, tel, hoje):

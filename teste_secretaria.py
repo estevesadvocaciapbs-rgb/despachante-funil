@@ -567,7 +567,7 @@ s.comandos_do_resumo(z4, lambda: ej4, FERN, [msg(1, "AGENT", RESUMO_WF, "2026-10
                                              msg(63, "CONTACT", "OK 2 161669\nOK A1", "2026-10-19T13:00:00.000Z")],
                      AGORA, {})
 ag = [c[1] for c in ej4.chamadas if c[0] == "create_agenda"][0]
-assert ag["subtipo"] == 161669 and "workflow 161669" in z4.enviadas[0][1]
+assert ag["subtipo"] == 161669 and ("workflow 161669" in z4.enviadas[0][1] or "Manifestação sobre documentos ou laudo" in z4.enviadas[0][1])
 assert "item A1" in z4.enviadas[0][1] and "não é publicação" in z4.enviadas[0][1]
 print("OK — OK não duplica, PRAZO corrige o mesmo prazo, workflow escolhido e andamento")
 

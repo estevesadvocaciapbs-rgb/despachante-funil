@@ -81,13 +81,14 @@ assert sw["n"] == 1 and sw["aceitas"] == 1  # sem workflow → PRAZO manual é o
 assert [s for s, _ in cd.candidatos(est)] == [161638]  # 20/21 = 95,2%; manifestação e só ciência têm < 20
 texto = cd.mensagem("2026-11", regs)
 assert texto.startswith("📊 *Controladoria · decisões de novembro/2026* (11/2026)"), texto
-assert "161638 RECURSO ORDINARIO - 8 dias uteis: 21 sugestão(ões) · 95% aceitas sem troca · trocado → 161669 ×1" in texto
-assert "161669 MANIFESTACAO: 4 sugestão(ões) · 50% aceitas sem troca · prazo manual 1 · data corrigida 1 (fatal diferente 1)" in texto
-assert "ℹ️ só ciência: 1 sugestão(ões) · 100%" in texto and "⚠️ sem workflow: 1 sugestão(ões) · 100%" in texto
-assert "🤖 *Candidatos a automático:* 161638 RECURSO ORDINARIO - 8 dias uteis (21 decisões, 95%)" in texto
+assert "• *Recurso ordinário trabalhista*: 21 vezes, 95% aceito como veio; trocado por manifestação sobre documentos ou laudo (1 vez)." in texto, texto
+assert "• *Manifestação sobre documentos ou laudo*: 4 vezes, 50% aceito como veio; 1 lançado com datas à mão; data corrigida 1 vez (1 com fatal diferente)" in texto, texto
+assert "• *Só ciência*: 1 vez, 100%" in texto and "• *Sem prazo sugerido*: 1 vez, 100%" in texto
+assert "🤖 *Já dá para cadastrar sozinho:* recurso ordinário trabalhista (21 decisões, 95% aceitas)" in texto
+assert "161638" not in texto and "161669" not in texto   # sem código (04/12)
 assert "0000137" not in texto and "Dra. Danielle 23 · Dra. Fernanda 4" in texto
 assert cd.mensagem("2026-11", []) is None
-assert "nenhum ainda" in cd.mensagem("2026-11", regs[21:])
+assert "Ainda nenhum prazo pode ser cadastrado sozinho" in cd.mensagem("2026-11", regs[21:])
 print("OK — relatório: aceite, trocas, prazo manual, divergência e candidatos a automático")
 
 

@@ -85,15 +85,18 @@ for tel, txt in zaia.enviadas:
 tel_dani, tel_fer, tel_luc = (c.ADVOGADOS[k]["tel"] for k in (DANI, FER, LUC))
 assert set(por_tel) == {tel_dani, tel_fer, tel_luc}, por_tel.keys()
 dani = "\n".join(por_tel[tel_dani])
-assert "Vencidos" in dani and "20/11 (fatal 27/11)" in dani and "Data interna já passou" in dani
-assert "Fernanda" not in dani and "Próximo dia útil" not in dani
+assert "Já venceram" in dani and "O fatal era 27/11" in dani and "A data interna já passou" in dani
+assert "A data interna era 27/11; o fatal é sexta, 04/12" in dani and "*Cliente Inventado da Silva*: Réplica." in dani
+assert "Fernanda" not in dani and "próximo dia útil" not in dani
 fer = "\n".join(por_tel[tel_fer])
-assert "*Hoje*" in fer and "Próximo dia útil" in fer and "Vencidos" not in fer
+assert "*Para hoje*" in fer and "Vence hoje (data fatal)" in fer and "Vence amanhã" in fer
+assert "próximo dia útil" in fer and "venceram" not in fer
+assert "OK " not in fer and "PRAZO " not in fer and "Responda" not in fer   # sem código (04/12)
 geral = "\n".join(por_tel[tel_luc])
-assert "SEM RESPONSÁVEL" in geral and "sem cliente" in geral
-assert "Em 3 dias úteis" in geral and "04/12" in geral and "03/12" not in geral
+assert "Sem responsável" in geral and "Sem cliente vinculado" in geral
+assert "Daqui a 3 dias úteis" in geral and "04/12" in geral and "03/12" not in geral
 assert "Manifestação" in geral and "Fulano Teste" in geral   # responsável sem WhatsApp aparece no geral
-assert "Vencidos: 1" in geral and "Próximo dia útil: 2" in geral, geral[:300]
+assert "1 já venceu, 1 passou da data interna, 2 são para hoje, 2 são para o próximo dia útil e 1 vence em 3 dias "        "úteis" in geral, geral[:300]
 log = saida.getvalue()
 assert SEGREDO not in log and "Réplica" not in log, log
 assert "3 mensagem(ns); vencidos 1, interno passou 1, hoje 2, D-1 2, D-3 1, sem responsável 1" in log, log
@@ -126,4 +129,11 @@ muitos = {"vencido": [item(100 + k, DANI, "2026-11-01", desc="x" * 110) for k in
 partes = c.mensagens_advogado(c.ADVOGADOS[DANI], muitos, HOJE)
 assert len(partes) >= 2 and partes[0].startswith(c.INICIO) and "(1/" in partes[0]
 assert all(len(p) < 4096 for p in partes)
+# com o Secretário no ar, o rodapé convida a responder em conversa; sem ele, fica o caminho antigo (reserva)
+c.secretario_no_ar = lambda: True
+txt = "\n".join(c.mensagens_advogado(c.ADVOGADOS[FER], {"hoje": [item(3, FER, "2026-11-30")]}, HOJE))
+assert "já protocolei o da Maria" in txt and "conclua no EasyJur" not in txt, txt
+assert "Este prazo pede" in txt
+print(txt)
+c.secretario_no_ar = lambda: False
 print("ok — controladoria")

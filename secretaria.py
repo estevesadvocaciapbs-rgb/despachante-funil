@@ -186,10 +186,67 @@ def datas_do_prazo(txt, hoje):
 RE_ITEM = re.compile(r"^\s*\*?((?:[AM])?\d{1,3})\.\s*\*?\s*(.*)$")
 RE_REF = re.compile(r"🔖\s*([PAE])-([0-9A-Za-z.,\- ]+)")
 RE_PROC = re.compile(r"\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}")
-# "⚙️ Workflow sugerido: RECURSO ORDINARIO - 8 dias uteis (161638)" (rotina das 7h30, desde 28/11)
-RE_WF = re.compile(r"\u2699\ufe0f?\s*\*?Workflow sugerido:?\*?\s*(.*?)\s*\((\d{4,7})\)")
+# "⚙️ Workflow sugerido: RECURSO ORDINARIO - 8 dias uteis (161638)" (rotina das 7h30, desde 28/11) ou, desde 04/12
+# (mensagens sem código), "⚙️ Prazo sugerido: recurso ordinário trabalhista": o número sai da tabela WORKFLOWS
+RE_WF = re.compile(r"⚙️?\s*\*?(?:Workflow|Prazo) sugerido:?\*?\s*(.*)$")
+RE_WF_ID = re.compile(r"\((\d{4,7})\)")
+
+# Tabela aprovada pelo Dr. Lucas em 28/11/2026 (ato → workflow do EasyJur). O nome é o que aparece para a advogada;
+# o número só o programa usa. ALIASES: nomes antigos da rotina das 7h30 e jeitos comuns de falar.
+WORKFLOWS = {
+    161638: "Recurso ordinário trabalhista", 161639: "Contrarrazões de recurso ordinário",
+    259395: "Contrarrazões a recurso de revista ou agravo de instrumento", 161640: "Embargos de declaração trabalhista",
+    161643: "Recurso de revista", 161642: "Agravo de instrumento trabalhista", 161641: "Agravo de petição",
+    161668: "Embargos à execução", 259394: "Manifestação sobre cálculos de liquidação",
+    161669: "Manifestação sobre documentos ou laudo", 161625: "Contestação cível", 161626: "Réplica",
+    39504: "Apelação cível", 161630: "Contrarrazões de apelação", 161627: "Embargos de declaração cível",
+    161628: "Agravo de instrumento cível", 161629: "Agravo interno", 161631: "Recurso especial ou extraordinário",
+    161634: "Cumprimento voluntário", 161633: "Impugnação ao cumprimento de sentença", 161636: "Alegações finais",
+    161635: "Manifestação simples cível", 259396: "Recurso inominado JEC", 259397: "Contrarrazões a recurso inominado",
+    161672: "Recurso inominado JEF", 161671: "Cumprimento de exigência do INSS", 161670: "Recurso ao CRPS",
+}
+ALIASES = {"contrarrazoes de ro": 161639, "contrarrazoes a rr ai": 259395, "contrarrazoes a rr": 259395,
+           "manifestacao sobre calculos": 259394, "manifestacao sobre laudo": 161669,
+           "manifestacao sobre documentos": 161669, "contestacao": 161625, "apelacao": 39504,
+           "resp re": 161631, "recurso especial": 161631, "recurso extraordinario": 161631,
+           "impugnacao ao cumprimento": 161633, "manifestacao simples": 161635, "recurso ordinario": 161638,
+           "cumprimento de exigencia": 161671, "embargos a execucao": 161668, "memoriais": 161636}
+
+
+def _chave_wf(nome):
+    t = re.split(r"\s+-\s+\d", str(nome or ""))[0]
+    t = re.sub(r"[^a-z0-9 ]", " ", norm(t))
+    t = re.sub(r"\b(de|da|do|a|ao|ou|e|o|sobre)\b", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+_WF_POR_CHAVE = {**{_chave_wf(k): v for k, v in ALIASES.items()}, **{_chave_wf(n): i for i, n in WORKFLOWS.items()}}
+
+
+def workflow_por_nome(nome):
+    """'recurso ordinário trabalhista' (ou o nome antigo 'RECURSO ORDINARIO TRABALHISTA') -> 161638; None se não achar."""
+    c = _chave_wf(nome)
+    if not c:
+        return None
+    if c in _WF_POR_CHAVE:
+        return _WF_POR_CHAVE[c]
+    achados = {v for k, v in _WF_POR_CHAVE.items() if c.startswith(k + " ")}
+    return achados.pop() if len(achados) == 1 else None
+
+
+def ler_workflow(linha):
+    """(id, nome) da linha ⚙️, com ou sem o número entre parênteses; None se não for linha de sugestão válida."""
+    w = RE_WF.search(linha)
+    if not w:
+        return None
+    resto = w.group(1)
+    num = RE_WF_ID.search(resto)
+    nome = (resto[:num.start()] if num else resto).strip(" *_")
+    wid = int(num.group(1)) if num else workflow_por_nome(nome)
+    return (wid, nome or WORKFLOWS.get(wid, "")) if wid else None
 # "\u2139\ufe0f s\u00f3 ci\u00eancia" / "\u26a0\ufe0f sem workflow \u2014 lan\u00e7ar com PRAZO manual" (sobre o texto j\u00e1 sem acento e em min\u00fasculas)
-RE_SUGESTAO_SEM = re.compile(r"^\W*(?:ℹ\W*)?(?:(so ciencia)|sem workflow\b)")
+# desde 04/12 também "⚠️ prazo de 15 dias fixado no texto, sem prazo sugerido: me diga as datas" (sem código)
+RE_SUGESTAO_SEM = re.compile(r"^\W*(?:ℹ\W*)?(?:(so ciencia)|(?:.*\b)?(?:sem workflow|sem prazo sugerido)\b)")
 
 
 def itens_do_resumo(texto):
@@ -200,11 +257,14 @@ def itens_do_resumo(texto):
         if m:
             atual = m.group(1).upper()
             proc = RE_PROC.search(m.group(2))
-            itens[atual] = {"ref": None, "processo": proc.group(0) if proc else "", "workflow": None}
+            itens[atual] = {"ref": None, "processo": proc.group(0) if proc else "", "workflow": None,
+                            "resumo": [m.group(2).replace("*", "").strip()]}
             continue
-        w = RE_WF.search(linha)
+        if atual and len(itens[atual]["resumo"]) < 4 and linha.strip() and linha.strip()[0] not in "🔖⚙📲\"“ℹ⚠❔":
+            itens[atual]["resumo"].append(linha.strip().replace("*", ""))  # partes e o que foi intimado (contexto do Secretário)
+        w = ler_workflow(linha)
         if w and atual and itens[atual]["workflow"] is None:
-            itens[atual]["workflow"] = (int(w.group(2)), w.group(1).strip(" *_"))
+            itens[atual]["workflow"] = w
         sg = RE_SUGESTAO_SEM.search(norm(linha))
         if sg and atual and "sugestao" not in itens[atual]:  # para a base de decisões (controladoria_decisoes.py)
             itens[atual]["sugestao"] = "so_ciencia" if sg.group(1) else "sem_workflow"
@@ -534,6 +594,17 @@ class Execucao:
         self.zaia, self.rascunhos, self.enviados = zaia, rascunhos or {}, enviados or set()
         self.resumo_em, self.cmd = resumo_em, "LIDA"
         self.decisoes, self.agora = [], None  # base de decisões da controladoria (03/12): uma linha por reação
+        self.natural = False  # 04/12: chamado pelo Secretário com IA (respostas sem código, o advogado fala livre)
+
+    def rotulo(self, num, it):
+        """Como o item aparece na resposta: no modo natural, só o processo (o número do item fica de fora)."""
+        ref = it["ref"][1] if it.get("ref") else num
+        return f"o processo {it['processo']}" if self.natural and it.get("processo") else \
+            (f"o item {num}" if self.natural else f"item {num} — {it.get('processo') or ref}")
+
+    def dica_manual(self, num):
+        return ("me diga a data fatal e a interna que eu lanço" if self.natural
+                else f"lance com: PRAZO {num} fatal DD/MM interno DD/MM")
 
     @property
     def ej(self):
@@ -576,13 +647,16 @@ class Execucao:
             nums = list(self.itens)
             quando = f" de {self.resumo_em.astimezone(BRT):%d/%m}" if self.resumo_em else ""
             lista = f" Os itens dele são: {', '.join(nums)}." if nums else ""
-            self.linhas.append(f"❓ Não achei o item {num} no resumo{quando}.{lista} "
-                               f"Responda com o número como aparece no resumo, ex.: *{self.exemplo(nums)}*")
+            if self.natural:
+                self.linhas.append(f"❓ Não achei o item {num} no resumo{quando}.{lista}")
+            else:
+                self.linhas.append(f"❓ Não achei o item {num} no resumo{quando}.{lista} "
+                                   f"Responda com o número como aparece no resumo, ex.: *{self.exemplo(nums)}*")
         return it
 
     def marcar_lida(self, num, it):
         tipo, ref = it["ref"]
-        rotulo = f"item {num} — {it['processo'] or ref}"
+        rotulo = self.rotulo(num, it)
         if tipo == "P":
             r = self.ej.chamar("list_publicacoes", codPublicacao=ref, page_size=5) or {}
             pubs = r.get("data") or []
@@ -685,7 +759,8 @@ class Execucao:
             if it:
                 self.decisao(num, it, "manter")
                 tipo, ref = it["ref"]
-                self.linhas.append(f"📌 Mantido: item {num} — {it['processo'] or ref} 🔖 {tipo}-{ref}")
+                self.linhas.append(f"📌 Mantido: item {num} — {it['processo'] or ref} 🔖 {tipo}-{ref}"
+                                   + (" (volta no resumo de amanhã)" if self.natural else ""))
 
     def prazo_aberto_da_publicacao(self, ref):
         r = self.ej.chamar("list_agenda", cod_publicacao=ref, tipo="PRAZO", page_size=20) or {}
@@ -696,49 +771,57 @@ class Execucao:
         extra = re.search(r"\b(\d{5,7})\s*$", resto)
         nums = itens_citados(resto[:extra.start()] if extra else resto)
         for num in nums:
-            it = self.item(num)
-            if not it:
-                continue
-            escolhido = int(extra.group(1)) if extra else None
-            sugerido = (it.get("workflow") or (None,))[0]
-            troca = {"reacao": "trocou", "escolhido": escolhido} if escolhido and escolhido != sugerido \
-                else {"reacao": "aceitou"}
-            try:
-                info = self.cadastrar_sugerido(num, it, escolhido) or {}
-                if info.get("resultado") not in (None, "nao_publicacao", "sem_workflow"):  # sem ação, sem decisão
-                    self.decisao(num, it, **troca, **info)
-            except Exception as erro:
-                self.decisao(num, it, **troca, resultado="erro")
-                if type(erro).__name__ == "OrcamentoEasyJur":
-                    raise
-                self.linhas.append(f"⚠️ Não consegui cadastrar o prazo do item {num}: {motivo_erro(erro)}. "
-                                   f"Se precisar, lance com: PRAZO {num} fatal DD/MM interno DD/MM")
+            self.ok_um(num, int(extra.group(1)) if extra else None)
+
+    def ok_um(self, num, escolhido=None):
+        """Um item do OK (o Secretário com IA chama direto, com o workflow escolhido pelo nome)."""
+        it = self.item(num)
+        if not it:
+            return
+        sugerido = (it.get("workflow") or (None,))[0]
+        troca = {"reacao": "trocou", "escolhido": escolhido} if escolhido and escolhido != sugerido \
+            else {"reacao": "aceitou"}
+        try:
+            info = self.cadastrar_sugerido(num, it, escolhido) or {}
+            if info.get("resultado") not in (None, "nao_publicacao", "sem_workflow"):  # sem ação, sem decisão
+                self.decisao(num, it, **troca, **info)
+        except Exception as erro:
+            self.decisao(num, it, **troca, resultado="erro")
+            if type(erro).__name__ == "OrcamentoEasyJur":
+                raise
+            self.linhas.append(f"⚠️ Não consegui cadastrar o prazo do item {num}: {motivo_erro(erro)}. "
+                               f"Se precisar, {self.dica_manual(num)}")
 
     def cadastrar_sugerido(self, num, it, wf_id=None):
         tipo, ref = it["ref"]
-        rotulo = f"item {num} — {it['processo'] or ref}"
+        rotulo = self.rotulo(num, it)
+        o_rotulo = rotulo[0].upper() + rotulo[1:] if self.natural else f"O {rotulo}"
         sugerido = it.get("workflow") or (None, "")
-        wf_nome = sugerido[1] if (not wf_id or wf_id == sugerido[0]) else ""
+        wf_nome = sugerido[1] if (not wf_id or wf_id == sugerido[0]) else WORKFLOWS.get(wf_id, "")
         wf_id = wf_id or sugerido[0]
-        manual = f"PRAZO {num} fatal DD/MM interno DD/MM"
         if tipo != "P":
-            self.linhas.append(f"❓ O {rotulo} não é publicação do EasyJur, então não há data de publicação para "
-                               f"o cálculo. Lance com: {manual}")
+            self.linhas.append(f"❓ {o_rotulo} não é publicação do EasyJur, então não há data de "
+                               f"publicação para o cálculo. " + (f"Para lançar, {self.dica_manual(num)}" if self.natural
+                                                                 else f"Lance com: PRAZO {num} fatal DD/MM interno DD/MM"))
             return {"resultado": "nao_publicacao"}
         if not wf_id:
-            self.linhas.append(f"❓ O {rotulo} veio sem workflow sugerido. Lance com: {manual} "
-                               f"(ou OK {num} e o número do workflow, ex.: OK {num} 161638)")
+            self.linhas.append(f"❓ {o_rotulo} veio sem " + ("prazo" if self.natural else "workflow") + " sugerido. " + (
+                "Me diga qual é o prazo (ex.: contestação, recurso ordinário) ou as datas fatal e interna."
+                if self.natural else f"Lance com: PRAZO {num} fatal DD/MM interno DD/MM "
+                                     f"(ou OK {num} e o número do workflow, ex.: OK {num} 161638)"))
             return {"resultado": "sem_workflow"}
         ja = self.prazo_aberto_da_publicacao(ref)
         if ja:
             a = ja[0]
-            self.linhas.append(f"ℹ️ O {rotulo} já tem prazo no EasyJur (fatal {_ddmm_iso(a.get('data_fim'))}, "
+            self.linhas.append(f"ℹ️ {o_rotulo} já tem prazo no EasyJur (fatal {_ddmm_iso(a.get('data_fim'))}, "
                                f"interno {_ddmm_iso(a.get('data'))}, id {a.get('id')}). Não cadastrei de novo.")
             return {"resultado": "ja_tinha"}
         proc_id, pub, proc = self.processo_do_item(it)
         data_pub = str((pub or {}).get("dataPublicacao") or "")[:10]
         if not data_pub:
-            self.linhas.append(f"⚠️ Não achei a data de publicação do {rotulo} no EasyJur. Lance com: {manual}")
+            self.linhas.append(f"⚠️ Não achei a data de publicação do {rotulo} no EasyJur. " +
+                               (f"Para lançar, {self.dica_manual(num)}" if self.natural
+                                else f"Lance com: PRAZO {num} fatal DD/MM interno DD/MM"))
             return {"resultado": "sem_data_publicacao", "id_processo": proc_id}
         wf_nome = wf_nome or self.nome_workflow(wf_id)
         acao = _acao_do_workflow(wf_nome) or f"Prazo do workflow {wf_id}"
@@ -761,9 +844,15 @@ class Execucao:
             aviso += " ⚠️ a data fatal calculada já passou: confira com urgência"
         elif interno and interno < self.hoje:
             aviso += " ⚠️ a data interna calculada já passou"
-        self.linhas.append(f"✅ Prazo cadastrado: {rotulo} — fatal {_ddmm_iso(fatal)}, interno {_ddmm_iso(interno)} "
-                           f"({wf_nome or 'workflow ' + str(wf_id)}){aviso} (id {novo})\n"
-                           f"_Data errada? Responda PRAZO {num} fatal DD/MM interno DD/MM e eu corrijo este mesmo prazo._")
+        nome_wf = WORKFLOWS.get(wf_id) or wf_nome or "workflow " + str(wf_id)
+        if self.natural:
+            self.linhas.append(f"✅ Prazo cadastrado no EasyJur ({rotulo}): {nome_wf.lower()}, fatal {_ddmm_iso(fatal)}, "
+                               f"interno {_ddmm_iso(interno)}.{aviso} Se alguma data estiver errada, me diga a certa "
+                               f"que eu corrijo este mesmo prazo.")
+        else:
+            self.linhas.append(f"✅ Prazo cadastrado: {rotulo} — fatal {_ddmm_iso(fatal)}, interno {_ddmm_iso(interno)} "
+                               f"({wf_nome or 'workflow ' + str(wf_id)}){aviso} (id {novo})\n"
+                               f"_Data errada? Responda PRAZO {num} fatal DD/MM interno DD/MM e eu corrijo este mesmo prazo._")
         return {"resultado": "cadastrado", "id_processo": proc_id, "fatal_easyjur": fatal, "interno_easyjur": interno}
 
     def prazo_ou_tarefa(self, cmd, linha):
@@ -774,7 +863,8 @@ class Execucao:
         if not it:
             return
         if not fatal:
-            self.linhas.append(f"❓ Não entendi a data: {linha.strip()[:60]}. Exemplo: {self.exemplo([num])}")
+            self.linhas.append(f"❓ Não entendi a data: {linha.strip()[:60]}." +
+                               ("" if self.natural else f" Exemplo: {self.exemplo([num])}"))
             return
         if interno_escolhido and interno_escolhido > fatal:
             self.linhas.append(f"❓ A data interna ({ddmm(interno_escolhido)}) ficou depois da fatal ({ddmm(fatal)}). "
@@ -796,8 +886,8 @@ class Execucao:
                              dif_fatal_dias=(fatal - fatal_ej).days if fatal_ej else None)
                 self.ej.chamar("update_agenda", agenda_id=do_ok[0]["id"], data=interno.isoformat(),
                                data_fim=fatal.isoformat())
-                self.linhas.append(f"✅ Prazo corrigido: item {num} — {it['processo'] or ref} — fatal {ddmm(fatal)}, "
-                                   f"interno {ddmm(interno)} (id {do_ok[0]['id']})")
+                self.linhas.append(f"✅ Prazo corrigido: {self.rotulo(num, it)} — fatal {ddmm(fatal)}, "
+                                   f"interno {ddmm(interno)}" + ("" if self.natural else f" (id {do_ok[0]['id']})"))
                 return
         proc_id, pub, proc = self.processo_do_item(it)
         args = {"id_advogado": self.adv["id"], "data_fim": fatal.isoformat(), **self.vinculos(proc_id, proc)}
@@ -823,18 +913,24 @@ class Execucao:
             self.marcar_lida(num, it)
             if self.linhas and self.linhas[-1].startswith("✅"):
                 self.linhas.pop()  # a linha "Lida" fica implícita no prazo (o ⚠️ de leitura não marcada fica)
-            dica = ("" if interno_escolhido else
-                    f"\n_Data interna padrão (2 dias úteis antes). Para escolher outra: PRAZO {num} fatal "
-                    f"{ddmm(fatal)} interno DD/MM_")
-            self.linhas.append(f"✅ Prazo criado: item {num} — {it['processo'] or ref} — fatal {ddmm(fatal)}, "
-                               f"interno {ddmm(interno)}{aviso} (id {novo}){dica}")
+            if self.natural:
+                dica = "" if interno_escolhido else " A data interna ficou 2 dias úteis antes; se quiser outra, me diga."
+                self.linhas.append(f"✅ Prazo criado no EasyJur ({self.rotulo(num, it)}): fatal {ddmm(fatal)}, "
+                                   f"interno {ddmm(interno)}.{aviso}{dica}")
+            else:
+                dica = ("" if interno_escolhido else
+                        f"\n_Data interna padrão (2 dias úteis antes). Para escolher outra: PRAZO {num} fatal "
+                        f"{ddmm(fatal)} interno DD/MM_")
+                self.linhas.append(f"✅ Prazo criado: item {num} — {it['processo'] or ref} — fatal {ddmm(fatal)}, "
+                                   f"interno {ddmm(interno)}{aviso} (id {novo}){dica}")
             data_pub = str((pub or {}).get("dataPublicacao") or "")[:10] if tipo == "P" else ""
             fatal_ej, interno_ej = self.datas_do_workflow((it.get("workflow") or (None,))[0], data_pub)
             self.decisao(num, it, "prazo_manual", resultado="criado", id_processo=proc_id, fatal=fatal,
                          interno=interno, fatal_easyjur=fatal_ej, interno_easyjur=interno_ej,
                          dif_fatal_dias=(fatal - fatal_ej).days if fatal_ej else None)
         else:
-            self.linhas.append(f"✅ Tarefa criada: item {num} — {ddmm(fatal)}{aviso} (id {novo})")
+            self.linhas.append(f"✅ Tarefa criada no EasyJur ({self.rotulo(num, it)}) para {ddmm(fatal)}.{aviso}"
+                               if self.natural else f"✅ Tarefa criada: item {num} — {ddmm(fatal)}{aviso} (id {novo})")
             self.decisao(num, it, "tarefa", resultado="criado", id_processo=proc_id)
 
     def agendar(self, linha):

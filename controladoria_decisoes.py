@@ -214,13 +214,22 @@ def estatisticas(regs):
 
 
 def _rotulo(sug, nome):
+    """Nome do prazo em português (sem o número do workflow, 04/12)."""
     if sug == "so_ciencia":
-        return "ℹ️ só ciência"
+        return "Só ciência"
     if sug == "sem_workflow":
-        return "⚠️ sem workflow"
+        return "Sem prazo sugerido"
     if sug == "nenhum":
-        return "sem linha ⚙️"
-    return f"{sug}{' ' + nome if nome else ''}"
+        return "Sem sugestão no resumo"
+    try:
+        import secretaria
+        return secretaria.WORKFLOWS.get(int(sug)) or (nome or f"workflow {sug}").capitalize()
+    except (ValueError, TypeError, ImportError):
+        return (nome or str(sug)).capitalize()
+
+
+def _vezes(n, um, varios):
+    return f"{n} {um if n == 1 else varios}"
 
 
 def candidatos(por):
@@ -229,7 +238,7 @@ def candidatos(por):
 
 
 def mensagem(mes, regs):
-    """Texto do relatório (None se não houver decisões). Só códigos, contagens e nomes de workflow."""
+    """Texto do relatório (None se não houver decisões). Só contagens e nomes de prazo, em frases."""
     if not regs:
         return None
     por = estatisticas(regs)
@@ -238,30 +247,34 @@ def mensagem(mes, regs):
     advs = Counter(c["adv"] for c in classificar(regs))
     quem = " · ".join(f"{'Dr.' if a == 'lucas' else 'Dra.'} {a.capitalize()} {n}" for a, n in advs.most_common())
     linhas = [f"{MARCA} de {MESES[int(m) - 1]}/{ano}* ({m}/{ano})",
-              f"{len(regs)} decisão(ões) sobre {pubs} publicação(ões) — {quem}", "", "*Por sugestão da linha ⚙️:*"]
+              f"Dr. Lucas, em {MESES[int(m) - 1]} as respostas aos prazos sugeridos foram estas: "
+              f"{_vezes(pubs, 'publicação decidida', 'publicações decididas')} em "
+              f"{_vezes(len(regs), 'resposta', 'respostas')} ({quem}).", "", "*Por prazo sugerido:*"]
     for sug, e in sorted(por.items(), key=lambda x: -x[1]["n"]):
         pct = round(100 * e["aceitas"] / e["n"])
-        partes = [f"{e['n']} sugestão(ões)", f"{pct}% aceitas sem troca"]
+        partes = [f"{_vezes(e['n'], 'vez', 'vezes')}, {pct}% aceito como veio"]
         if e["trocas"]:
-            partes.append("trocado " + ", ".join(f"→ {w} ×{n}" for w, n in e["trocas"].most_common()))
+            partes.append("trocado por " + ", ".join(f"{_rotulo(w, '').lower()} ({_vezes(n, 'vez', 'vezes')})"
+                                                     for w, n in e["trocas"].most_common()))
         if e["prazo_manual"]:
-            partes.append(f"prazo manual {e['prazo_manual']}")
+            partes.append(f"{_vezes(e['prazo_manual'], 'lançado com datas à mão', 'lançados com datas à mão')}")
         if e["divergencias"]:
-            partes.append(f"data corrigida {e['divergencias']} (fatal diferente {e['fatal_diferente']})")
-        outras = [f"{t} {e[k]}" for k, t in (("so_lida", "só lida"), ("tarefa", "tarefa"), ("mantidas", "mantida"))
-                  if e[k]]
+            partes.append(f"data corrigida {_vezes(e['divergencias'], 'vez', 'vezes')}"
+                          + (f" ({e['fatal_diferente']} com fatal diferente)" if e["fatal_diferente"] else ""))
+        outras = [f"{t} {e[k]}" for k, t in (("so_lida", "só lida"), ("tarefa", "virou tarefa"),
+                                              ("mantidas", "mantida")) if e[k]]
         if outras:
             partes.append(", ".join(outras))
-        linhas.append(f"• {_rotulo(sug, e['nome'])}: " + " · ".join(partes))
+        linhas.append(f"• *{_rotulo(sug, e['nome'])}*: " + "; ".join(partes) + ".")
     cand = candidatos(por)
     linhas.append("")
     if cand:
-        linhas.append("🤖 *Candidatos a automático:* " + "; ".join(
-            f"{_rotulo(s, e['nome'])} ({e['n']} decisões, {round(100 * e['aceitas'] / e['n'])}%)" for s, e in cand))
+        linhas.append("🤖 *Já dá para cadastrar sozinho:* " + "; ".join(
+            f"{_rotulo(s, e['nome']).lower()} ({e['n']} decisões, {round(100 * e['aceitas'] / e['n'])}% aceitas)"
+            for s, e in cand) + ". Se o senhor quiser, é só me dizer.")
     else:
-        linhas.append(f"🤖 Candidatos a automático: nenhum ainda (precisa ≥ {MIN_DECISOES} decisões e "
-                      f"≥ {round(MIN_ACEITE * 100)}% de aceite).")
-    linhas.append(f"_Base: ramo sinal, {arquivo(mes)}. O texto de cada publicação se busca pelo código no EasyJur._")
+        linhas.append(f"🤖 Ainda nenhum prazo pode ser cadastrado sozinho: para isso, precisa de pelo menos "
+                      f"{MIN_DECISOES} decisões e {round(MIN_ACEITE * 100)}% de aceite.")
     return "\n".join(linhas)
 
 

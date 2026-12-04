@@ -5,7 +5,9 @@ import contextlib
 import io
 from datetime import date, datetime, timezone
 
+import controladoria
 import controladoria_alertas as ca
+controladoria.secretario_no_ar = lambda: True   # caminho principal: o Secretário com IA no ar (04/12)
 import secretaria
 
 # quinta-feira 03/12/2026, 15h10 em Belém (18h10 UTC)
@@ -39,7 +41,7 @@ PUBS = [
 def prazo(i, adv, concl, cliente=SEGREDO, cad="2026-11-20", fatal="2026-12-01", principal=0, proc=500):
     return {"id": i, "id_advogado": adv, "advogado": "Fulano" if adv else "", "nome_cliente": cliente,
             "data_cadastro": cad, "data_conclusao": concl, "data": fatal, "data_fim": fatal, "status": "C",
-            "processo": proc + i, "descricao": "Réplica à contestação", "id_principal": principal}
+            "processo": proc + i, "descricao": f"Réplica à contestação nº {i}", "id_principal": principal}
 
 
 CONCLUIDOS = [
@@ -164,14 +166,15 @@ assert all(len(v) == 1 for v in por_tel.values()), {k: len(v) for k, v in por_te
 dani = por_tel[tel_dani][0]
 assert dani.startswith("📌 *Controladoria · pendências de 03/12*") and "Dra. Danielle" in dani
 assert "0000001-00.2026.5.08.0001" in dani and "0000002-00" in dani and "0000003-00" not in dani
-assert "PZ-11" in dani and "PZ-12" in dani and "PZ-15" not in dani and "PZ-17" not in dani
+assert "nº 11" in dani and "nº 12" in dani and "nº 15" not in dani and "nº 17" not in dani
+assert "PZ-" not in dani and "LIDA" not in dani and "PRAZO" not in dani   # sem código (04/12)
 fer = por_tel[tel_fer][0]
 assert "0000006-00" in fer and "0000004-00" not in fer and "0000005-00" not in fer and "0000008-00" not in fer
-assert "PZ-13" in fer and "pasta do cliente não achada" in fer and "PZ-14" not in fer
+assert "nº 13" in fer and "não achei a pasta do cliente" in fer and "nº 14" not in fer
 luc = por_tel[tel_luc][0]
 assert "0000007-00" in luc and "Paradas há mais de 48 h" in luc and "0000002-00" in luc
 assert "0000001-00" not in luc          # só 2 dias: ainda é só da Dra. Danielle
-assert "PZ-16" in luc and "sem cliente" in luc
+assert "nº 16" in luc and "Sem cliente vinculado" in luc
 log = saida.getvalue()
 assert SEGREDO not in log and "0000001" not in log and "Réplica" not in log, log
 assert "3 mensagem(ns); publicações paradas 4 (mais de 48 h 2); protocolo sem peça 4, não conferido 0" in log, log
@@ -188,12 +191,12 @@ z3 = FakeZaia(ja_hoje={tel_dani})
 with contextlib.redirect_stdout(io.StringIO()):
     ca.rodada(z3, lambda: FakeEJ(), agora=AGORA, drive=drive_misto)
 assert tel_dani not in {t for t, _ in z3.enviadas}
-assert all("PZ-13" not in t for _, t in z3.enviadas)        # a Dra. Fernanda já foi avisada do 13 na 1ª rodada
+assert all("nº 13" not in t for _, t in z3.enviadas)        # a Dra. Fernanda já foi avisada do 13 na 1ª rodada
 ca._estado.update(dia=None)
 z4 = FakeZaia()
 with contextlib.redirect_stdout(io.StringIO()):
     ca.rodada(z4, lambda: FakeEJ(), agora=datetime(2026, 12, 4, 18, 10, tzinfo=timezone.utc), drive=drive_misto)
-assert all("🔖 PZ-" not in t for _, t in z4.enviadas), z4.enviadas    # nenhum prazo avisado de novo
+assert all("Protocolo a confirmar" not in t for _, t in z4.enviadas), z4.enviadas    # nenhum prazo avisado de novo
 assert any("0000001-00" in t for _, t in z4.enviadas)                 # publicação parada continua no dia seguinte
 
 # ponte antiga: nada de aviso de protocolo, mas as publicações seguem
@@ -203,8 +206,8 @@ z5 = FakeZaia()
 s5 = io.StringIO()
 with contextlib.redirect_stdout(s5):
     ca.rodada(z5, lambda: FakeEJ(), agora=AGORA, drive=drive_velha)
-assert z5.enviadas and all(f"PZ-{n}" not in t for _, t in z5.enviadas for n in (11, 12, 13, 17))
-assert "PZ-16" in "".join(t for _, t in z5.enviadas)    # sem cliente: a ponte nem é chamada
+assert z5.enviadas and all(f"nº {n}" not in t for _, t in z5.enviadas for n in (11, 12, 13, 17))
+assert "nº 16" in "".join(t for _, t in z5.enviadas)    # sem cliente: a ponte nem é chamada
 assert "não conferido 4" in s5.getvalue(), s5.getvalue()
 
 # fora do horário, fim de semana: nada
@@ -226,9 +229,9 @@ with contextlib.redirect_stdout(s6):
 assert [t for t, _ in z6.enviadas] == [tel_luc], z6.enviadas
 sem = z6.enviadas[0][1]
 assert sem.startswith("📌 *Controladoria · semana de 30/11 a 04/12*"), sem[:80]
-assert "Prazos cumpridos: *6*" in sem and "(4 depois da data fatal)" in sem, sem
-assert "Vencidos em aberto: *1*" in sem and "Sem responsável: *1*" in sem
-assert "Publicações paradas há mais de 24 h: *5*" in sem and "Protocolo sem peça na pasta: *5*" in sem, sem
+assert "foram cumpridos *6* prazos, 4 depois da data fatal" in sem, sem
+assert "Ficaram *1* prazo vencido em aberto e *1* prazo sem responsável" in sem, sem
+assert "*5* publicações paradas há mais de 24 h" in sem and "*5* prazos foram concluídos sem peça" in sem, sem
 assert len(sem) < 4096
 assert SEGREDO not in s6.getvalue()
 z7 = FakeZaia(ja_hoje=())

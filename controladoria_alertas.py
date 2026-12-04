@@ -166,7 +166,12 @@ def linha_pub(x):
     p = x["pub"]
     cad = _data(p.get("dataCadastro") or p.get("dataDisponibilizacao"))
     onde = _texto(p.get("varaDescricao") or p.get("orgao"))[:60]
-    return f"• {cad:%d/%m} · Proc. {p.get('numProcesso') or 's/ número'} · {onde} (há {x['dias']} dias)"
+    onde = controladoria.nome_proprio(onde) if onde == onde.upper() else onde
+    partes = [n.strip() for n, _ in secretaria.RE_PARTE_PUB.findall(p.get("conteudoPublicacao") or "")][:2]
+    quem = f" ({controladoria.nome_proprio(' x '.join(partes))})" if partes else ""
+    proc = f"processo {p['numProcesso']}" if p.get("numProcesso") else "publicação sem número de processo"
+    return (f"• {proc[0].upper() + proc[1:]}{quem}" + (f", {onde}" if onde else "")
+            + f": publicação de {cad:%d/%m}, parada há {x['dias']} dias.")
 
 
 # ---------------------------------------------------------------- 4. confirmação de protocolo
@@ -245,12 +250,15 @@ def protocolos_sem_peca(ej, inicio, fim, drive, ja=()):
 
 
 def linha_prot(item, situacao):
+    """Sem código desde 04/12: quem evita repetir o aviso é o estado (controladoria_alertas no banco/arquivo); a marca
+    antiga "🔖 PZ-n" de mensagens já enviadas continua sendo lida."""
     concl = _data(item.get("data_conclusao"))
-    cliente = _texto(item.get("nome_cliente")).title() or "sem cliente"
-    desc = (secretaria.texto_da_descricao(item.get("descricao")) or "").splitlines()
-    desc = _texto(desc[0] if desc else "")[:90]
-    obs = " · _pasta do cliente não achada no Drive_" if situacao == "sem_pasta" else ""
-    return f"• concluído {concl:%d/%m} · {cliente} · {desc}{obs} 🔖 PZ-{item.get('id')}"
+    cliente = controladoria.nome_proprio(item.get("nome_cliente")) or "Sem cliente vinculado"
+    acao, proc = controladoria.assunto(item)
+    obs = (" Também não achei a pasta do cliente no Drive." if situacao == "sem_pasta" else "")
+    return (f"• *{cliente}*: {acao}" + (f" (processo {proc})" if proc else "")
+            + f". Foi concluído no EasyJur em {concl:%d/%m}, mas não achei peça nova na pasta do cliente nem no GED."
+            + obs)
 
 
 def resp_do_prazo(item):
@@ -265,24 +273,29 @@ def _lista(linhas):
 
 def mensagem_dia(adv_id, hoje, pubs, escalonadas, prots, nomes):
     blocos = []
+    natural = controladoria.secretario_no_ar()
     if pubs:
-        blocos.append("⏳ *Publicações sem LIDA nem PRAZO* (há mais de 24 h)\n" + _lista([linha_pub(x) for x in pubs])
-                      + "\n_Responda LIDA ou PRAZO no resumo das 7h30, ou trate na tela de Publicações._")
+        blocos.append("⏳ *Publicações sem leitura e sem prazo* (há mais de 24 h)\n" + _lista([linha_pub(x) for x in pubs])
+                      + ("\n_Me diga o que fazer com cada uma, do seu jeito (por exemplo: \"a do processo 0001234 é só "
+                         "ciência\", \"cadastra o prazo de contestação\" ou \"essa não é minha\") que eu cuido no "
+                         "EasyJur._" if natural else
+                         "\n_Responda LIDA ou PRAZO no resumo das 7h30, ou trate na tela de Publicações._"))
     if escalonadas:
         por = {}
         for x in escalonadas:
             por.setdefault(x["dono"], []).append(x)
         partes = [f"👤 *{nomes.get(k, 'Sem dono')}*\n" + _lista([linha_pub(x) for x in v])
                   for k, v in sorted(por.items(), key=lambda kv: nomes.get(kv[0], ""))]
-        blocos.append("🔺 *Paradas há mais de 48 h* (já avisadas ao responsável)\n" + "\n".join(partes))
+        blocos.append("🔺 *Paradas há mais de 48 h* (a responsável já foi avisada)\n" + "\n".join(partes))
     if prots:
-        blocos.append("📁 *Protocolo a confirmar* (prazo concluído sem peça nova na pasta do cliente nem no GED)\n"
-                      + _lista([linha_prot(i, s) for i, s in prots])
-                      + "\n_Se já protocolou, salve a peça na pasta do cliente no Drive. Este aviso vem uma vez só._")
+        blocos.append("📁 *Protocolo a confirmar*\n" + _lista([linha_prot(i, s) for i, s in prots])
+                      + "\n_Se já protocolou, é só salvar a peça na pasta do cliente no Drive."
+                      + (" Se o prazo foi concluído por engano, me diga que eu reabro." if natural else "")
+                      + " Este aviso vem uma vez só._")
     if not blocos:
         return None
     adv = ADVOGADOS[adv_id]
-    partes = controladoria.em_partes(f"{INICIO_DIA} de {hoje:%d/%m}*", f"_{adv['nome']}, o que ainda espera você:_",
+    partes = controladoria.em_partes(f"{INICIO_DIA} de {hoje:%d/%m}*", f"{adv['nome']}, isto ainda espera por você:",
                                      blocos, "")
     return [p.rstrip() for p in partes]
 
@@ -347,21 +360,30 @@ def mensagem_semana(hoje, cumpridos, vencidos, sem_resp, paradas, prots, nao_con
     for x in paradas:
         por_dono[x["dono"]] = por_dono.get(x["dono"], 0) + 1
     quem = ", ".join(f"{nomes.get(k, '?')} {n}" for k, n in sorted(por_dono.items(), key=lambda kv: -kv[1]))
-    linhas = [f"{INICIO_SEMANA} de {segunda:%d/%m} a {hoje:%d/%m}*", "_Dr. Lucas, o resumo da controladoria:_", "",
-              f"✅ Prazos cumpridos: *{len(cumpridos)}*" + (f" ({atraso} depois da data fatal)" if atraso else ""),
-              f"🔴 Vencidos em aberto: *{len(vencidos)}*",
-              f"⚠️ Sem responsável: *{len(sem_resp)}*",
-              f"⏳ Publicações paradas há mais de 24 h: *{len(paradas)}*" + (f" ({quem})" if quem else ""),
-              f"📁 Protocolo sem peça na pasta: *{len(prots)}*"
-              + (f" (+{nao_conf} sem conferir: ponte do Drive desatualizada)" if nao_conf else "")]
+    def n(qtd, um, varios):
+        return f"*{qtd}* {um if qtd == 1 else varios}"
+    frase = [f"Nesta semana foram cumpridos {n(len(cumpridos), 'prazo', 'prazos')}"
+             + (f", {atraso} depois da data fatal" if atraso else "") + ".",
+             f"Ficaram {n(len(vencidos), 'prazo vencido', 'prazos vencidos')} em aberto e "
+             f"{n(len(sem_resp), 'prazo', 'prazos')} sem responsável.",
+             f"Há {n(len(paradas), 'publicação parada', 'publicações paradas')} há mais de 24 h"
+             + (f" ({quem})" if quem else "") + ".",
+             f"E {n(len(prots), 'prazo foi concluído', 'prazos foram concluídos')} sem peça nova na pasta do cliente"
+             + (f" (outros {nao_conf} não deu para conferir, porque a ponte do Drive está desatualizada)" if nao_conf
+                else "") + "."]
+    linhas = [f"{INICIO_SEMANA} de {segunda:%d/%m} a {hoje:%d/%m}*", "Dr. Lucas, o resumo da semana da controladoria.",
+              "", " ".join(frase)]
     if vencidos:
-        linhas += ["", "🔴 *Vencidos*"] + [controladoria.linha(i) + f" · {nomes.get(i.get('id_advogado'), _texto(i.get('advogado')) or 'sem responsável')}"
-                                         for i in sorted(vencidos, key=lambda i: str(i.get("data_fim")))[:8]]
+        linhas += ["", "🔴 *Vencidos em aberto*"] + [
+            controladoria.linha(i) + f" Responsável: {nomes.get(i.get('id_advogado'), _texto(i.get('advogado')) or 'ninguém')}."
+            for i in sorted(vencidos, key=lambda i: str(i.get("data_fim")))[:8]]
         if len(vencidos) > 8:
-            linhas.append(f"_… e mais {len(vencidos) - 8} (lista completa no quadro diário)._")
+            linhas.append(f"_… e mais {len(vencidos) - 8}, que aparecem no quadro de cada manhã._")
     if prots:
-        linhas += ["", "📁 *Protocolo sem peça*"] + [linha_prot(i, s) for i, s in prots[:8]]
-    return "\n".join(linhas)
+        linhas += ["", "📁 *Concluídos sem peça na pasta*"] + [linha_prot(i, s) for i, s in prots[:8]]
+    linhas += ["", "_Se quiser que eu dê baixa, mude uma data ou troque o responsável de algum, é só me dizer aqui._"
+               if controladoria.secretario_no_ar() else ""]
+    return "\n".join(linhas).rstrip()
 
 
 def rodada_semana(zaia, ej, hoje, drive, enviar=True, agora=None):

@@ -329,23 +329,34 @@ def f_agenda(s, adv, a):
 
 
 def f_prazos(s, adv, a):
+    """Prazos abertos (ou concluídos nos últimos 15 dias, para reabrir), com o agenda_id que as ações usam."""
+    import controladoria
     quem = a.get("advogado") or adv
     hoje = datetime.now(BRT).date()
     dias = max(0, min(int(a.get("dias") or 7), 60))
-    args = {"tipo": "PRAZO", "page_size": 100, "data_interna_inicio": (hoje - timedelta(days=30)).isoformat(),
-            "data_interna_fim": (hoje + timedelta(days=dias)).isoformat()}
+    if a.get("concluidos"):
+        args = {"tipo": "PRAZO", "page_size": 100, "status": "C",
+                "data_conclusao_inicio": (hoje - timedelta(days=15)).isoformat(), "data_conclusao_fim": hoje.isoformat()}
+    else:
+        args = {"tipo": "PRAZO", "page_size": 100, "data_interna_inicio": (hoje - timedelta(days=30)).isoformat(),
+                "data_interna_fim": (hoje + timedelta(days=dias)).isoformat()}
     if quem != "todos":
         args["id_responsavel_qualquer"] = EQUIPE_EASYJUR.get(quem, ADVS[adv]["easyjur"])
+    if (a.get("cliente") or "").strip():
+        args["cliente_nome"] = a["cliente"].strip()
     saida = []
     for i in _lista(s.ej("list_agenda", **args)):
-        if i.get("status") in ("C", "S"):
+        if i.get("status") == "S" or (i.get("status") == "C" and not a.get("concluidos")):
             continue
+        o_que, proc = controladoria.assunto(i)
         saida.append({"agenda_id": i.get("id"), "interno": i.get("data"), "fatal": i.get("data_fim"),
-                      "processo": i.get("n_processo") or _texto_campo(i.get("processo")),
-                      "cliente": _texto_campo(i.get("cliente"))[:60],
-                      "descricao": re.sub(r"<[^>]+>", " ", str(i.get("descricao") or ""))[:160]})
+                      "status": {"C": "concluído"}.get(i.get("status"), "aberto"),
+                      "cliente": (i.get("nome_cliente") or "")[:60], "processo": proc, "o_que": o_que,
+                      "responsavel": NOMES_EASYJUR.get(i.get("id_advogado")) or i.get("advogado") or "ninguém",
+                      "descricao": mascarar(re.sub(r"<[^>]+>", " ", str(i.get("descricao") or "")))[:200]})
     saida.sort(key=lambda x: str(x["interno"]))
-    return saida or "nenhum prazo aberto nesse período"
+    return saida or ("nenhum prazo concluído nos últimos 15 dias" if a.get("concluidos")
+                     else "nenhum prazo aberto nesse período")
 
 
 def f_pessoa_easyjur(s, adv, a):
@@ -462,9 +473,12 @@ def f_remover_licao(s, adv, a, e, agora):
 
 # ------------------------------------------------------------------ plano (só com o "sim")
 TIPOS_ACAO = ("mensagem_cliente", "compromisso", "tarefa", "etiqueta", "nota", "lancamento", "salvar_contato",
-              "contrato_zapsign", "atualizar_processo")
+              "contrato_zapsign", "atualizar_processo", "prazo", "publicacao")
+# prazo e publicacao (04/12): respostas livres à controladoria (lembretes de prazo e resumo das 7h30)
 # atualizar_processo (03/12, Dr. Lucas): fase, arquivamento e nota nas observações do processo, só com o "sim"
 import fase_processual  # noqa: E402  (os mesmos códigos de fase_atual da rotina diária)
+import secretaria as _sec  # noqa: E402
+_WF_NOMES = tuple(_sec.WORKFLOWS.values())   # tabela de prazos aprovada (28/11); o número fica com o programa
 FASES_PROCESSO = fase_processual.FASES
 LINK_CONTRATO = "Aqui está o seu contrato"  # a mesma frase do fechador: é por ela que ele confere a assinatura
 AREAS_KIT = {"civel": "Direito Civil e do Consumidor", "tributario": "Direito Tributário", "familia": "Direito de Família"}
@@ -518,6 +532,312 @@ def linha_ficha(acao, adv):
     return " · ".join(partes)
 
 
+# ------------------------------------------------------------------ controladoria (04/12, sem códigos)
+# Respostas livres aos lembretes de prazo ("já protocolei o da Maria", "passa para sexta", "esse não é meu") e ao
+# resumo das 7h30 ("pode cadastrar o 1", "o 2 é só ciência"). O modelo propõe; o código executa no "sim", com o
+# mesmo programa dos comandos antigos (secretaria.Execucao), que continuam valendo como reserva.
+O_QUE_PRAZO = ("dar_baixa", "reabrir", "mudar_datas", "trocar_responsavel")
+O_QUE_PUB = ("cadastrar_sugerido", "cadastrar_outro", "lancar_datas", "tarefa", "marcar_lida", "manter",
+             "avisar_cliente")
+NOMES_EASYJUR = {344268: "Dr. Lucas", 344269: "Dra. Danielle", 378457: "Dra. Fernanda", 354290: "Thalyta",
+                 372515: "Dra. Diva"}
+
+
+def _adv_secretaria(adv):
+    import secretaria
+    return next((a for a in secretaria.ADVOGADAS_RESUMO + [secretaria.DR_LUCAS] if a["chave"] == adv), None)
+
+
+def itens_resumo(s, adv, agora=None):
+    """(quando, {item: {...}}) do resumo das 7h30 vigente no privado do advogado (cache de 60 s por advogado)."""
+    import matinal
+    import secretaria
+    agora = agora or fin._estado.get("agora") or datetime.now(timezone.utc)
+    cache = _estado.setdefault("resumos", {}).get(adv)
+    if cache and (agora - cache[0]).total_seconds() < 60:
+        return cache[1], cache[2]
+    _, msgs = s.conversa(ADVS[adv]["tel"])
+    msgs = matinal.expandir(msgs)
+    em, itens = secretaria.resumo_vigente(msgs, iso(agora + timedelta(seconds=1)))
+    _estado["resumos"][adv] = (agora, em, itens, msgs)
+    return em, itens
+
+
+def rascunhos_resumo(s, adv, agora=None):
+    """({item: {nome, tel, texto}}, enviados) dos rascunhos "📲 Para o cliente" vigentes (os mesmos do comando CLIENTE)."""
+    import secretaria
+    agora = agora or fin._estado.get("agora") or datetime.now(timezone.utc)
+    _estado.setdefault("resumos", {}).pop(adv, None)   # sempre a conversa de agora: nunca reenviar um aviso que já saiu
+    itens_resumo(s, adv, agora)
+    msgs = _estado["resumos"][adv][3]
+    return secretaria.rascunhos_vigentes(msgs, iso(agora + timedelta(seconds=1)))
+
+
+def _pub_do_processo(s, numero):
+    """Publicação pendente (a matriz) de um processo, para o item que não está no resumo (publicação parada)."""
+    r = _lista(s.ej("list_publicacoes", numProcesso=numero, status="A", page_size=20))
+    r = [p for p in r if p.get("status") == "A" and not p.get("lida")]
+    if not r:
+        return None
+    return next((p for p in r if not p.get("codPublicacaoVinculada")), r[0])
+
+
+def _texto_item(it):
+    return " · ".join(it.get("resumo") or [])[:220] or it.get("processo") or ""
+
+
+def _ddmm(d):
+    import controladoria
+    return f"{controladoria._data(d):%d/%m}" if controladoria._data(d) else "?"
+
+
+def validar_prazo(s, acao, adv):
+    import controladoria
+    o = acao.get("o_que")
+    if o not in O_QUE_PRAZO:
+        raise ValueError(f"o_que inválido para prazo: use {', '.join(O_QUE_PRAZO)}")
+    if not acao.get("agenda_id"):
+        raise ValueError("falta o agenda_id (ache o prazo com a ferramenta prazos)")
+    a = (s.ej("get_agenda", agenda_id=int(acao["agenda_id"])) or {}).get("data") or {}
+    if not a:
+        raise ValueError("prazo não encontrado no EasyJur")
+    if a.get("tipo") not in ("PRAZO", "TAREFA"):
+        raise ValueError("esse item da agenda não é prazo nem tarefa: use a ação compromisso")
+    st = a.get("status")
+    if o == "dar_baixa" and st in ("C", "S"):
+        raise ValueError("esse prazo já está concluído ou cancelado no EasyJur")
+    if o == "reabrir" and st != "C":
+        raise ValueError("esse prazo não está concluído, não há o que reabrir")
+    interna, fatal = controladoria._data(a.get("data")), controladoria._data(a.get("data_fim"))
+    if o == "mudar_datas":
+        if not (acao.get("interno") or acao.get("fatal")):
+            raise ValueError("diga a nova data interna e/ou a nova data fatal")
+        ni = datetime.strptime(_data_iso(acao["interno"]), "%Y-%m-%d").date() if acao.get("interno") else interna
+        nf = datetime.strptime(_data_iso(acao["fatal"]), "%Y-%m-%d").date() if acao.get("fatal") else fatal
+        if ni and nf and ni > nf:
+            raise ValueError(f"a data interna ({ni:%d/%m}) ficaria depois da fatal ({nf:%d/%m}): pergunte ao advogado")
+    if o == "trocar_responsavel":
+        if acao.get("advogado") not in EQUIPE_EASYJUR:
+            raise ValueError("diga para quem passa o prazo (advogado)")
+        if EQUIPE_EASYJUR[acao["advogado"]] == a.get("id_advogado"):
+            raise ValueError("o prazo já está com essa pessoa")
+    o_que, proc = controladoria.assunto(a)
+    cliente = controladoria.nome_proprio(a.get("nome_cliente")) or "sem cliente vinculado"
+    acao["_resumo"] = (f"{o_que} de *{cliente}*" + (f" (processo {proc})" if proc else "")
+                       + f", interno {_ddmm(a.get('data'))}, fatal {_ddmm(a.get('data_fim'))}, com "
+                       + (NOMES_EASYJUR.get(a.get("id_advogado")) or controladoria._texto(a.get("advogado")) or "ninguém"))
+
+
+def validar_publicacao(s, acao, adv):
+    import secretaria
+    o = acao.get("o_que")
+    if o not in O_QUE_PUB:
+        raise ValueError(f"o_que inválido para publicacao: use {', '.join(O_QUE_PUB)}")
+    if bool(acao.get("item")) == bool(acao.get("processo_numero")):
+        raise ValueError("diga o item do resumo das 7h30 OU o número do processo (um dos dois)")
+    if acao.get("item"):
+        if not _adv_secretaria(adv) or adv == "lucas":
+            raise ValueError("o Dr. Lucas não recebe o resumo das 7h30: use o número do processo")
+        num = secretaria.num_item(str(acao["item"]))
+        _, itens = itens_resumo(s, adv)
+        it = itens.get(num)
+        if not it:
+            raise ValueError(f"não há item {num} no resumo das 7h30 dos últimos 4 dias"
+                             + (f" (itens: {', '.join(itens)})" if itens else ""))
+        acao["item"] = num
+        acao["_resumo"] = _texto_item(it)
+        tipo = it["ref"][0]
+        if o == "avisar_cliente":   # o texto que vai é o rascunho do resumo (ou o que o advogado ditou), só com o "sim"
+            rascunhos, enviados = rascunhos_resumo(s, adv)
+            r = rascunhos.get(num)
+            if not r:
+                raise ValueError("esse item não tem aviso ao cliente no resumo (cliente sem celular no cadastro?): "
+                                 "diga isso ao advogado")
+            if num in enviados:
+                raise ValueError("o aviso desse item já foi enviado ao cliente")
+            texto = (acao.get("texto") or "").strip() or r["texto"]
+            if not texto or "⟨" in texto:
+                raise ValueError("o rascunho tem trecho a completar (⟨ ⟩): pergunte ao advogado o que pôr")
+            acao["_cliente"], acao["_texto"] = r["nome"], texto
+            return
+    elif o == "avisar_cliente":
+        raise ValueError("aviso ao cliente só pelo item do resumo das 7h30; fora dele, use mensagem_cliente")
+    else:
+        numero = re.sub(r"[^\d.\-]", "", str(acao["processo_numero"]))
+        if len(re.sub(r"\D", "", numero)) < 15:
+            raise ValueError("número de processo incompleto: use o número inteiro, como está no aviso")
+        if o == "cadastrar_sugerido":
+            raise ValueError("publicação fora do resumo não tem prazo sugerido: use cadastrar_outro (workflow da "
+                             "lista) ou lancar_datas")
+        p = _pub_do_processo(s, numero)
+        if not p and o not in ("lancar_datas", "tarefa"):
+            raise ValueError("não achei publicação pendente desse processo no EasyJur")
+        acao["processo_numero"] = numero
+        acao["_ref"] = ["P", str(p["codPublicacao"])] if p else ["E", numero]
+        acao["_resumo"] = f"processo {numero}" + (f", publicação de {_ddmm(p.get('dataDisponibilizacao'))}" if p else "")
+        tipo = acao["_ref"][0]
+    if o in ("cadastrar_sugerido", "cadastrar_outro") and tipo != "P":
+        raise ValueError("só publicação do EasyJur tem prazo calculado pelo workflow; para andamento ou aviso do PJe "
+                         "use lancar_datas (com a data fatal que o advogado disser) ou tarefa")
+    if o == "cadastrar_outro" and not secretaria.workflow_por_nome(acao.get("workflow")):
+        raise ValueError("workflow fora da tabela: use um dos nomes da lista")
+    if o == "cadastrar_sugerido" and acao.get("item"):
+        _, itens = itens_resumo(s, adv)
+        if not itens[acao["item"]].get("workflow"):
+            raise ValueError("esse item veio sem prazo sugerido: pergunte qual é o prazo (workflow da lista) ou as datas")
+    if o == "lancar_datas":
+        if not acao.get("fatal"):
+            raise ValueError("falta a data fatal (nunca calcule: pergunte ao advogado)")
+        f = _data_iso(acao["fatal"])
+        if acao.get("interno") and _data_iso(acao["interno"]) > f:
+            raise ValueError("a data interna ficaria depois da fatal: pergunte ao advogado")
+    if o == "tarefa" and not (acao.get("data") and (acao.get("texto") or "").strip()):
+        raise ValueError("tarefa precisa de data e do que fazer")
+
+
+def descrever_prazo(acao):
+    r = acao.get("_resumo", "prazo")
+    o = acao["o_que"]
+    if o == "dar_baixa":
+        return f"Dar baixa (concluir) no EasyJur: {r}" + (f". Nota: _{acao['texto']}_" if acao.get("texto") else "")
+    if o == "reabrir":
+        return f"Reabrir no EasyJur o prazo {r}"
+    if o == "mudar_datas":
+        novas = ", ".join(x for x in (f"interno → *{_data_br(acao['interno'])[:5]}*" if acao.get("interno") else "",
+                                      f"fatal → *{_data_br(acao['fatal'])[:5]}*" if acao.get("fatal") else "") if x)
+        return f"Mudar as datas no EasyJur ({novas}): {r}"
+    return f"Passar para {NOMES_EASYJUR.get(EQUIPE_EASYJUR[acao['advogado']], acao['advogado'])} o prazo {r}"
+
+
+def descrever_publicacao(acao):
+    import secretaria
+    r = acao.get("_resumo", "")
+    o = acao["o_que"]
+    if o == "avisar_cliente":
+        return f"Enviar ao cliente *{acao['_cliente']}*, com a sua assinatura: \"{acao['_texto']}\""
+    if o == "cadastrar_sugerido":
+        return f"Cadastrar no EasyJur o prazo sugerido (o EasyJur calcula as datas): {r}"
+    if o == "cadastrar_outro":
+        wf = secretaria.WORKFLOWS[secretaria.workflow_por_nome(acao["workflow"])]
+        return f"Cadastrar no EasyJur o prazo de *{wf.lower()}* (o EasyJur calcula as datas): {r}"
+    if o == "lancar_datas":
+        return (f"Lançar prazo no EasyJur com fatal *{_data_br(acao['fatal'])[:5]}*"
+                + (f" e interno *{_data_br(acao['interno'])[:5]}*" if acao.get("interno")
+                   else " (interno 2 dias úteis antes)") + (f", \"{acao['texto']}\"" if acao.get("texto") else "")
+                + f": {r}")
+    if o == "tarefa":
+        return f"Criar tarefa no EasyJur para {_data_br(acao['data'])[:5]}, \"{acao['texto']}\": {r}"
+    if o == "marcar_lida":
+        return f"Marcar como lida no EasyJur (sem prazo): {r}"
+    return f"Manter para amanhã (volta no resumo): {r}"
+
+
+def executar_prazo(s, acao, adv):
+    aid = int(acao["agenda_id"])
+    o = acao["o_que"]
+    hoje = datetime.now(BRT)
+    if o == "dar_baixa":
+        nota = f"Concluído pelo WhatsApp ({ADVS[adv]['nome']}, {hoje:%d/%m/%Y})" + (
+            f": {acao['texto'].strip()}" if (acao.get("texto") or "").strip() else "")
+        s.ej("update_agenda", agenda_id=aid, status="C", resolucao=nota)
+        esperado = "C"
+    elif o == "reabrir":
+        s.ej("update_agenda", agenda_id=aid, status="A")
+        esperado = "A"
+    elif o == "mudar_datas":
+        args = {}
+        if acao.get("interno"):
+            args["data"] = _data_iso(acao["interno"])
+        if acao.get("fatal"):
+            args["data_fim"] = _data_iso(acao["fatal"])
+        s.ej("update_agenda", agenda_id=aid, **args)
+        esperado = None
+    else:
+        s.ej("update_agenda", agenda_id=aid, id_advogado=EQUIPE_EASYJUR[acao["advogado"]])
+        esperado = None
+    depois = (s.ej("get_agenda", agenda_id=aid) or {}).get("data") or {}   # confere no EasyJur (regra de 23/10)
+    if esperado and depois.get("status") != esperado:
+        raise RuntimeError("mandei ao EasyJur, mas ele ainda mostra o prazo como estava; confira pela tela")
+    if o == "dar_baixa":
+        return f"baixa dada no EasyJur: {acao.get('_resumo', 'prazo')}"
+    if o == "reabrir":
+        return f"prazo reaberto no EasyJur: {acao.get('_resumo', 'prazo')}"
+    if o == "mudar_datas":
+        return f"datas novas no EasyJur: interno {_ddmm(depois.get('data'))}, fatal {_ddmm(depois.get('data_fim'))}"
+    return f"prazo passado para {NOMES_EASYJUR.get(depois.get('id_advogado'), acao['advogado'])} no EasyJur"
+
+
+def executar_publicacao(s, acao, adv):
+    import secretaria
+    agora = fin._estado.get("agora") or datetime.now(timezone.utc)
+    hoje = agora.astimezone(BRT).date()
+    advs = _adv_secretaria(adv)
+    if acao.get("item"):
+        em, itens = itens_resumo(s, adv, agora)
+        num = acao["item"]
+        if num not in itens:
+            raise RuntimeError("esse item não está mais no resumo vigente")
+    else:
+        em, num = None, "1"
+        itens = {"1": {"ref": tuple(acao["_ref"]), "processo": acao["processo_numero"], "workflow": None}}
+    o = acao["o_que"]
+    rascunhos, enviados = rascunhos_resumo(s, adv, agora) if o == "avisar_cliente" else ({}, set())
+    exe = secretaria.Execucao(lambda: s.ej_cliente(), advs, hoje, itens, s.zaia, rascunhos, enviados, resumo_em=em)
+    exe.natural, exe.agora = True, agora
+    exe.cmd = {"marcar_lida": "LIDA", "manter": "MANTER", "lancar_datas": "PRAZO", "tarefa": "TAREFA",
+               "avisar_cliente": "CLIENTE"}.get(o, "OK")
+    if o == "avisar_cliente":
+        exe.enviar_cliente(num, acao["_texto"])
+        _estado.get("resumos", {}).pop(adv, None)   # o próximo pedido relê a conversa (o aviso já saiu)
+    elif o == "cadastrar_sugerido":
+        exe.ok_um(num)
+    elif o == "cadastrar_outro":
+        exe.ok_um(num, secretaria.workflow_por_nome(acao["workflow"]))
+    elif o == "lancar_datas":
+        interno = f" interno {_data_br(acao['interno'])}" if acao.get("interno") else ""
+        exe.prazo_ou_tarefa("PRAZO", f"PRAZO {num} fatal {_data_br(acao['fatal'])}{interno} {acao.get('texto') or ''}")
+    elif o == "tarefa":
+        exe.prazo_ou_tarefa("TAREFA", f"TAREFA {num} {_data_br(acao['data'])} {acao['texto']}")
+    elif o == "marcar_lida":
+        exe.lida(num)
+    else:
+        exe.manter(num)
+    if exe.decisoes:   # base de decisões da controladoria (ramo sinal), como nos comandos antigos
+        try:
+            import controladoria_decisoes
+            controladoria_decisoes.anotar(exe.decisoes, _log)
+        except Exception as erro:
+            _log(f"decisões não anotadas: {type(erro).__name__}")
+    texto = "\n".join(exe.linhas).strip() or "feito"
+    if any(l.startswith(("⚠️", "❓")) for l in exe.linhas):
+        raise RuntimeError(re.sub(r"^(⚠️|❓)\s*", "", texto))
+    return re.sub(r"^(✅|ℹ️)\s*", "", texto)
+
+
+def contexto_controladoria(adv, msgs, agora):
+    """Itens do resumo das 7h30 vigente, para o modelo entender "o 1", "o do João", "todas"."""
+    if adv == "lucas":
+        return []
+    import matinal
+    import secretaria
+    em, itens = secretaria.resumo_vigente(matinal.expandir(msgs), iso(agora + timedelta(seconds=1)))
+    if not itens:
+        return []
+    corte = iso(agora + timedelta(seconds=1))
+    rascunhos, enviados = secretaria.rascunhos_vigentes(matinal.expandir(msgs), corte)
+    tipos = {"P": "publicação", "A": "andamento", "E": "só no PJe"}
+    linhas = [f"ITENS DO RESUMO DAS 7H30 DE {em.astimezone(BRT):%d/%m} (use o número do item na ação publicacao):"]
+    for num, it in itens.items():
+        wf = it.get("workflow")
+        sug = (f"prazo sugerido: {secretaria.WORKFLOWS.get(wf[0]) or wf[1]}" if wf else
+               {"so_ciencia": "só ciência", "sem_workflow": "sem prazo sugerido"}.get(it.get("sugestao"), "sem sugestão"))
+        r = rascunhos.get(num)
+        aviso = ("" if not r else f" · aviso ao cliente {r['nome']} já enviado" if num in enviados else
+                 f" · tem aviso pronto ao cliente {r['nome']}: \"{r['texto'][:160]}\"")
+        linhas.append(f"- item {num} ({tipos.get(it['ref'][0], '?')}): {_texto_item(it)} · {sug}{aviso}")
+    return linhas + [""]
+
+
 def validar_acao(s, acao, adv, acoes=()):
     t = acao.get("tipo")
     if t not in TIPOS_ACAO:
@@ -528,6 +848,10 @@ def validar_acao(s, acao, adv, acoes=()):
         raise ValueError("lançamento é no grupo Financeiro Escritório ou no privado")
     if t == "lancamento":
         fin.validar(acao, acoes)
+    elif t == "prazo":
+        validar_prazo(s, acao, adv)
+    elif t == "publicacao":
+        validar_publicacao(s, acao, adv)
     elif t == "mensagem_cliente":
         contato_info(s, acao["contato_id"])
         if not (acao.get("texto") or "").strip():
@@ -596,6 +920,10 @@ def descrever(acao, adv):
     t = acao["tipo"]
     if t == "lancamento":
         return fin.descrever(acao)
+    if t == "prazo":
+        return descrever_prazo(acao)
+    if t == "publicacao":
+        return descrever_publicacao(acao)
     nome = (_estado["contatos"].get(acao.get("contato_id") or "", {}).get("nome")
             or (acao.get("nome") or "").strip() or "cliente")
     if t == "mensagem_cliente":
@@ -765,6 +1093,10 @@ def executar_acao(s, acao, adv, plano_id, ordem):
         return f"contato {nome} salvo na Za.Ia"
     if t == "atualizar_processo":
         return atualizar_processo(s, acao, adv)
+    if t == "prazo":
+        return executar_prazo(s, acao, adv)
+    if t == "publicacao":
+        return executar_publicacao(s, acao, adv)
     if t == "etiqueta":
         f = "remover_etiqueta_contato" if acao.get("acao") == "tirar" else "adicionar_etiqueta_contato"
         s.zaia.chamar(f, contatoId=acao["contato_id"], etiquetaNome=acao["etiqueta"])
@@ -801,6 +1133,7 @@ def atualizar_processo(s, acao, adv):
 
 
 def executar_plano(s, adv, plano, e=None, agora=None, aprovado_por=None):
+    fin._estado["agora"] = agora or datetime.now(timezone.utc)
     linhas = []
     fins = [a for a in plano["acoes"] if a.get("tipo") == "lancamento"]
     if fins:  # todos os lançamentos do plano viram UMA aprovação ao robô do EasyJur (um F, sem o advogado ver)
@@ -955,6 +1288,38 @@ COMO VOCÊ TRABALHA
   chega sem transcrição: peça para escreverem ou mandarem o áudio no privado do escritório.
 - GRUPO "FINANCEIRO ESCRITÓRIO": lá você só trata financeiro (só ação lancamento); conversa entre eles que não é pedido nem
   pergunta de financeiro: não responda nada (texto vazio).
+- CONTROLADORIA (04/12, sem códigos): as mensagens "📌 Controladoria" (lembretes de prazo de hoje, do próximo dia útil e
+  de 3 dias úteis, vencidos, quadro geral do Dr. Lucas, publicações paradas, protocolo a confirmar, resumo da semana) e o
+  resumo "Bom dia, Dra." das 7h30 (publicações e andamentos numerados, com o prazo sugerido) chegam em texto comum, e o
+  advogado responde do jeito dele. Você entende e propõe; o programa faz no EasyJur depois do "sim".
+  * Prazo que JÁ ESTÁ no EasyJur (lembrete, quadro, protocolo a confirmar): ache com a ferramenta prazos (cliente = parte
+    do nome; advogado "todos" quando for o Dr. Lucas, que é o controlador, ou quando o prazo for de outra pessoa;
+    concluidos=true para achar um já concluído) e proponha a ação prazo com o agenda_id:
+    "já protocolei", "já fiz", "pode dar baixa", "pode concluir" → dar_baixa (texto = o que ele disse, se acrescentar algo);
+    "foi concluído por engano", "ainda não protocolei" (no aviso de protocolo) → reabrir;
+    "passa para sexta", "muda para dia 10", "me dá até quarta" → mudar_datas, mexendo SÓ na data interna, a não ser que
+    ele diga claramente que a data FATAL está errada; a interna nunca fica depois da fatal (se ele pedir isso, avise que
+    passa do fatal e pergunte); "esse não é meu", "é da Fernanda" → trocar_responsavel para quem ele disser; se não disser
+    de quem é, pergunte. Dois prazos do mesmo cliente e não ficou claro qual: pergunte, mostrando os dois.
+  * Publicação ou andamento do resumo das 7h30 (veja ITENS DO RESUMO DAS 7H30; "o 1", "o do João", "a da Maria", "todas")
+    ou publicação parada do aviso da tarde (pelo número do processo, em processo_numero): proponha a ação publicacao:
+    "pode cadastrar", "ok", "pode lançar", "cadastra o 1 e o 3" → cadastrar_sugerido (o EasyJur calcula as datas pelo
+    prazo sugerido; você NUNCA calcula prazo); "é contestação", "cadastra como réplica" → cadastrar_outro com o workflow
+    da lista; "o prazo é dia 15, interno dia 12" → lancar_datas (fatal obrigatório e dito por ele; interno opcional, o
+    padrão é 2 dias úteis antes); "é só ciência", "já li", "pode marcar como lida", "não precisa de prazo" → marcar_lida;
+    "deixa para amanhã", "mantém" → manter; "cria uma tarefa para dia 10: pedir documento" → tarefa (data e texto).
+    Uma ação por item (em "todas", uma para cada item do resumo). Item sem prazo sugerido e ele disse só "ok": pergunte
+    qual é o prazo ou as datas. Andamento (A1...) e item só do PJe não têm prazo sugerido: só marcar_lida, manter,
+    lancar_datas ou tarefa. "Esse não é meu" numa publicação: pergunte se é de outra advogada (aí mande um recado a ela,
+    com o processo e o que foi publicado) ou se a publicação nem é do escritório (aí marcar_lida).
+  * Aviso ao cliente pronto no resumo ("tem aviso pronto ao cliente" na lista de itens): "manda o aviso do 1", "pode
+    avisar a Maria", "avisa o cliente" → ação publicacao com o_que avisar_cliente e o item; o texto que vai é o do
+    rascunho. Se ele pedir mudança no texto, ponha o texto inteiro já mudado em texto. Rascunho com trecho ⟨ ⟩: pergunte
+    o que pôr. Nada vai ao cliente sem o "sim" dele ao plano.
+  * Datas: confira o dia da semana no cabeçalho ("sexta" = a próxima sexta). Na resposta, fale do cliente e do processo,
+    nunca de número de item, de workflow ou de agenda_id.
+  * Os comandos antigos (OK 2, LIDA 1 3, PRAZO 2 fatal 13/10, MANTER 2) quem executa é o programa; se chegarem a você no
+    meio de um texto, trate como o mesmo pedido em português.
 - Arquivos no Drive (mover, salvar em pasta): ainda não consigo; diga isso em uma linha e sugira o comando PASTA do aviso
   de documento, quando existir.
 - APRENDER (vale também no financeiro e no grupo): se o advogado corrigir você ("não foi isso", "errado", "não pedi isso",
@@ -998,7 +1363,10 @@ ACAO = {"type": "object", "additionalProperties": False, "required": ["tipo"], "
     "contrato_id": S, "honorarios_iniciais": S, "honorarios_exito": S, "objeto": S, "fases": S, "areas": S,
     "tipo_processo": {"type": "string", "enum": list(fin.TIPOS_PROCESSO)}, "rateio": S,
     # atualizar_processo (capa do processo no EasyJur)
-    "fase": {"type": "string", "enum": list(FASES_PROCESSO)}, "arquivar": B, "nota": S, "encerramento": S}}
+    "fase": {"type": "string", "enum": list(FASES_PROCESSO)}, "arquivar": B, "nota": S, "encerramento": S,
+    # prazo (agenda_id) e publicacao (item do resumo ou processo_numero): controladoria sem códigos (04/12)
+    "o_que": {"type": "string", "enum": list(O_QUE_PRAZO + O_QUE_PUB)}, "item": S, "processo_numero": S,
+    "workflow": {"type": "string", "enum": list(_WF_NOMES)}, "fatal": S, "interno": S}}
 
 FERRAMENTAS = [
     _ferramenta("buscar_contato", "Procura cliente/lead na Za.Ia por nome (ou parte). Devolve contato_id, nome, final do "
@@ -1007,9 +1375,11 @@ FERRAMENTAS = [
                 "respondeu, o contexto).", {"contato_id": S, "quantidade": I}, ["contato_id"]),
     _ferramenta("agenda", "Compromissos no EasyJur de um advogado num período (datas DD/MM/AAAA). Sem advogado = quem "
                 "está falando com você.", {"advogado": QUEM, "de": S, "ate": S, "tipo": S}, ["de"]),
-    _ferramenta("prazos", "Prazos processuais abertos (vencidos nos últimos 30 dias e os próximos N dias). advogado "
-                "'todos' traz de todos.", {"advogado": {"type": "string", "enum": list(EQUIPE_EASYJUR) + ["todos"]},
-                                           "dias": I}, []),
+    _ferramenta("prazos", "Prazos processuais abertos (vencidos nos últimos 30 dias e os próximos N dias), com agenda_id, "
+                "cliente, processo, datas e responsável. advogado 'todos' traz de todos. cliente filtra pelo nome "
+                "(parte do nome serve). concluidos=true traz os concluídos nos últimos 15 dias (para reabrir).",
+                {"advogado": {"type": "string", "enum": list(EQUIPE_EASYJUR) + ["todos"]}, "dias": I, "cliente": S,
+                 "concluidos": B}, []),
     _ferramenta("pessoa_easyjur", "Procura pessoa (cliente) no EasyJur pelo nome; devolve pessoa_id.", {"nome": S},
                 ["nome"]),
     _ferramenta("processos_do_cliente", "Processos em que a pessoa é cliente, com fase, últimos andamentos do tribunal e "
@@ -1042,7 +1412,11 @@ FERRAMENTAS = [
                 "data_antiga+hora_antiga para remarcar/desmarcar); tarefa(responsavel, titulo, descricao?, prazo?, "
                 "contato_id?); etiqueta(contato_id, etiqueta, acao); nota(contato_id, texto); salvar_contato(contato_id do cartão, nome?, etiqueta?); "
                 "contrato_zapsign(contrato_id, honorarios_iniciais, honorarios_exito, objeto, fases, areas?); "
-                "atualizar_processo(processo_id, fase?, arquivar?, encerramento?, nota?); lancamento(operacao e: "
+                "atualizar_processo(processo_id, fase?, arquivar?, encerramento?, nota?); "
+                "prazo(agenda_id, o_que dar_baixa|reabrir|mudar_datas|trocar_responsavel, interno?, fatal?, advogado?, "
+                "texto?); publicacao(item do resumo OU processo_numero, o_que cadastrar_sugerido|cadastrar_outro|"
+                "lancar_datas|tarefa|marcar_lida|manter, workflow?, fatal?, interno?, data?, texto?); "
+                "lancamento(operacao e: "
                 "receita → cliente_pessoa_id ou cliente_novo+cliente_nome_completo, valor (de cada parcela), vencimento, "
                 "pago_em?+forma, parcelas?, plano_receita, advogado, processo_id?, rateio?, descricao; baixa_receita → "
                 "receita_id, cliente_nome_completo, valor, pago_em, forma; repasse → receita_id? (vazio = receita do mesmo "
@@ -1086,6 +1460,10 @@ def contexto(adv, msgs, novas, e, agora):
         linhas += [f"- {k}: {(v['campos'].get('NOME_COMPLETO') or 'cliente')} · {v['rotulo']} · aceitou em "
                    f"{datetime.fromisoformat(v['criado']).astimezone(BRT):%d/%m %H:%M}" for k, v in contratos.items()]
         linhas.append("")
+    try:
+        linhas += contexto_controladoria(adv, msgs, agora)
+    except Exception as erro:
+        _log(f"itens do resumo fora do contexto: {type(erro).__name__}")
     para = [r for r in e["recados"] if r["para"] == adv]
     de = [r for r in e["recados"] if r["de"] == adv]
     if para:
