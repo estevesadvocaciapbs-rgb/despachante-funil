@@ -34,7 +34,14 @@ z = FakeZaia()
 falta = lc.rodada(FakeEJ(), z, date(2026, 11, 27), enviar=True)
 assert sorted(falta) == [999, 344268, 378457]  # Fernanda tem item sem tempo, mas não recebe mais and [a["id"] for a in falta[344268]] == [1]
 assert len(z.msgs) == 1 and z.msgs[0]["numero"] == "5524992432455"
-assert "Dr. Lucas, hoje ficou 1 item concluído" in z.msgs[0]["texto"] and "Réplica" in z.msgs[0]["texto"]
+assert "Dr. Lucas, este item já foi concluído hoje" in z.msgs[0]["texto"] and "Réplica" in z.msgs[0]["texto"]
+assert "não são pendências" in z.msgs[0]["texto"]
+# Trava: mesmo que a Dra. Fernanda volte para EQUIPE por engano, ela não recebe a pergunta de tempo
+lc.EQUIPE[378457] = ("Dra. Fernanda", "5500000000000")
+z3 = FakeZaia()
+lc.rodada(FakeEJ(), z3, date(2026, 11, 27), enviar=True)
+assert [m["numero"] for m in z3.msgs] == ["5524992432455"], z3.msgs
+del lc.EQUIPE[378457]
 z2 = FakeZaia()
 lc.rodada(FakeEJ(), z2, date(2026, 11, 27), enviar=False)
 assert not z2.msgs

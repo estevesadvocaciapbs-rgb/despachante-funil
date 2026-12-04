@@ -23,6 +23,9 @@ FORA = {"PARTICULAR", "PRIVADO", "RELATORIO AUTOMATICO"}
 # id EasyJur -> (como chamar, WhatsApp). Dra. Diva e Thalyta ficam de fora de propósito (decisão de 29/11: Diva só recebe o que é dos processos dela).
 # 04/12: o aviso às advogadas foi retirado (ninguém ia usar); só o Dr. Lucas continua recebendo.
 EQUIPE = {344268: ("Dr. Lucas", "5524992432455")}
+# Trava (04/12, queixa da Dra. Fernanda na reunião): a pergunta de tempo nunca vai às advogadas, mesmo que alguém
+# volte a pôr outra pessoa em EQUIPE. Só o id do Dr. Lucas passa.
+SO_RECEBE = {344268}
 MAX_ITENS = 8
 
 
@@ -65,8 +68,9 @@ def texto(nome, itens):
         linhas.append("• " + " - ".join(x for x in (tipo, cli, desc) if x))
     mais = f"\n…e mais {len(itens) - MAX_ITENS}." if len(itens) > MAX_ITENS else ""
     n = len(itens)
-    return (f"{nome}, hoje {'ficou' if n == 1 else 'ficaram'} {n} {'item concluído' if n == 1 else 'itens concluídos'} "
-            f"no EasyJur sem tempo no cronômetro.\n\n" + "\n".join(linhas) + mais +
+    abre = "este item já foi concluído" if n == 1 else f"estes {n} itens já foram concluídos"
+    return (f"{nome}, {abre} hoje no EasyJur, mas {'ficou' if n == 1 else 'ficaram'} sem tempo no cronômetro "
+            f"(não são pendências).\n\n" + "\n".join(linhas) + mais +
             "\n\nAbra cada um no EasyJur e lance o tempo que levou (aba Timesheet da tarefa). "
             "Na próxima, é só dar play no cronômetro quando começar e pausar quando parar.\n"
             "É com esse tempo que o Painel de Gestão calcula quanto vale cada peça.")
@@ -78,7 +82,7 @@ def rodada(ej, zaia, dia, enviar=False, previa=False):
          f"{len(falta)} pessoa(s)")
     enviados = 0
     for adv, itens in falta.items():
-        if adv not in EQUIPE:
+        if adv not in EQUIPE or adv not in SO_RECEBE:
             _log(f"{len(itens)} item(ns) de um responsável sem WhatsApp cadastrado (fica sem aviso)")
             continue
         nome, tel = EQUIPE[adv]
