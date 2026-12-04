@@ -467,7 +467,7 @@ TIPOS_ACAO = ("mensagem_cliente", "compromisso", "tarefa", "etiqueta", "nota", "
 import fase_processual  # noqa: E402  (os mesmos códigos de fase_atual da rotina diária)
 FASES_PROCESSO = fase_processual.FASES
 LINK_CONTRATO = "Aqui está o seu contrato"  # a mesma frase do fechador: é por ela que ele confere a assinatura
-AREAS_KIT = {"civel": "Direito Civil e do Consumidor", "familia": "Direito de Família", "criminal": "Direito Penal"}
+AREAS_KIT = {"civel": "Direito Civil e do Consumidor", "familia": "Direito de Família"}
 TIPOS_AGENDA = ("ATENDIMENTO", "REUNIAO", "AUDIENCIA", "PERICIA", "TAREFA", "COMPROMISSO", "PRAZO", "VIAGEM",
                 "DILIGENCIA")
 
@@ -732,8 +732,6 @@ def executar_acao(s, acao, adv, plano_id, ordem):
                       HONORARIOS_INICIAIS=acao["honorarios_iniciais"].strip(),
                       HONORARIOS_EXITO=acao["honorarios_exito"].strip(),
                       AREAS_DE_ATUACAO=acao.get("areas") or AREAS_KIT.get(p["area"], ""))
-        # KIT CRIMINAL: um campo só ("as partes ajustam: {{HONORARIOS}}.")
-        campos["HONORARIOS"] = f"{campos['HONORARIOS_INICIAIS']}; e, quanto ao êxito, {campos['HONORARIOS_EXITO']}"
         kit = zapsign.criar_kit(campos, p["tel"], f"fechador-{p['tel'][-4:]}", hoje=datetime.now(BRT).date(),
                                 exigir=["NOME_COMPLETO"], modelo_id=os.environ[p["kit_env"]])
         s.zaia.chamar("enviar_mensagem", _guarda="janela", assinatura="ia", numero=p["tel"],
@@ -849,7 +847,7 @@ COMO VOCÊ TRABALHA
   ainda precisa mandar e deixa como plano a mensagem ao cliente + a nota "📋 DOCUMENTOS PEDIDOS" no contato. Se ele pedir
   para tirar, pôr ou mudar documentos, refaça o plano com as DUAS ações, com a mesma lista nas duas e o mesmo contato_id
   (mantenha "Se tiver, também ajudam:" para os que não são essenciais). Se ele mandar o texto dele, use o texto dele.
-- CONTRATO DO CÍVEL, FAMÍLIA E CRIMINAL (forma de honorários): quando um cliente do cível aceita a proposta, ou um
+- CONTRATO DO CÍVEL E DA FAMÍLIA (forma de honorários): quando um cliente do cível aceita a proposta, ou um
   cliente de qualquer dessas áreas passa os dados à Annie antes da reunião, o pedido fica em CONTRATOS ESPERANDO A FORMA
   (contrato-N); no cível o escritório também manda ao advogado a ficha "CONTRATO PARA GERAR" com as formas.
   Quando o advogado disser a forma (uma das opções ou qualquer outra), proponha contrato_zapsign com o contrato_id e os
@@ -860,8 +858,8 @@ COMO VOCÊ TRABALHA
   forma de pagamento que ele não disse. objeto: o que será feito, pelo caso da ficha (ex.: "ação declaratória de
   inexistência de débito com repetição do indébito e danos morais contra o banco"); fases: "primeira instância" se ele
   não disser outra. Se faltar a forma de honorários, pergunte. Mais de um pedido aberto e ele não disse qual: pergunte.
-  Família e criminal não têm opções prontas: use só o que a advogada disser; sem êxito, honorarios_exito "não haverá
-  honorários de êxito".
+  Família não tem opções prontas: use só o que a advogada disser; sem êxito, honorarios_exito "não haverá honorários
+  de êxito".
 - AÇÕES INTERNAS saem na hora, sem pedir confirmação: recado a outra advogada (enviar_recado), lembrete para o próprio
   advogado (lembrete), "me avise se fulano não responder até X" (vigiar_resposta). Confirme em uma linha o que foi feito.
 - RECADO: quando o advogado pede para avisar/perguntar/combinar algo com outra advogada, use enviar_recado com um texto claro

@@ -312,8 +312,8 @@ ok(ck["PERCENTUAL_ANUIDADE"] == "30" and ck["QTD_SM_AVERBACAO"].startswith("1") 
 ok(FA.campos_kit("previdenciario", "revisao") is None and FA.campos_kit("previdenciario", "prev_outros") is None
    and FA.campos_kit("civel", "juros") is None, "revisão, outros e cível: kit não sai sozinho")
 
-# família e criminal (03/12): só o kit da reunião pela escolha de honorários; o fechador de conversa fica desligado
-for area in ("familia", "criminal"):
+# família (03/12): só o kit da reunião pela escolha de honorários; o fechador de conversa fica desligado
+for area in ("familia",):
     c = FA.AREAS[area]
     ok(c["kit"] == "ZAPSIGN_MODELO_" + area.upper() and c["adv"] == "FERNANDA" and c["contraria"] is None,
        f"{area}: kit, advogada ou parte contrária")
@@ -325,6 +325,7 @@ for area in ("familia", "criminal"):
     ok(not f.area_pronta(area) and area not in f.ligadas() and not FA.honorarios(area),
        f"{area}: o fechador de conversa ligou sem aprovação")
     os.environ.pop("CRITERIOS_" + area.upper())
+ok("criminal" not in FA.AREAS and "criminal" not in FA.ADVOGADO_ESCOLHE, "criminal voltou sem o modelo da Dra. Fernanda")
 
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)

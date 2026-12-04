@@ -13,7 +13,7 @@ Este módulo (sem mensagem ao cliente):
    que o fechador lê para não perguntar de novo;
 3. trabalhista e previdenciário: gera na hora o kit no ZapSign, pré-preenchido (CPF, RG e foto ficam para o cliente
    no link). O link NÃO vai ao cliente: aos 15 min da reunião o Secretário com IA pergunta ao advogado da reunião se
-   pode mandar, e só manda depois do "sim" dele (regra 1 do CLAUDE.md). Cível, família e criminal: o advogado escolhe
+   pode mandar, e só manda depois do "sim" dele (regra 1 do CLAUDE.md). Cível e família: o advogado escolhe
    os honorários (escolha_honorarios) e o secretário gera o contrato com estes dados. Outras áreas: só a nota.
 """
 import json
@@ -37,7 +37,7 @@ RE_CEP = re.compile(r"\b\d{5}-?\d{3}\b")
 RE_CONFIRMADA = re.compile(r"ficou marcado para|est[aá] confirmad[ao] para", re.I)
 TITULO = "📝 DADOS DO CONTRATO (colhidos pela Annie ao marcar a reunião)"
 COM_KIT = ("trabalhista", "previdenciario")
-COM_ESCOLHA = ("civel", "familia", "criminal")  # o kit sai depois da forma de honorários dita pelo advogado
+COM_ESCOLHA = ("civel", "familia")  # o kit sai depois da forma de honorários dita pelo advogado
 
 
 def _iso(s):
@@ -270,7 +270,7 @@ def perguntar_ao_advogado(zaia, sec, tel, reg, contato, adv, agora, d):
 
 
 def escolha_ao_advogado(tel, reg, adv, agora):
-    """Cível, família e criminal: o pedido entra na lista de contratos esperando a forma de honorários (o secretário
+    """Cível e família: o pedido entra na lista de contratos esperando a forma de honorários (o secretário
     gera depois, com o modelo da área). Sem advogado conhecido: Dr. Lucas no cível, Dra. Fernanda nas outras."""
     import escolha_honorarios
     import fechador_areas as FA
@@ -315,7 +315,10 @@ def registrar(zaia, conv, msgs, lead, agora, contagem, d, cliente_ia=None):
     import fechador
     campos = extrair(c, lead.get("texto", ""), cliente_ia)
     area = fechador.area_do(lead, d)
-    kit, motivo = gerar_kit(tel, campos, area, fechador.tese_do(lead.get("texto", ""), d, area), agora, d)
+    import fechador_areas as FA
+    # tese só nas áreas que a têm (criminal, violência doméstica etc. não estão em FA.AREAS: a nota sai sem ela)
+    tese = fechador.tese_do(lead.get("texto", ""), d, area) if area == "trabalhista" or area in FA.AREAS else ""
+    kit, motivo = gerar_kit(tel, campos, area, tese, agora, d)
     estado_kit = ("pronto; o link vai ao cliente só depois do sim do advogado na reunião" if kit
                   else "a escolha dos honorários fica com o advogado" if area in COM_ESCOLHA else "")
     zaia.chamar("salvar_nota_contato", contatoId=conv["contact"]["id"],

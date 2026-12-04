@@ -191,52 +191,57 @@ ok(f.gerar_contrato(L, {}) == ("https://app.zapsign.com.br/verificar/x", ""), "f
 ok(d.e_confirmacao(CONFIRMA, set(d.RE_SLOT.findall(OFERTA))), "a confirmação com o pedido dos dados não é reconhecida")
 ok(dc.reuniao_marcada(CONVERSA, REUNIAO, d)[0] == REUNIAO.astimezone(d.BRT), "não achou o horário da reunião")
 
-# 11. família e criminal (Dra. Fernanda): sem kit na hora; na reunião o pedido vai à escolha de honorários e o
-#     secretário gera o kit com o modelo da área (família: Kit Geral com a área; criminal: KIT CRIMINAL, HONORARIOS)
+# 11. família (Dra. Fernanda): sem kit na hora; na reunião o pedido vai à escolha de honorários e o secretário gera
+#     o kit com o modelo da área (Kit Geral com "Direito de Família"). Criminal: só a nota, sem pedido nem kit
 import escolha_honorarios as eh  # noqa: E402
 import secretario_ia as sec_ia  # noqa: E402
 os.environ["ZAPSIGN_MODELO_FAMILIA"] = "modelo-familia-teste"
-os.environ["ZAPSIGN_MODELO_CRIMINAL"] = "modelo-criminal-teste"
 CONV_FER = [m if m["content"] != CONFIRMA else dict(m, content=CONFIRMA.replace("Dra. Danielle", "Dra. Fernanda"))
             for m in CONVERSA]
-for area, tel_a, briefing in (("familia", "5594900007001", "ÁREA: Família — Divórcio\nquer se divorciar e pedir guarda"),
-                              ("criminal", "5594900007002", "ÁREA: Criminal — Defesa\nfoi intimado para depoimento")):
-    kits.clear()
-    chamadas.clear()
-    conv_a = SimpleNamespace(de=lambda tel: ({"id": "conv-" + area, "contact": {"id": "claude-contato-" + area,
-                                                                                  "name": "Cliente Fictício"}}, CONV_FER))
-    lead_a = {"tel": tel_a, "texto": briefing, "area": area}
-    dc.rodada(zaia, conv_a, [lead_a], T0 + timedelta(minutes=10), cont, d, cliente_ia=IA(EXTRAIDO), sec=False)
-    nota = [kw for n, kw in chamadas if n == "salvar_nota_contato"]
-    ok(len(nota) == 1 and "a escolha dos honorários fica com o advogado" in nota[0]["conteudo"],
-       f"{area}: nota sem a escolha de honorários: {nota}")
-    ok(not kits and (dc.ler(tel_a) or {}).get("area") == area, f"{area}: kit antes da forma de honorários: {kits}")
-    dc.rodada(zaia, conv_a, [lead_a], REUNIAO + timedelta(minutes=16), cont, d, sec=sec)
-    pedidos = {k: v for k, v in eh.ler().items() if v["tel"] == tel_a}
-    ok(len(pedidos) == 1, f"{area}: pedido não entrou na escolha de honorários: {eh.ler()}")
-    cid, p = next(iter(pedidos.items()))
-    ok(p["area"] == area and p["adv"] == "fernanda" and p["kit_env"] == "ZAPSIGN_MODELO_" + area.upper()
-       and p["campos"]["NOME_COMPLETO"] == "Maria Fictícia da Silva" and "CPF" not in p["campos"],
-       f"{area}: pedido errado: {p}")
-    ok(not any(n == "enviar_mensagem" for n, _ in chamadas), f"{area}: mandou mensagem sem o sim")
-    acao = {"tipo": "contrato_zapsign", "contrato_id": cid, "objeto": "ação de divórcio" if area == "familia"
-            else "defesa no inquérito policial", "fases": "primeira instância",
-            "honorarios_iniciais": "o CONTRATANTE pagará R$ 1.000,00 (mil reais) à vista",
-            "honorarios_exito": "não haverá honorários de êxito"}
-    sec_ia.validar_acao(SimpleNamespace(), acao, "fernanda")
-    env_s = []
-    r = sec_ia.executar_acao(SimpleNamespace(zaia=SimpleNamespace(chamar=lambda n, **kw: env_s.append((n, kw)) or {})),
-                             acao, "fernanda", 1, 0)
-    ok(len(kits) == 1 and kits[0][2]["modelo_id"] == "modelo-%s-teste" % area and kits[0][1] == tel_a,
-       f"{area}: kit com modelo errado: {kits}")
-    campos_k = kits[0][0]
-    ok(campos_k["AREAS_DE_ATUACAO"] == sec_ia.AREAS_KIT[area] and campos_k["OBJETO_DO_CONTRATO"] == acao["objeto"],
-       f"{area}: campos do kit: {campos_k}")
-    ok(campos_k["HONORARIOS"].startswith("o CONTRATANTE pagará R$ 1.000,00")
-       and campos_k["HONORARIOS"].endswith("não haverá honorários de êxito"), f"{area}: HONORARIOS: {campos_k}")
-    ok(len(env_s) == 1 and env_s[0][1]["numero"] == tel_a and "verificar/x" in env_s[0][1]["texto"]
-       and cid not in eh.ler(), f"{area}: link ao cliente/lista: {env_s} {r}")
-ok(sec_ia.AREAS_KIT["familia"] == "Direito de Família", "área do kit de família")
+area, tel_a = "familia", "5594900007001"
+kits.clear()
+chamadas.clear()
+conv_a = SimpleNamespace(de=lambda tel: ({"id": "conv-fam", "contact": {"id": "claude-contato-fam",
+                                                                         "name": "Cliente Fictício"}}, CONV_FER))
+lead_a = {"tel": tel_a, "texto": "ÁREA: Família — Divórcio\nquer se divorciar e pedir guarda", "area": area}
+dc.rodada(zaia, conv_a, [lead_a], T0 + timedelta(minutes=10), cont, d, cliente_ia=IA(EXTRAIDO), sec=False)
+nota = [kw for n, kw in chamadas if n == "salvar_nota_contato"]
+ok(len(nota) == 1 and "a escolha dos honorários fica com o advogado" in nota[0]["conteudo"],
+   f"família: nota sem a escolha de honorários: {nota}")
+ok(not kits and (dc.ler(tel_a) or {}).get("area") == area, f"família: kit antes da forma de honorários: {kits}")
+dc.rodada(zaia, conv_a, [lead_a], REUNIAO + timedelta(minutes=16), cont, d, sec=sec)
+pedidos = {k: v for k, v in eh.ler().items() if v["tel"] == tel_a}
+ok(len(pedidos) == 1, f"família: pedido não entrou na escolha de honorários: {eh.ler()}")
+cid, p = next(iter(pedidos.items()))
+ok(p["area"] == area and p["adv"] == "fernanda" and p["kit_env"] == "ZAPSIGN_MODELO_FAMILIA"
+   and p["campos"]["NOME_COMPLETO"] == "Maria Fictícia da Silva" and "CPF" not in p["campos"],
+   f"família: pedido errado: {p}")
+ok(not any(n == "enviar_mensagem" for n, _ in chamadas), "família: mandou mensagem sem o sim")
+acao = {"tipo": "contrato_zapsign", "contrato_id": cid, "objeto": "ação de divórcio", "fases": "primeira instância",
+        "honorarios_iniciais": "o CONTRATANTE pagará R$ 1.000,00 (mil reais) à vista",
+        "honorarios_exito": "não haverá honorários de êxito"}
+sec_ia.validar_acao(SimpleNamespace(), acao, "fernanda")
+env_s = []
+r = sec_ia.executar_acao(SimpleNamespace(zaia=SimpleNamespace(chamar=lambda n, **kw: env_s.append((n, kw)) or {})),
+                         acao, "fernanda", 1, 0)
+ok(len(kits) == 1 and kits[0][2]["modelo_id"] == "modelo-familia-teste" and kits[0][1] == tel_a,
+   f"família: kit com modelo errado: {kits}")
+campos_k = kits[0][0]
+ok(campos_k["AREAS_DE_ATUACAO"] == "Direito de Família" and campos_k["OBJETO_DO_CONTRATO"] == "ação de divórcio"
+   and campos_k["HONORARIOS_EXITO"] == "não haverá honorários de êxito", f"família: campos do kit: {campos_k}")
+ok(len(env_s) == 1 and env_s[0][1]["numero"] == tel_a and "verificar/x" in env_s[0][1]["texto"]
+   and cid not in eh.ler(), f"família: link ao cliente/lista: {env_s} {r}")
+
+# criminal (Dr. Lucas, 03/12): fica de fora até o modelo da Dra. Fernanda; só a nota, sem pedido nem kit
+tel_c = "5594900007002"
+kits.clear()
+chamadas.clear()
+lead_c = {"tel": tel_c, "texto": "ÁREA: Criminal — Defesa\nfoi intimado para depoimento", "area": "criminal"}
+dc.rodada(zaia, conv_a, [lead_c], T0 + timedelta(minutes=10), cont, d, cliente_ia=IA(EXTRAIDO), sec=False)
+nota = [kw for n, kw in chamadas if n == "salvar_nota_contato"]
+ok(len(nota) == 1 and "escolha dos honorários" not in nota[0]["conteudo"], f"criminal: nota: {nota}")
+dc.rodada(zaia, conv_a, [lead_c], REUNIAO + timedelta(minutes=16), cont, d, sec=sec)
+ok(not kits and not any(v["tel"] == tel_c for v in eh.ler().values()), "criminal entrou na escolha de honorários")
 
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)
