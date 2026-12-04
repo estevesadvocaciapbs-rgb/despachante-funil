@@ -264,6 +264,9 @@ def _normal(s, d):
     return " ".join(re.sub(r"[^a-z0-9 ]", " ", d.sem_acento(re.sub(r"\s+-\s+.*$", "", s or "")).lower()).split())
 
 
+PASTA_COM_TEL = re.compile(r"\(\d{10,13}\)")   # "Ana (5594900000000)": criada só com o primeiro nome
+
+
 def escolher_pasta(nome, tel, area, adv_curto, d, conhecidas=None, confirmado=False):
     """{'id','caminho','criar','area','nome_pasta','duvida'} ou None sem ponte. Nunca pergunta: com várias pastas
     ganha a da área do caso com o nome mais parecido (empate: a mexida por último) e a dúvida vai para o revisor."""
@@ -271,7 +274,16 @@ def escolher_pasta(nome, tel, area, adv_curto, d, conhecidas=None, confirmado=Fa
     if not agenda_google.configurado():
         return None
     if conhecidas and tel in conhecidas:
-        return dict(conhecidas[tel], criar=False, duvida="")
+        fixa = conhecidas[tel]
+        if not PASTA_COM_TEL.search((fixa.get("caminho") or "").split(" › ")[-1]):
+            return dict(fixa, criar=False, duvida="")
+        # Pasta criada com o primeiro nome e o telefone (28/11, 21h36-21h40: 8 pastas, algumas ao lado da pasta que o
+        # cliente já tinha). A cada lote procura de novo a pasta do nome completo; achando, passa a usar essa.
+        outra = escolher_pasta(nome, tel, area, adv_curto, d, None, confirmado)
+        if (outra and not outra.get("pular") and not outra["criar"] and outra["id"] != fixa.get("id")
+                and not PASTA_COM_TEL.search(outra["caminho"].split(" › ")[-1])):
+            return dict(outra, trocou=True)
+        return dict(fixa, criar=False, duvida="")
     nomes = nomes_do_cliente(nome, tel, d)
     achadas = {}
     for n in nomes:
@@ -499,6 +511,8 @@ def guardar_lote(job, e, agora, d, cliente_ia=None):
     caminho = (r.get("caminho") or esc["caminho"]).replace(" › Docs de Prova", "")
     if pasta_id:
         e["pastas"][job["tel"]] = {"id": pasta_id, "caminho": caminho}
+    if esc.get("trocou"):
+        d.log("pasta do cliente: a pasta criada com o telefone foi trocada pela pasta do nome completo")
     job["movidos"] += r.get("n") or 0
     if arquivos:
         nomes = nomes_do_cliente(job["nome"], job["tel"], d)

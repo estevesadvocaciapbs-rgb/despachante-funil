@@ -416,3 +416,26 @@ zera()
 pc.enfileirar(CLI, "Ana", "TRABALHISTA", "", AGORA, AGORA, 1, AGORA, textos=["RG de Ana Souza Lima"])
 assert pc.ler_estado()["fila"][0]["textos"] == ["RG de Ana Souza Lima"]
 print("OK — telefone vai para o EasyJur só com ligação segura e sem trocar número existente")
+
+# 13) pasta criada com o telefone (28/11) não fica presa: achando a pasta do nome completo, passa a usar essa
+zera()
+p = liga(Ponte([{"id": "certa", "caminho": "Processos › TRABALHISTA › Ana Souza Lima", "area": "TRABALHISTA"}]))
+cadastro(["ANA SOUZA LIMA"])
+e = pc.ler_estado()
+e["pastas"][CLI] = {"id": "tel", "caminho": "Processos › TRABALHISTA › Ana (5500000000011)"}
+pc.gravar_estado(e)
+lote(nome="Ana")
+roda(Z(), AGORA)
+assert p.chamadas[-1]["pasta_id"] == "certa" and pc.ler_estado()["pastas"][CLI]["id"] == "certa", p.chamadas
+assert any("trocada" in l for l in LOG), LOG
+# sem pasta do nome completo, continua na pasta do telefone (não cria outra)
+zera()
+p = liga(Ponte([]))
+cadastro([])
+e = pc.ler_estado()
+e["pastas"][CLI] = {"id": "tel", "caminho": "Processos › TRABALHISTA › Ana (5500000000011)"}
+pc.gravar_estado(e)
+lote(nome="Ana")
+roda(Z(), AGORA)
+assert p.chamadas[-1]["pasta_id"] == "tel" and not p.criadas, p.chamadas
+print("OK — pasta criada com o telefone é trocada pela do nome completo quando ela existe")
