@@ -750,7 +750,23 @@ def sem_assinatura(t):
 
 
 def e_aviso_comprovante(m):
-    return m.get("sender") != "CONTACT" and (m.get("content") or "").lstrip().startswith(TITULO_COMPROVANTE)
+    # a Za.Ia grava a mensagem com a assinatura na frente ("*Annie*:\n🧾 ..."): sem tirar, nenhum aviso era
+    # reconhecido (aviso do cliente de 03/12 ficou sem conferência)
+    return m.get("sender") != "CONTACT" and sem_assinatura(m.get("content") or "").lstrip().startswith(
+        TITULO_COMPROVANTE)
+
+
+def aviso_ja_tratado(m, msgs):
+    """Depois do aviso, alguma ficha/resposta do sistema já cita o mesmo cliente: não confere de novo."""
+    import asaas_pagos
+    titulo = sem_assinatura(m.get("content") or "").lstrip().split("\n", 1)[0]
+    nome = re.sub(r"\(.*", "", titulo.split("—", 1)[-1]) if "—" in titulo else ""
+    pn = asaas_pagos.primeiro_nome(nome)
+    if not pn:
+        return False
+    depois = [x for x in msgs if (x.get("createdAt") or "") > (m.get("createdAt") or "")
+              and x.get("sender") != "CONTACT" and not e_aviso_comprovante(x)]
+    return any(pn in asaas_pagos._sem_acento(x.get("content")) for x in depois)
 
 
 def contexto_grupo(msgs, novas, quem, e, agora, aviso=False):
@@ -807,6 +823,9 @@ def rodada_grupo(s, cliente, e, agora):
     desde = ler_iso(e.get("grupo_desde") or visto)
     avisos = [m for m in msgs if e_aviso_comprovante(m) and m.get("id") not in feitos
               and ler_iso(m["createdAt"]) > desde]
+    for m in [m for m in avisos if aviso_ja_tratado(m, msgs)]:
+        feitos.append(m.get("id"))
+        avisos.remove(m)
     if avisos and not e["planos"].get("grupo"):
         m = avisos[0]
         resposta = sec.conversar(s, cliente, "lucas", msgs, [m], e, agora, canal="grupo",

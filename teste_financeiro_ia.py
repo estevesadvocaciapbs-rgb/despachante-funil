@@ -315,12 +315,20 @@ ok(len(z.no_grupo()) == n_g, "respondeu conversa no grupo")
 modelo.roteiro = [[ferr("pessoa_easyjur", {"nome": "Fictícia Souza"})],
                   [ferr("receitas_do_cliente", {"pessoa_id": 555})],
                   [ferr("propor_plano", {"acoes": [BAIXA]})], [texto("Chegou comprovante; bate com a parcela:")]]
-z.gmsg("USER", "🧾 *COMPROVANTE DE CLIENTE — Cliente Fictícia Souza (5594900001111)*\nO que a Za.Ia leu: _Pix de R$ "
+z.gmsg("USER", "*Annie*:\n🧾 *COMPROVANTE DE CLIENTE — Cliente Fictícia Souza (5594900001111)*\nO que a Za.Ia leu: _Pix de R$ "
        "300,00_ #12345678", AGORA[0] + timedelta(seconds=5))
 volta(30)
 ok("COMPROVANTE DE CLIENTE" in modelo.recebido[-1]["messages"][0]["content"]
    and "5594900001111" not in json.dumps(modelo.recebido[-1], ensure_ascii=False), "aviso mal passado ao modelo")
 ok("Posso lançar?" in z.no_grupo()[-1] and e["planos"]["grupo"]["pedido_de"] is None, "comprovante sem proposta")
+
+# 8b. aviso já resolvido no grupo (ficha posterior cita o cliente): não confere de novo
+_av = {"id": "a1", "sender": "AGENT", "createdAt": "2026-12-03T17:36:14Z",
+       "content": "*Annie*:\n🧾 *COMPROVANTE DE CLIENTE — Fulano (5594900002222)*\nPix de R$ 10,00 #1"}
+_f7 = {"id": "a2", "sender": "AGENT", "createdAt": "2026-12-04T01:56:43Z",
+       "content": "*Annie*:\n✅ F7 lançamento aprovado (comprovante do Fulano de hoje)"}
+ok(fin.e_aviso_comprovante(_av), "aviso com assinatura da Za.Ia não reconhecido")
+ok(fin.aviso_ja_tratado(_av, [_av, _f7]) and not fin.aviso_ja_tratado(_av, [_av]), "aviso já tratado mal detectado")
 
 # 9. lembrete em português, uma vez, depois de 2 h sem resposta
 volta(2 * 3600 + 60)
