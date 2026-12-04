@@ -13,8 +13,8 @@ Este módulo (sem mensagem ao cliente):
    que o fechador lê para não perguntar de novo;
 3. trabalhista e previdenciário: gera na hora o kit no ZapSign, pré-preenchido (CPF, RG e foto ficam para o cliente
    no link). O link NÃO vai ao cliente: aos 15 min da reunião o Secretário com IA pergunta ao advogado da reunião se
-   pode mandar, e só manda depois do "sim" dele (regra 1 do CLAUDE.md). Cível: o advogado escolhe os honorários
-   (escolha_honorarios) e o secretário gera o contrato com estes dados. Outras áreas: só a nota.
+   pode mandar, e só manda depois do "sim" dele (regra 1 do CLAUDE.md). Cível, família e criminal: o advogado escolhe
+   os honorários (escolha_honorarios) e o secretário gera o contrato com estes dados. Outras áreas: só a nota.
 """
 import json
 import os
@@ -37,6 +37,7 @@ RE_CEP = re.compile(r"\b\d{5}-?\d{3}\b")
 RE_CONFIRMADA = re.compile(r"ficou marcado para|est[aá] confirmad[ao] para", re.I)
 TITULO = "📝 DADOS DO CONTRATO (colhidos pela Annie ao marcar a reunião)"
 COM_KIT = ("trabalhista", "previdenciario")
+COM_ESCOLHA = ("civel", "familia", "criminal")  # o kit sai depois da forma de honorários dita pelo advogado
 
 
 def _iso(s):
@@ -268,14 +269,16 @@ def perguntar_ao_advogado(zaia, sec, tel, reg, contato, adv, agora, d):
     return True
 
 
-def civel_ao_advogado(tel, reg, adv, agora):
-    """Cível: o pedido entra na lista de contratos esperando a forma de honorários (o secretário gera depois)."""
+def escolha_ao_advogado(tel, reg, adv, agora):
+    """Cível, família e criminal: o pedido entra na lista de contratos esperando a forma de honorários (o secretário
+    gera depois, com o modelo da área). Sem advogado conhecido: Dr. Lucas no cível, Dra. Fernanda nas outras."""
     import escolha_honorarios
     import fechador_areas as FA
     import secretario_ia as sec
-    chave = sec.QUEM_POR_TEL.get(adv["tel"]) or "lucas"
-    escolha_honorarios.guardar(tel, chave, "civel", "Cível · reunião", campos_kit(reg["campos"]),
-                               FA.AREAS["civel"]["kit"], agora)
+    area = reg["area"]
+    chave = sec.QUEM_POR_TEL.get((adv or {}).get("tel")) or ("lucas" if area == "civel" else "fernanda")
+    escolha_honorarios.guardar(tel, chave, area, f"{FA.AREAS[area]['nome']} · reunião", campos_kit(reg["campos"]),
+                               FA.AREAS[area]["kit"], agora)
 
 
 # ---------------------------------------------------------------- rodada do plantão
@@ -314,7 +317,7 @@ def registrar(zaia, conv, msgs, lead, agora, contagem, d, cliente_ia=None):
     area = fechador.area_do(lead, d)
     kit, motivo = gerar_kit(tel, campos, area, fechador.tese_do(lead.get("texto", ""), d, area), agora, d)
     estado_kit = ("pronto; o link vai ao cliente só depois do sim do advogado na reunião" if kit
-                  else "a escolha dos honorários fica com o advogado" if area == "civel" else "")
+                  else "a escolha dos honorários fica com o advogado" if area in COM_ESCOLHA else "")
     zaia.chamar("salvar_nota_contato", contatoId=conv["contact"]["id"],
                 conteudo=texto_nota(campos, c["recusou"], estado_kit)[:4900], visivelIa=True)
     gravar(tel, {"campos": campos, "inicio": c["inicio"], "recusou": c["recusou"], "area": area, "kit": kit,
@@ -326,7 +329,7 @@ def registrar(zaia, conv, msgs, lead, agora, contagem, d, cliente_ia=None):
 
 def na_reuniao(zaia, conv, msgs, tel, agora, contagem, d, sec=None):
     reg = ler(tel) or {}
-    if reg.get("perguntado") or not (reg.get("kit") or (reg.get("area") == "civel" and reg.get("campos"))):
+    if reg.get("perguntado") or not (reg.get("kit") or (reg.get("area") in COM_ESCOLHA and reg.get("campos"))):
         return
     inicio, adv = reuniao_marcada(msgs, agora, d)
     if not inicio or not (inicio + NA_REUNIAO <= agora <= inicio + timedelta(days=1)):
@@ -343,7 +346,7 @@ def na_reuniao(zaia, conv, msgs, tel, agora, contagem, d, sec=None):
         if not perguntar_ao_advogado(zaia, sec, tel, reg, conv["contact"], adv, agora, d):
             return
     else:
-        civel_ao_advogado(tel, reg, adv, agora)
+        escolha_ao_advogado(tel, reg, adv, agora)
     gravar(tel, dict(reg, perguntado=agora.isoformat()), agora)
     contagem["contratos_na_reuniao"] = contagem.get("contratos_na_reuniao", 0) + 1
     d.log("contrato pré-preenchido oferecido ao advogado da reunião")

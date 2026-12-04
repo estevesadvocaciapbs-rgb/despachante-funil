@@ -373,6 +373,28 @@ AREAS = {
     },
 }
 
+# Família e criminal (Dra. Fernanda, 03/12/2026): por enquanto só o contrato pré-preenchido da reunião
+# (dados_contrato.py). Os dados que a Annie colhe ao marcar a reunião entram na escolha de honorários, como no cível,
+# e o Secretário com IA gera o kit depois da forma dita pela advogada e do "sim" dela. O fechador de conversa NÃO liga
+# nestas áreas: não há perguntas, teses, critérios (CRITERIOS_<AREA>), frase em HONORARIOS nem data em NO_AR.
+# Kits no ZapSign: família usa o "Kit Geral - Cível, Consumidor e Família" (v2, o mesmo arquivo do cível, com a área
+# no campo AREAS_DE_ATUACAO) e criminal o "KIT CRIMINAL" (v2, honorários num campo só, HONORARIOS).
+_SO_KIT = {"base": "", "descarte": "", "ainda_nao": "uma ação", "teses": [("outros", r"$^", "", "")],
+           "perguntas": {}, "campos": CONTRATO, "instrucoes": "", "basicas": (), "filtros": lambda *a, **k: [],
+           "decisoes": [], "sem_auto": (), "proposta": {}, "respostas": {}}
+AREAS["familia"] = dict(_SO_KIT, nome="Família", adv="FERNANDA", adv_a="a Dra. Fernanda", pron="Ela",
+                        assina="*Dra. Fernanda Mesquita*:", criterios="CRITERIOS_FAMILIA",
+                        kit="ZAPSIGN_MODELO_FAMILIA", contraria=None)
+AREAS["criminal"] = dict(_SO_KIT, nome="Criminal", adv="FERNANDA", adv_a="a Dra. Fernanda", pron="Ela",
+                         assina="*Dra. Fernanda Mesquita*:", criterios="CRITERIOS_CRIMINAL",
+                         kit="ZAPSIGN_MODELO_CRIMINAL", contraria=None)
+# Sem opções prontas: a advogada diz a forma (o modelo de família da Dra. Fernanda usa pró-labore fixo, à vista ou em
+# parcelas, mais honorários finais; nenhum valor é sugerido aqui).
+ADVOGADO_ESCOLHE["familia"] = ("Antes do contrato, diga os honorários: os iniciais (pró-labore: valor e se é à vista "
+                               "ou em parcelas) e os finais ou de êxito, se houver.")
+ADVOGADO_ESCOLHE["criminal"] = ("Antes do contrato, diga os honorários: os iniciais (valor e se é à vista ou em "
+                                "parcelas) e os de êxito, se houver.")
+
 
 def honorarios(area, teste=False, tese=None):
     """Frase de honorários da área (a revisão de benefício tem base própria); no teste, sem a frase aprovada, sai o
