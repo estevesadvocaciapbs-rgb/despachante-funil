@@ -114,6 +114,7 @@ notas = [kw for n, kw in chamadas if n == "salvar_nota_contato"]
 ok(len(notas) == 1 and notas[0]["visivelIa"], f"nota não saiu: {chamadas}")
 ok(dc.TITULO in notas[0]["conteudo"] and "Parauapebas, PA, 68500-000" in notas[0]["conteudo"]
    and "pré-preenchido no ZapSign: pronto" in notas[0]["conteudo"], f"nota errada: {notas[0]['conteudo']}")
+ok("Parte contrária: Empresa Fictícia Ltda" in notas[0]["conteudo"], "nota sem a parte contrária")
 ok(len(kits) == 1, f"kit não foi gerado: {kits}")
 cli = kits[0][0]
 ok(cli["NOME_COMPLETO"] == "Maria Fictícia da Silva" and cli["PROFISSAO"] == "auxiliar de cozinha"
@@ -141,6 +142,7 @@ env = [kw for n, kw in chamadas if n == "enviar_mensagem"]
 ok(len(env) == 1 and env[0]["numero"] == d.DANIELLE["tel"] and "pode mandar" in env[0]["texto"],
    f"pergunta ao advogado: {env}")
 plano = estado["planos"].get("danielle")
+ok("não informou o nome da empresa" not in env[0]["texto"], "avisou falta de empresa que foi informada")
 ok(plano and plano["acoes"][0]["tipo"] == "mensagem_cliente" and "verificar/x" in plano["acoes"][0]["texto"]
    and plano["contatos"]["claude-contato-9"]["tel"] == TEL, f"plano: {plano}")
 dc.rodada(zaia, conversas, [lead], REUNIAO + timedelta(minutes=30), cont, d, sec=sec)
@@ -165,6 +167,16 @@ r = dc.completar({"nome_completo": "", "estado_civil": "casada", "email": ""}, T
 ok(r["nome_completo"] == "Maria Fictícia da Silva" and r["estado_civil"] == "casada" and r["email"] == "não tem",
    f"completar errado: {r}")
 ok(dc.completar({}, "5594900000000") == {}, "completar inventou dado de outro telefone")
+ok(dc.completar({}, TEL).get("parte_contraria") == "Empresa Fictícia Ltda", "completar não trouxe a empresa")
+
+# 9b. trabalhista sem a empresa: o advogado é avisado de que o campo ficou em branco
+est3 = {"planos": {}, "seq": 0}
+sec3 = SimpleNamespace(**dict(vars(sec), ler_estado=lambda: est3, gravar_estado=lambda e: est3.update(e)))
+chamadas.clear()
+sem = {"campos": dict(EXTRAIDO, parte_contraria=""), "area": "trabalhista", "kit": {"doc": "d3", "link": "L3"}}
+ok(dc.perguntar_ao_advogado(zaia, sec3, TEL, sem, contato, d.DANIELLE, REUNIAO, d), "não perguntou ao advogado")
+ok("não informou o nome da empresa" in chamadas[-1][1]["texto"], "faltou o aviso da empresa em branco")
+
 
 
 class L:
