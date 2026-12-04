@@ -55,6 +55,8 @@ function doPost(e) {
     if (p.acao === 'juntar') return saida(juntarPastas(p));                 // versão 5 (03/12): pasta do cliente
     if (p.acao === 'renomear') return saida(renomear(p));
     if (p.acao === 'descartar') return saida(descartar(p));
+    if (p.acao === 'marcar_telefone') return saida(marcarTelefone(p));  // versão 6 (04/12): telefone na pasta
+    if (p.acao === 'pasta_do_telefone') return saida(pastaDoTelefone(p));
     if (p.acao === 'teste') return saida({ ok: true, calendario: CALENDARIO, versao: VERSAO });
     return saida({ ok: false, erro: 'ação desconhecida' });
   } catch (err) {
@@ -155,7 +157,7 @@ function criarSalaAberta() {
  * Desde 28/11 só o ÁUDIO sai em 7 dias; foto, PDF e vídeo ficam 30 dias (documento de cliente foi parar na lixeira
  * enquanto esperava resposta; agora o despachante guarda sozinho, e a folga cobre falha da ponte).
  */
-var VERSAO = 5;
+var VERSAO = 6;
 var PASTA_MIDIAS = '1x8EkMbdFFHt8Bl4uF-QRHxi8t9jfbYH8';
 var DIAS_MIDIAS = 7;
 var DIAS_DOCS = 30;
@@ -538,4 +540,50 @@ function descartar(p) {
   if (n && p.confirmado !== true) return { ok: false, erro: 'pasta com ' + n + ' arquivo(s)', n: n };
   pasta.setTrashed(true);
   return { ok: true, n: n };
+}
+
+
+/**
+ * Versão 6 (04/12/2026), pedido do Dr. Lucas: o telefone do WhatsApp do cliente fica gravado na DESCRIÇÃO da pasta
+ * dele ("WhatsApp: 5594..."), na assinatura do contrato. Assim o documento que chega daquele número vai direto para a
+ * pasta, sem depender do nome salvo na Za.Ia, e a equipe também pode escrever o telefone na descrição de uma pasta
+ * criada à mão. pasta_do_telefone devolve as pastas de cliente (dentro de Processos) com aquele número na descrição.
+ */
+var MARCA_TEL = 'WhatsApp: ';
+
+function soDigitos(s) {
+  return String(s || '').replace(/\D/g, '');
+}
+
+function caminhoDe(pasta) {
+  var cadeia = [pasta.getName()], atual = pasta;
+  for (var nivel = 0; nivel < 5; nivel++) {
+    var pais = atual.getParents();
+    if (!pais.hasNext()) break;
+    atual = pais.next();
+    if (atual.getId() === PASTA_PROCESSOS) return 'Processos › ' + cadeia.join(' › ');
+    cadeia.unshift(atual.getName());
+  }
+  return cadeia.join(' › ');
+}
+
+function marcarTelefone(p) {
+  var pasta = DriveApp.getFolderById(p.pasta_id), tel = soDigitos(p.tel);
+  if (!dentroDeProcessos(pasta)) return { ok: false, erro: 'fora de Processos' };
+  if (tel.length < 10) return { ok: false, erro: 'telefone inválido' };
+  var desc = pasta.getDescription() || '';
+  if (desc.indexOf(tel) < 0) pasta.setDescription((desc ? desc + '\n' : '') + MARCA_TEL + tel);
+  return { ok: true, ja_tinha: desc.indexOf(tel) >= 0 };
+}
+
+function pastaDoTelefone(p) {
+  var tel = soDigitos(p.tel), achadas = [];
+  if (tel.length < 10) return { ok: true, pastas: [] };
+  var it = DriveApp.searchFolders('fullText contains "' + tel + '" and trashed = false');
+  while (it.hasNext()) {
+    var f = it.next();
+    if (soDigitos(f.getDescription()).indexOf(tel) < 0 || !dentroDeProcessos(f)) continue;
+    achadas.push({ id: f.getId(), caminho: caminhoDe(f), modificado: f.getLastUpdated().toISOString() });
+  }
+  return { ok: true, pastas: achadas };
 }

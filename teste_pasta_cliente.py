@@ -41,6 +41,13 @@ class Ponte:
         return {"status": "movido", "caminho": caminho + " › Docs de Prova", "n": len(movidos), "criada": criar,
                 "pasta_id": pasta_id, "arquivos": movidos}
 
+    def pelo_telefone(self, tel):
+        return [p for p in self.pastas if tel in (p.get("descricao") or "")]
+
+    def marcar(self, pasta_id, tel):
+        self.marcadas = getattr(self, "marcadas", []) + [(pasta_id, tel)]
+        return {"ok": True}
+
     def listar(self, pasta_id):
         return {"arquivos": list(self.docs.get(pasta_id, []))}
 
@@ -57,6 +64,8 @@ def liga(ponte):
     agenda_google.guardar_arquivos = ponte.guardar
     agenda_google.listar_docs = ponte.listar
     agenda_google.conferir = ponte.conferir
+    agenda_google.pastas_do_telefone = ponte.pelo_telefone
+    agenda_google.marcar_telefone = ponte.marcar
     return ponte
 
 
@@ -468,3 +477,39 @@ agenda_google.juntar_pastas = lambda de, para: JUNTADAS.append((de, para)) or {"
 roda(Z(), AGORA + timedelta(hours=1))
 assert JUNTADAS == [("tel", "certa")] and not pc.ler_estado()["juntar"]
 print("OK — pasta do telefone é juntada à pasta certa, com nova tentativa se a ponte recusar")
+
+# 15) contrato assinado: o telefone fica ligado à pasta do cliente e tudo que ele mandou antes vai para lá
+zera()
+p = liga(Ponte([{"id": "fech", "caminho": "Processos › TRABALHISTA › Ana Souza Lima", "area": "TRABALHISTA"},
+                {"id": "lead", "caminho": "Processos › TRABALHISTA › Ana Souza Lima Lead", "area": "TRABALHISTA"}],
+               midias=[{"id": "m1", "nome": "RG de Ana Souza Lima.jpg"}]))
+cadastro([])
+assert pc.ligar_pelo_contrato("ANA SOUZA LIMA", [CLI], AGORA, d) == "ligado"
+e = pc.ler_estado()
+assert e["pastas"][CLI]["id"] == "fech" and e["fila"][0]["origem"] == "contrato" and e["fila"][0]["confirmado"], e
+assert e["fila"][0]["de"].startswith("2020-01-01"), e["fila"][0]
+assert pc.ligar_pelo_contrato("ANA SOUZA LIMA", [CLI], AGORA, d) == "ja"
+roda(Z(), AGORA)
+assert p.chamadas[-1]["pasta_id"] == "fech" and not pc.ler_estado()["fila"], p.chamadas
+assert ("fech", CLI) in p.marcadas and pc.ler_estado()["pastas"][CLI]["marcado"], getattr(p, "marcadas", None)
+# número já ligado a outra pasta de cliente (outro caso): não troca
+zera()
+p = liga(Ponte([{"id": "nova", "caminho": "Processos › CÍVEL › Ana Souza Lima", "area": "CÍVEL"}]))
+e = pc.ler_estado()
+e["pastas"][CLI] = {"id": "velha", "caminho": "Processos › TRABALHISTA › Ana Souza Lima"}
+pc.gravar_estado(e)
+assert pc.ligar_pelo_contrato("Ana Souza Lima", [CLI], AGORA, d) == "ja"
+# sem pasta ainda, ou só o primeiro nome: não liga
+zera()
+p = liga(Ponte([]))
+assert pc.ligar_pelo_contrato("Ana Souza Lima", [CLI], AGORA, d) == "sem_pasta"
+assert pc.ligar_pelo_contrato("Ana", [CLI], AGORA, d) == "sem_pasta"
+# a pasta com o telefone na descrição ganha da busca pelo nome (vale para pasta criada à mão pela equipe)
+zera()
+p = liga(Ponte([{"id": "certa", "caminho": "Processos › FAMÍLIA › Ana S. Lima", "area": "FAMÍLIA",
+                 "descricao": "WhatsApp: " + CLI},
+                {"id": "outra", "caminho": "Processos › TRABALHISTA › Ana Souza Lima", "area": "TRABALHISTA"}]))
+cadastro(["ANA SOUZA LIMA"])
+esc = pc.escolher_pasta("Ana", CLI, "TRABALHISTA", "", d, {}, True)
+assert esc["id"] == "certa" and not esc["criar"] and not esc["duvida"], esc
+print("OK — contrato assinado liga o telefone à pasta, traz o que já foi mandado e grava o número na pasta")

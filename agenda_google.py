@@ -76,6 +76,16 @@ def renomear_pasta(pasta_id, nome):
     return _chamar({"acao": "renomear", "pasta_id": pasta_id, "nome": nome}, timeout=60)
 
 
+def marcar_telefone(pasta_id, tel):
+    """Ponte v6: grava "WhatsApp: <tel>" na descrição da pasta do cliente (sem repetir)."""
+    return _chamar({"acao": "marcar_telefone", "pasta_id": pasta_id, "tel": tel}, timeout=60)
+
+
+def pastas_do_telefone(tel):
+    """Ponte v6: pastas de cliente (em Processos) com o telefone na descrição. Ponte antiga: lista vazia."""
+    return _chamar({"acao": "pasta_do_telefone", "tel": tel}, timeout=120).get("pastas") or []
+
+
 def arquivos_desde(nome, desde):
     """Arquivos criados ou editados desde `desde` (date/datetime) nas pastas do cliente, fora de Docs de Prova:
     {'pastas': n, 'arquivos': [{'nome','criado','mexido'}]}. None sem ponte. Ponte da versão 3 (03/12) em diante;

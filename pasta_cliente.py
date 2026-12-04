@@ -284,6 +284,14 @@ def escolher_pasta(nome, tel, area, adv_curto, d, conhecidas=None, confirmado=Fa
                 and not PASTA_COM_TEL.search(outra["caminho"].split(" › ")[-1])):
             return dict(outra, trocou=True, de_id=fixa.get("id"))
         return dict(fixa, criar=False, duvida="")
+    # Telefone gravado na descrição da pasta (na assinatura do contrato, ou pela equipe): vale antes do nome (04/12)
+    try:
+        pelo_tel = [c for c in agenda_google.pastas_do_telefone(tel) or []
+                    if not PASTA_COM_TEL.search(c["caminho"].split(" › ")[-1])]
+    except Exception:
+        pelo_tel = []
+    if len(pelo_tel) == 1:
+        return {"id": pelo_tel[0]["id"], "caminho": pelo_tel[0]["caminho"], "criar": False, "duvida": ""}
     nomes = nomes_do_cliente(nome, tel, d)
     achadas = {}
     for n in nomes:
@@ -628,6 +636,57 @@ def _legado(zaia, e, agora, d):
 
 # ---------------------------------------------------------------- volta do plantão
 CONSOLIDAR_A_CADA = timedelta(hours=6)
+MARCAR_POR_VEZ = 40
+DESDE_SEMPRE = datetime(2020, 1, 1, tzinfo=timezone.utc)
+
+
+def ligar_pelo_contrato(nome, tels, agora, d):
+    """Contrato assinado (pedido do Dr. Lucas, 04/12): o telefone de quem assinou fica ligado à pasta do cliente em
+    Processos (achada pelo nome completo do contrato) e tudo que esse número já mandou e ainda está em "Mídias -
+    Whatsapp" (inclusive antes de assinar) vai para Docs de Prova, com a 1ª revisão. Daí em diante todo documento
+    daquele número vai direto para essa pasta; consolidar() grava o telefone na descrição dela.
+    Devolve 'ligado', 'ja', 'sem_pasta', 'varias', 'outra_pasta' ou 'sem_tel'."""
+    import agenda_google
+    tels = [t for t in dict.fromkeys(tels or []) if len(t) >= 12]
+    if not tels:
+        return "sem_tel"
+    e = ler_estado()
+
+    def de_verdade(p):
+        return bool(p) and not PASTA_COM_TEL.search((p.get("caminho") or "").split(" › ")[-1])
+
+    if all(de_verdade(e["pastas"].get(t)) for t in tels):
+        return "ja"
+    limpo = nome_limpo(nome, d)
+    if len(limpo.split()) < 2:
+        return "sem_pasta"
+    cand = [c for c in agenda_google.procurar_pasta(limpo) or []
+            if "lead" not in _normal(c["caminho"].split(" › ")[-1], d).split() and de_verdade(c)]
+    if len(cand) > 1:
+        iguais = [c for c in cand if _normal(c["caminho"].split(" › ")[-1], d) == _normal(limpo, d)]
+        cand = iguais if len(iguais) == 1 else cand
+    if not cand:
+        return "sem_pasta"
+    if len(cand) > 1:
+        return "varias"
+    pasta = cand[0]
+    partes = pasta["caminho"].split(" › ")
+    area = partes[1] if len(partes) > 2 else ""
+    ligou = False
+    for t in tels:
+        antiga = e["pastas"].get(t)
+        if de_verdade(antiga) and antiga["id"] != pasta["id"]:
+            continue   # o número já tem outra pasta de cliente (outro caso): não troca no chute
+        if antiga and antiga["id"] != pasta["id"]:
+            e.setdefault("juntar", []).append({"de": antiga["id"], "para": pasta["id"], "desde": agora.isoformat()})
+        e["pastas"][t] = {"id": pasta["id"], "caminho": pasta["caminho"]}
+        ligou = True
+        if not any(j["tel"] == t and j.get("origem") == "contrato" for j in e["fila"]):
+            lote = _lote(t, nome, area, "", DESDE_SEMPRE, agora, 0, agora, "contrato")
+            lote.update(confirmado=True, inicio=agora.isoformat())
+            e["fila"].append(lote)
+    gravar_estado(e)
+    return "ligado" if ligou else "outra_pasta"
 
 
 def consolidar(e, agora, d):
@@ -646,6 +705,22 @@ def consolidar(e, agora, d):
                     and not PASTA_COM_TEL.search(esc["caminho"].split(" › ")[-1])):
                 e.setdefault("juntar", []).append({"de": fixa["id"], "para": esc["id"], "desde": agora.isoformat()})
                 e["pastas"][tel] = {"id": esc["id"], "caminho": esc["caminho"]}
+        # telefone gravado na descrição de toda pasta já ligada a um número (as antigas também, pedido de 04/12)
+        marcadas = 0
+        for tel, fixa in e["pastas"].items():
+            if fixa.get("marcado") or PASTA_COM_TEL.search((fixa.get("caminho") or "").split(" › ")[-1]):
+                continue
+            if marcadas >= MARCAR_POR_VEZ:
+                break
+            marcadas += 1
+            try:
+                r = agenda_google.marcar_telefone(fixa["id"], tel) or {}
+            except Exception:
+                break      # ponte fora do ar: tenta na próxima varredura
+            if r.get("ok"):
+                fixa["marcado"] = True
+            elif "fora de Processos" in str(r.get("erro")) or "not found" in str(r.get("erro")).lower():
+                fixa["marcado"] = True     # pasta que saiu de Processos ou foi apagada: não tenta para sempre
     fica = []
     for j in e.get("juntar", []):
         r = agenda_google.juntar_pastas(j["de"], j["para"]) or {}

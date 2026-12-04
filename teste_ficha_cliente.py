@@ -168,3 +168,29 @@ ej = prepara([doc(respostas=r, signers=[dict(cli, name="MARIA JOSE FERNANDES MAR
 fc.rodada(AGORA, {}, d)
 assert ej.gravados and ej.gravados[0]["pessoa_id"] == 17, ej.gravados
 print("OK — acento no cadastro não impede achar a pessoa pelo sobrenome")
+
+# 8) contrato assinado liga o telefone à pasta do cliente; sem pasta ainda, tenta de novo (até 7 dias do contrato)
+CHAMADAS, RESP = [], ["sem_pasta"]
+pc.ligar_pelo_contrato = lambda nome, tels, agora, d: CHAMADAS.append((nome, tels)) or RESP[0]
+prepara([doc(token="t8")], [])
+fc.rodada(AGORA, {}, d)
+assert CHAMADAS == [("ANA SOUZA LIMA", [TEL])], CHAMADAS
+e = fc.ler_estado()
+assert "t8" in e["ligar_espera"] and "t8" not in e["ligados"], e
+fc.rodada(AGORA + timedelta(minutes=30), {}, d)
+assert len(CHAMADAS) == 1, "espera 2 h antes de tentar de novo"
+RESP[0] = "ligado"
+fc._estado["ultima"] = None
+fc.rodada(AGORA + timedelta(hours=3), {}, d)
+e = fc.ler_estado()
+assert len(CHAMADAS) == 2 and "t8" in e["ligados"] and "t8" not in e["ligar_espera"], e
+assert any("ligado à pasta" in l for l in LOG), LOG
+fc._estado["ultima"] = None
+fc.rodada(AGORA + timedelta(hours=6), {}, d)
+assert len(CHAMADAS) == 2, "contrato já ligado não é lido de novo"
+# contrato antigo (mais de 7 dias) sem pasta: desiste, não fica tentando para sempre
+CHAMADAS.clear(); RESP[0] = "sem_pasta"
+prepara([doc(token="t9")], [])
+fc.rodada(AGORA + timedelta(days=10), {}, d)
+assert len(CHAMADAS) == 1 and "t9" in fc.ler_estado()["ligados"], fc.ler_estado()
+print("OK — contrato assinado liga o telefone à pasta do cliente, com nova tentativa enquanto a pasta não existe")

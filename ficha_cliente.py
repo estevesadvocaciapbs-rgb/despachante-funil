@@ -190,17 +190,17 @@ def ler_estado():
         try:
             e = banco.ler_estado("ficha_cliente")
             if isinstance(e, dict):
-                return dict({"feitos": [], "espera": {}}, **e)
+                return dict({"feitos": [], "espera": {}, "ligados": [], "ligar_espera": {}}, **e)
         except RuntimeError:
             pass
     arq = _arquivo()
     if arq and os.path.exists(arq):
         try:
             with open(arq, encoding="utf-8") as f:
-                return dict({"feitos": [], "espera": {}}, **json.load(f))
+                return dict({"feitos": [], "espera": {}, "ligados": [], "ligar_espera": {}}, **json.load(f))
         except (OSError, ValueError):
             pass
-    return dict({"feitos": [], "espera": {}}, **json.loads(json.dumps(_mem)))
+    return dict({"feitos": [], "espera": {}, "ligados": [], "ligar_espera": {}}, **json.loads(json.dumps(_mem)))
 
 
 def gravar_estado(e):
@@ -230,6 +230,45 @@ def _recentes(zs, agora):
     limite = (agora - JANELA).isoformat()
     return [x for x in docs if x.get("status") == "signed" and (x.get("created_at") or "") >= limite[:19]
             and CONTRATO.search(x.get("name") or "")]
+
+
+LIGAR_POR_RODADA = 10
+
+
+def _criado(x):
+    try:
+        c = datetime.fromisoformat((x.get("created_at") or "")[:19])
+        return c if c.tzinfo else c.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def _ligar(docs, e, agora, d, zs):
+    """Contrato assinado: liga o telefone de quem assinou à pasta do cliente (pasta_cliente.ligar_pelo_contrato).
+    Sem pasta ainda (a rotina Pós-reunião cria logo após a assinatura): tenta a cada 2 h por 7 dias."""
+    import pasta_cliente as pc
+    feitos = 0
+    for x in docs:
+        tok = x["token"]
+        espera = e["ligar_espera"].get(tok)
+        if tok in e["ligados"] or (espera and agora.isoformat() < espera) or feitos >= LIGAR_POR_RODADA:
+            continue
+        feitos += 1
+        try:
+            dados = dados_do_contrato(zs._chamar("GET", f"/docs/{tok}/") or {}, d)
+            r = pc.ligar_pelo_contrato(dados["nome"], dados["tels"], agora, d) if dados and dados["nome"] else "sem_dados"
+        except Exception as erro:
+            d.log(f"pasta do cliente: contrato não ligado à pasta ({type(erro).__name__}); tenta de novo")
+            continue
+        criado = _criado(x)
+        if r == "sem_pasta" and criado and agora - criado < TENTAR_POR:
+            e["ligar_espera"][tok] = (agora + timedelta(hours=2)).isoformat()
+            continue
+        e["ligar_espera"].pop(tok, None)
+        e["ligados"].append(tok)
+        if r == "ligado":
+            d.log("pasta do cliente: telefone do contrato assinado ligado à pasta do cliente")
+    e["ligados"] = e["ligados"][-400:]
 
 
 def rodada(agora, contagem, d):
@@ -287,5 +326,7 @@ def rodada(agora, contagem, d):
         e["espera"].pop(tok, None)
         e["feitos"].append(tok)
     e["feitos"] = e["feitos"][-400:]
+    if not d.DRY_RUN:
+        _ligar(docs, e, agora, d, zs)
     if json.dumps(e, sort_keys=True) != antes:
         gravar_estado(e)

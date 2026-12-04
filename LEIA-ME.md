@@ -205,6 +205,15 @@ tinha): `consolidar()` procura de novo a cada 6 h a pasta do nome completo pelo 
 fica vazia. Ponte recusou: tenta de novo na rodada seguinte. A ponte também tem `renomear` e `descartar` (só pastas
 dentro de Processos; `descartar` com arquivo dentro só com `confirmado=true`, que o despachante nunca manda).
 
+Telefone ligado à pasta do cliente (04/12, ponte v6). Quando o contrato é assinado no ZapSign, `ficha_cliente._ligar`
+chama `pasta_cliente.ligar_pelo_contrato`: acha em Processos a pasta com o nome completo do contrato (uma só; "Lead" e
+pasta com telefone no nome não contam), liga o telefone de quem assinou a ela e põe na fila tudo o que esse número já
+mandou em Mídias desde sempre (lote "contrato", já confirmado). Número já ligado a outra pasta de cliente não é trocado.
+Sem pasta ainda (a Pós-reunião cria depois), tenta a cada 2 h por 7 dias. A cada 6 h `consolidar()` grava
+"WhatsApp: <telefone>" na descrição de toda pasta já ligada a um número (as antigas também, até 40 por vez; ação
+`marcar_telefone`). Na escolha da pasta, a pasta de Processos com o telefone na descrição vale antes da busca pelo nome
+(ação `pasta_do_telefone`), e isso vale também para o número que a equipe escrever à mão na descrição da pasta.
+
 Desde 28/11 ninguém precisa responder nada (o código D e o `PASTA D3` acabaram):
 
 - o `aviso_documento.py` não manda mais mensagem ao advogado por arquivo: só põe o lote numa fila (estado
