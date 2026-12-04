@@ -510,7 +510,8 @@ def f_remover_licao(s, adv, a, e, agora):
 
 # ------------------------------------------------------------------ plano (só com o "sim")
 TIPOS_ACAO = ("mensagem_cliente", "compromisso", "tarefa", "etiqueta", "nota", "lancamento", "salvar_contato",
-              "contrato_zapsign", "atualizar_processo", "prazo", "publicacao", "cadastrar_pessoa", "encaminhar_cartao")
+              "contrato_zapsign", "atualizar_processo", "prazo", "publicacao", "cadastrar_pessoa", "encaminhar_cartao",
+              "cadastro_do_contrato")
 # encaminhar_cartao (04/12, pedido do Dr. Lucas): o cartão de contato que chegou numa conversa vai a outra pessoa. A API
 # da Za.Ia não manda cartão nativo do WhatsApp (testado: .vcf chega como documento), então vão o arquivo .vcf (no
 # celular, tocar nele abre "adicionar contato") e uma linha com nome e telefone. Sai só com o "sim" (vai a terceiro).
@@ -908,6 +909,8 @@ def validar_acao(s, acao, adv, acoes=()):
         fin.validar(acao, acoes)
     elif t == "cadastrar_pessoa":
         validar_pessoa(s, acao)
+    elif t == "cadastro_do_contrato":
+        validar_cadastro_contrato(s, acao, adv)
     elif t == "prazo":
         validar_prazo(s, acao, adv)
     elif t == "publicacao":
@@ -1031,6 +1034,72 @@ def executar_pessoa(s, acao):
     return f"{args['nome']} cadastrada no EasyJur" + (f" (pessoa_id {pid})" if pid else "")
 
 
+def validar_cadastro_contrato(s, acao, adv):
+    """Contrato lido nesta conversa (ler_contrato) ou aviso do ZapSign; pessoa existente só se veio de consulta."""
+    import contrato_cadastro as cc
+    lido = cc._lidos.get(acao.get("contrato_lido") or "")
+    if not lido and not (acao.get("_fonte") or {}).get("zapsign"):
+        raise ValueError("contrato_lido desconhecido: leia o contrato com ler_contrato (o id vem de lá)")
+    if acao.get("advogado") and acao["advogado"] not in fin.ADV_EJ:
+        raise ValueError("advogado responsável desconhecido")
+    if acao.get("cliente_pessoa_id") and not fin._visto(acao["cliente_pessoa_id"]):
+        raise ValueError("cliente_pessoa_id não veio de uma consulta ao EasyJur (veja ler_contrato ou pessoa_easyjur)")
+    if lido:
+        acao["_fonte"] = lido["fonte"]   # para ler de novo no "sim", se o plantão reiniciar (sem dado do cliente)
+        dados = lido["dados"]
+        if not (acao.get("nome") or dados["cliente"].get("nome")):
+            raise ValueError("o contrato não trouxe o nome do cliente: pergunte ao advogado")
+        if len((acao.get("nome") or dados["cliente"].get("nome") or "").split()) < 2:
+            raise ValueError("falta o nome completo do cliente: pergunte ao advogado")
+        if not acao.get("cliente_pessoa_id"):
+            ja = cc.procurar_pessoa(lambda f, **a: s.ej(f, **a), dados)
+            if ja:
+                fin.anotar_ids([{"id": x[0]} for x in ja])
+                raise ValueError("já existe no EasyJur: " + "; ".join(f"pessoa {x[0]} ({x[1]}, achada pelo {x[2]})"
+                                                                      for x in ja)
+                                 + ". Use cliente_pessoa_id para completar a ficha, ou pergunte ao advogado")
+
+
+def executar_cadastro_contrato(s, acao, adv):
+    import contrato_cadastro as cc
+    resp = acao.get("advogado") if acao.get("advogado") in fin.ADV_EJ else adv
+    return cc.executar(lambda f, **a: s.ej(f, **a), acao, fin.ADV_EJ[resp], fin.NUBANK,
+                      chamar_ponte=lambda corpo: _ponte()(corpo))  # a ponte só é chamada se o plantão reiniciou
+
+
+def _ponte():
+    if _PONTE is not None:
+        return _PONTE
+    import agenda_google
+    if not agenda_google.configurado():
+        raise ValueError("a ponte do Google Drive não está configurada; não consigo buscar o arquivo")
+    return lambda corpo: agenda_google._chamar(corpo, timeout=120)
+
+
+def f_ler_contrato(s, adv, a, e, agora):
+    """Lê o PDF/foto de contrato que o advogado mandou neste privado e devolve o resumo mascarado."""
+    import contrato_cadastro as cc
+    midia = _estado["midias"].get(str(a.get("midia_id") or ""))
+    if not midia:
+        return "midia_id desconhecido: use o midia_id que aparece ao lado do arquivo na conversa"
+    try:
+        cid, dados = cc.ler(midia, _ponte(), agora)
+    except ValueError as erro:
+        return f"não consegui ler: {erro}"
+    linhas = [cc.resumo(cid, dados, mascarar)]
+    try:
+        ja = cc.procurar_pessoa(lambda f, **x: s.ej(f, **x), dados)
+    except Exception as erro:
+        ja = None
+        linhas.append(f"- EasyJur: não consegui procurar a pessoa agora ({str(erro)[:80]})")
+    if ja:
+        fin.anotar_ids([{"id": x[0]} for x in ja])
+        linhas.append("- já existe no EasyJur: " + "; ".join(f"pessoa_id {x[0]} ({x[1]}, pelo {x[2]})" for x in ja))
+    elif ja is not None:
+        linhas.append("- não existe no EasyJur (pessoa nova)")
+    return "\n".join(linhas)
+
+
 def assina(acao, adv):
     """Mensagem ao cliente sai com a assinatura do advogado do caso (campo advogado), ou de quem pediu."""
     return acao.get("advogado") if acao.get("advogado") in ADVS else adv
@@ -1046,6 +1115,9 @@ def descrever(acao, adv):
         return descrever_publicacao(acao)
     if t == "cadastrar_pessoa":
         return descrever_pessoa(acao)
+    if t == "cadastro_do_contrato":
+        import contrato_cadastro as cc
+        return cc.descrever(acao, (cc._lidos.get(acao.get("contrato_lido") or "") or {}).get("dados"))
     nome = (_estado["contatos"].get(acao.get("contato_id") or "", {}).get("nome")
             or (acao.get("nome") or "").strip() or "cliente")
     if t == "mensagem_cliente":
@@ -1298,6 +1370,22 @@ def atualizar_processo(s, acao, adv):
 def executar_plano(s, adv, plano, e=None, agora=None, aprovado_por=None):
     fin._estado["agora"] = agora or datetime.now(timezone.utc)
     linhas = []
+    cadastros = [a for a in plano["acoes"] if a.get("tipo") == "cadastro_do_contrato"]
+    for acao in cadastros:  # contrato assinado (04/12): a pessoa nasce antes da receita, sem cliente duplicado
+        try:
+            frase, pid = executar_cadastro_contrato(s, acao, adv)
+            linhas.append(f"✅ {frase}")
+            fin._estado["ids"].add(int(pid))
+            for a in plano["acoes"]:
+                if a.get("tipo") == "lancamento" and a.get("cliente_novo") and not a.get("cliente_pessoa_id"):
+                    a.update(cliente_pessoa_id=int(pid), cliente_novo=False)
+        except Exception as erro:
+            _log(f"plano {plano['id']}: cadastro do contrato falhou: {type(erro).__name__}")
+            linhas.append(f"⚠️ não consegui cadastrar o cliente: {str(erro)[:160]}")
+            if any(a.get("tipo") == "lancamento" and a.get("cliente_novo") for a in plano["acoes"]):
+                linhas.append("⚠️ os lançamentos do cliente novo ficaram para depois do cadastro (não lancei)")
+                plano = dict(plano, acoes=[a for a in plano["acoes"]
+                                           if not (a.get("tipo") == "lancamento" and a.get("cliente_novo"))])
     fins = [a for a in plano["acoes"] if a.get("tipo") == "lancamento"]
     if fins:  # todos os lançamentos do plano viram UMA aprovação ao robô do EasyJur (um F, sem o advogado ver)
         try:
@@ -1307,14 +1395,14 @@ def executar_plano(s, adv, plano, e=None, agora=None, aprovado_por=None):
         except Exception as erro:
             _log(f"plano {plano['id']}: lançamento não publicado: {type(erro).__name__}")
             linhas.append(f"⚠️ não consegui mandar o lançamento: {str(erro)[:160]}")
-    outras = [a for a in plano["acoes"] if a.get("tipo") != "lancamento"]
+    outras = [a for a in plano["acoes"] if a.get("tipo") not in ("lancamento", "cadastro_do_contrato")]
     for i, acao in enumerate(outras, 1):
         try:
             linhas.append(f"✅ {executar_acao(s, acao, adv, plano['id'], i)}")
         except Exception as erro:
             _log(f"plano {plano['id']} ação {i} ({acao.get('tipo')}) falhou: {type(erro).__name__}")
             linhas.append(f"⚠️ não consegui: {str(erro)[:160]}")
-    if len(linhas) == 1 and fins:
+    if len(linhas) == 1 and fins and not cadastros:
         return f"{MARCA} {'Pronto: ' if linhas[0].startswith('✅') else ''}{linhas[0][2:]}."
     return f"{MARCA} *Feito:*\n" + "\n".join(f"{i}. {l}" for i, l in enumerate(linhas, 1))
 
@@ -1389,6 +1477,19 @@ COMO VOCÊ TRABALHA
   advogado no dia para ver conflito e avise se houver. Atendimento sem duração dita = 30 min. "Fulana como segunda
   responsável" = advogado2. Audiência/perícia nunca tem Meet (online=false). Reunião online com cliente: online=true.
   Para remarcar/desmarcar use o agenda_id que a consulta da agenda devolveu.
+- CONTRATO ASSINADO (04/12, PDF ou foto que o advogado manda aqui, do ZapSign, do papel ou avulso): chame
+  ler_contrato com o midia_id do arquivo. Com o resumo, proponha num plano só:
+  * cadastro_do_contrato com o contrato_lido (pessoa nova; se o resumo disser que já existe, use cliente_pessoa_id
+    dessa pessoa para completar a ficha) e advogado = o responsável pelo caso (na dúvida, quem mandou o contrato);
+  * a receita das parcelas A RECEBER pela forma de pagamento lida: lancamento receita, plano_receita pro_labore,
+    valor de CADA parcela, parcelas=N, vencimento = 1º vencimento, sem pago_em; cliente_novo=true com o nome
+    completo quando a pessoa é nova (o programa liga ao cadastro), ou cliente_pessoa_id quando já existe. Entrada:
+    só como PAGA (pago_em + forma) se o advogado disser que o dinheiro entrou; senão, outra receita a receber com o
+    vencimento da entrada. Regra de ouro: nada como pago sem ele dizer que entrou.
+  * Êxito NÃO vira receita agora (entra pela aba do processo quando houver dinheiro); diga isso em uma linha. Rateio
+    dos associados como no FINANCEIRO.
+  * Contrato sem assinatura, que não é de honorários, ou com dúvidas da leitura: diga e pergunte antes de propor.
+    Forma de pagamento que não ficou clara: proponha só o cadastro e pergunte a forma. Nunca escreva CPF ou RG.
 - ONDE FICA CADA COISA (04/12): o EasyJur é "o sistema" do escritório: pessoas/clientes, processos, agenda,
   prazos, tarefas e financeiro. A Za.Ia é só o WhatsApp: contatos do WhatsApp, etiquetas, notas e o kanban.
   * "cadastra no EasyJur", "cadastra no sistema", "cadastra o cliente/a pessoa" → cadastrar_pessoa (EasyJur), com o
@@ -1583,7 +1684,9 @@ ACAO = {"type": "object", "additionalProperties": False, "required": ["tipo"], "
     "workflow": {"type": "string", "enum": list(_WF_NOMES)}, "fatal": S, "interno": S,
     # cadastrar_pessoa (EasyJur)
     "fisica_juridica": {"type": "string", "enum": ["F", "J"]}, "papel": {"type": "string", "enum": list(PAPEIS_PESSOA)},
-    "email": S, "observacoes": S}}
+    "email": S, "observacoes": S,
+    # cadastro_do_contrato (contrato assinado lido por ler_contrato)
+    "contrato_lido": S, "criar_contrato": B}}
 
 FERRAMENTAS = [
     _ferramenta("buscar_contato", "Procura cliente/lead na Za.Ia por nome (ou parte). Devolve contato_id, nome, final do "
@@ -1630,6 +1733,8 @@ FERRAMENTAS = [
                 "contato_id?) [kanban da Za.Ia]; etiqueta(contato_id, etiqueta, acao); nota(contato_id, texto); salvar_contato(contato_id do cartão, nome?, etiqueta?) [Za.Ia]; "
                 "encaminhar_cartao(cartao_id = o cartao-N, contato_id = quem recebe, texto?, advogado?); "
                 "cadastrar_pessoa(nome completo, fisica_juridica?, papel?, contato_id?, email?, observacoes?) [EasyJur]; "
+                "cadastro_do_contrato(contrato_lido, cliente_pessoa_id? (só se já existe), nome?, advogado?, "
+                "criar_contrato?) [EasyJur, contrato assinado]; "
                 "contrato_zapsign(contrato_id, honorarios_iniciais, honorarios_exito, objeto, fases, areas?); "
                 "atualizar_processo(processo_id, fase?, arquivar?, encerramento?, nota?); "
                 "prazo(agenda_id, o_que dar_baixa|reabrir|mudar_datas|trocar_responsavel, interno?, fatal?, advogado?, "
@@ -1646,6 +1751,10 @@ FERRAMENTAS = [
                 "Datas DD/MM/AAAA.",
                 {"acoes": {"type": "array", "items": ACAO, "minItems": 1, "maxItems": 8}}, ["acoes"]),
     _ferramenta("cancelar_plano", "Descarta o plano que esperava o 'sim'.", {}, []),
+    _ferramenta("ler_contrato", "Lê o PDF ou a foto de um contrato assinado que o advogado mandou NESTE privado "
+                "(use o midia_id que aparece ao lado do arquivo) e devolve os dados do cliente (CPF/RG só como "
+                "'achado'), a forma de honorários e se a pessoa já existe no EasyJur.",
+                {"midia_id": S}, ["midia_id"]),
     _ferramenta("encaminhar_midia", "Encaminha na hora, ao privado do advogado que pediu (ou de outra advogada, com "
                 "para), o áudio, a foto, o vídeo ou o documento de uma conversa (o arquivo original, com o nome do "
                 "cliente e a transcrição antes). Use os midia_id que aparecem em conversa_do_contato. recado = o que "
@@ -1664,7 +1773,7 @@ LEITURA = {"buscar_contato": f_buscar_contato, "conversa_do_contato": f_conversa
 LEITURA_EASYJUR = {"agenda", "prazos", "pessoa_easyjur", "processos_do_cliente", "processo_por_numero",
                    "receitas_do_cliente", "despesas", "financeiro_do_processo"}
 INTERNAS = {"enviar_recado": f_enviar_recado, "responder_recado": f_responder_recado, "lembrete": f_lembrete,
-            "encaminhar_midia": f_encaminhar_midia,
+            "encaminhar_midia": f_encaminhar_midia, "ler_contrato": f_ler_contrato,
             "vigiar_resposta": f_vigiar_resposta, "registrar_licao": f_registrar_licao, "remover_licao": f_remover_licao}
 
 
@@ -1707,12 +1816,22 @@ def contexto(adv, msgs, novas, e, agora):
         dele = m.get("sender") == "CONTACT"
         q = ler_iso(m["createdAt"]).astimezone(BRT)
         texto = texto_msg(m) if dele else ligar_telefones(texto_msg(m))
+        if dele:
+            texto += _midia_do_advogado(m, adv)
         # pendências do fim do dia e outros relatórios do escritório das últimas 24 h vão inteiros (03/12)
         corte = 4000 if not dele and agora - ler_iso(m["createdAt"]) < timedelta(hours=24) else 700
         linhas.append(f"[{q:%d/%m %H:%M}] {'ADVOGADO' if dele else 'ESCRITÓRIO'}: {mascarar(texto)[:corte]}")
     linhas += ["", "MENSAGENS NOVAS DELE (responda a estas):"]
-    linhas += [f"- {mascarar(texto_msg(m))[:3000]}" for m in novas]
+    linhas += [f"- {mascarar(texto_msg(m))[:3000]}{_midia_do_advogado(m, adv)}" for m in novas]
     return "\n".join(linhas)
+
+
+def _midia_do_advogado(m, adv):
+    """PDF/foto que o próprio advogado mandou: ganha um midia_id (para ler_contrato). O arquivo é achado pela ponte."""
+    if m.get("sender") != "CONTACT" or m.get("contentType") not in ("IMAGE", "DOCUMENT"):
+        return ""
+    mid = encaminhar_midia.registrar(m, ADVS[adv]["tel"], ADVS[adv]["nome"], _estado["midias"])
+    return f" · midia_id {mid}" if mid else ""
 
 
 def _registrar_uso(e, u, fin=False):
@@ -1906,7 +2025,9 @@ MIDIA_DA_NUVEM = ("IMAGE", "DOCUMENT", "VIDEO", "STICKER")
 
 def cuida(m):
     """Mensagem do privado que é do secretário (não acorda rotina da nuvem): texto, áudio e comprovante."""
-    return m.get("contentType") not in MIDIA_DA_NUVEM or fin.parece_comprovante(m)
+    import contrato_cadastro
+    return (m.get("contentType") not in MIDIA_DA_NUVEM or fin.parece_comprovante(m)
+            or contrato_cadastro.parece_contrato(m))
 
 
 def e_pedido(m, quem):
