@@ -19,7 +19,7 @@ import secretaria
 from retorno import ADVOGADOS
 
 BRT = timezone(timedelta(hours=-3))
-HORA_INICIO, HORA_FIM = 8, 10
+HORA_INICIO, HORA_FIM = 7, 10   # 7h: entra na mensagem única das 8h15 (matinal.py, 03/12)
 LUCAS = 344268
 INICIO = "📌 *Controladoria"
 JANELA_ATRAS = 30          # prazos em aberto com data interna até 30 dias atrás
@@ -163,7 +163,8 @@ def ja_enviado_hoje(zaia, tel, hoje):
     conv = (zaia.chamar("buscar_conversa_por_telefone", telefone=tel) or {}).get("conversa")
     if not conv:
         return False
-    for m in (zaia.chamar("ler_conversa", conversaId=conv["id"]) or {}).get("messages", []):
+    import matinal
+    for m in matinal.expandir((zaia.chamar("ler_conversa", conversaId=conv["id"]) or {}).get("messages", [])):
         if (m.get("sender") != "CONTACT" and secretaria.sem_assinatura(m.get("content")).startswith(INICIO)
                 and secretaria.ler_iso(m["createdAt"]).astimezone(BRT).date() == hoje):
             return True
@@ -224,8 +225,8 @@ def rodada(zaia, ej_fn, agora=None, contagem=None, enviar=True):
     for tel, textos in envios:
         if not enviar or ja_enviado_hoje(zaia, tel, hoje):
             continue
-        for texto in textos:
-            zaia.chamar("enviar_mensagem", assinatura="ia", numero=tel, texto=texto)
+        import matinal  # até 8h10 vira seção da mensagem única das 8h15; depois sai na hora, como antes
+        matinal.entregar(zaia, tel, "Prazos", textos, agora)
         enviados += 1
     n = {k: sum(len(g.get(k, [])) for g in list(por_adv.values()) + [sem_resp]) for k, _ in GRUPOS}
     contagem["controladoria_avisos"] = enviados

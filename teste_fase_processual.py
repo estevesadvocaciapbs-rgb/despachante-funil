@@ -6,6 +6,7 @@ from datetime import date, datetime, timezone
 for _v in ("SUPABASE_URL", "PLANTAO_LOCAL", "FASE_PROCESSUAL"):
     os.environ.pop(_v, None)
 os.environ["ESTADO_DIR"] = tempfile.mkdtemp()
+os.environ["MATINAL"] = "0"   # aqui só o relatório; a mensagem única da manhã tem o teste_matinal.py
 
 import fase_processual as f  # noqa: E402
 
@@ -168,6 +169,7 @@ ok("801" not in e["vistos"] and len(e["vistos"]) < len(NOVOS), "andamento não l
 
 # 6. simulação lê e relata, mas não grava; desligado não faz nada
 os.environ["ESTADO_DIR"] = tempfile.mkdtemp()
+os.environ["MATINAL"] = "0"   # aqui só o relatório; a mensagem única da manhã tem o teste_matinal.py
 f._mem.clear()
 f._estado["dia"] = None
 os.environ["FASE_PROCESSUAL"] = "simulacao"
@@ -178,6 +180,7 @@ os.environ["FASE_PROCESSUAL"] = "0"
 f._estado["dia"] = None
 f._mem.clear()
 os.environ["ESTADO_DIR"] = tempfile.mkdtemp()
+os.environ["MATINAL"] = "0"   # aqui só o relatório; a mensagem única da manhã tem o teste_matinal.py
 ej4 = EJ()
 ok(f.rodada(Zaia(), lambda: ej4, AGORA, {}) is None and not ej4.feito, "desligado rodou")
 os.environ.pop("FASE_PROCESSUAL")

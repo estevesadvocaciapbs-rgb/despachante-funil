@@ -443,7 +443,8 @@ def rodada(zaia, ej_fn, agora=None, contagem=None, d=None):
     texto = relatorio(res, hoje, simulacao)
     if texto and not getattr(d, "DRY_RUN", False):
         from retorno import ADVOGADOS
-        zaia.chamar("enviar_mensagem", assinatura="ia", numero=ADVOGADOS[LUCAS]["tel"], texto=texto)
+        import matinal  # até 8h10 vira seção da mensagem única das 8h15; depois sai na hora, como antes
+        matinal.entregar(zaia, ADVOGADOS[LUCAS]["tel"], "Fase processual", texto, agora)
     contagem["fase_processual"] = len(res["fases"])
     contagem["arquivados"] = len(res["arquivados"])
     _log(f"{len(andamentos)} andamento(s) lidos, {c.n} chamada(s); fase mudou em {len(res['fases'])}, arquivados "

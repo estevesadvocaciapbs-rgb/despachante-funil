@@ -21,7 +21,7 @@ import telefones
 BRT = timezone(timedelta(hours=-3))
 CICLO = 20                              # dias úteis entre dois retornos do mesmo cliente
 JANELA_CONTATO = timedelta(days=25)     # mensagem de advogado mais nova que isto: não precisa de retorno
-HORA_INICIO, HORA_FIM = 9, 11
+HORA_INICIO, HORA_FIM = 7, 11   # 7h: entra na mensagem única das 8h15 (matinal.py, 03/12)
 BASE = date(2026, 1, 5)                 # uma segunda-feira: início da contagem dos dias úteis
 LIMITE_PARTE = 3500
 
@@ -120,7 +120,8 @@ def ja_enviado_hoje(zaia, adv, hoje):
     conv = (zaia.chamar("buscar_conversa_por_telefone", telefone=adv["tel"]) or {}).get("conversa")
     if not conv:
         return False
-    for m in (zaia.chamar("ler_conversa", conversaId=conv["id"]) or {}).get("messages", []):
+    import matinal
+    for m in matinal.expandir((zaia.chamar("ler_conversa", conversaId=conv["id"]) or {}).get("messages", [])):
         if (m.get("sender") != "CONTACT" and secretaria.sem_assinatura(m.get("content")).startswith(secretaria.INICIO_RETORNO)
                 and secretaria.ler_iso(m["createdAt"]).astimezone(BRT).date() == hoje):
             return True
@@ -188,8 +189,8 @@ def rodada(zaia, ej_fn, agora=None, contagem=None):
         adv = ADVOGADOS[adv_id]
         if ja_enviado_hoje(zaia, adv, hoje):
             continue
-        for texto in mensagens(adv, itens):
-            zaia.chamar("enviar_mensagem", assinatura="ia", numero=adv["tel"], texto=texto)
+        import matinal  # até 8h10 vira seção da mensagem única das 8h15; depois sai na hora, como antes
+        matinal.entregar(zaia, adv["tel"], "Retorno mensal", mensagens(adv, itens), agora)
         contagem["retornos_propostos"] = contagem.get("retornos_propostos", 0) + len(itens)
     _log(f"fatia de hoje: {len(por_cliente)} cliente(s); propostos {sum(len(v) for v in por_adv.values())}, "
          f"com contato recente {recentes}, sem celular {sem_tel}")

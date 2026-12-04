@@ -45,7 +45,7 @@ RE_FAVORECIDO = re.compile(r"\b(?:Favorecido|Cliente):\s*([^\n(·]+)")
 RE_FALTA = re.compile(r"⚠️\s*falta\s+([^:(\n]+)")
 # Aviso da manhã no grupo do financeiro (dias úteis, a partir das 8h): aprovado e não lançado, rascunho parado.
 AVISO_PENDENCIAS = "⏰ *Pendências do financeiro"
-HORA_AVISO, HORA_AVISO_FIM = 8, 12
+HORA_AVISO, HORA_AVISO_FIM = 7, 12   # 7h: entra na mensagem única das 8h15 (matinal.py, 03/12)
 ESPERA_RASCUNHO = timedelta(hours=2)    # rascunho mais novo que isto ainda está na conversa
 RE_ASSINATURA = re.compile(r"^\s*\*[^*\n]{1,40}\*\s*:[ \t]*\n?")
 # As rotinas leem: https://raw.githubusercontent.com/estevesadvocaciapbs-rgb/despachante-funil/sinal/sinal.json
@@ -600,7 +600,9 @@ def avisar_pendencias(zaia, msgs, agora):
     except Exception as erro:
         _log(f"privado do Dr. Lucas não lido para as pendências: {type(erro).__name__}")
         return  # tenta de novo na próxima volta
-    if any(m.get("sender") != "CONTACT" and _sem_assinatura(m.get("content")).startswith(cab) for m in priv + msgs):
+    import matinal
+    if any(m.get("sender") != "CONTACT" and _sem_assinatura(m.get("content")).startswith(cab)
+           for m in matinal.expandir(priv) + msgs):
         _estado["aviso_fin"] = hoje
         return
     itens = [(c, l) for c, l, tipo, _ in pendencias_detalhadas(msgs, agora) if tipo == "falha"]
@@ -612,7 +614,7 @@ def avisar_pendencias(zaia, msgs, agora):
              "me diga aqui o que fazer (ex.: \"esse pode cancelar\" ou \"o valor certo é 300\") ou ignore se já foi "
              "resolvido._")
     try:
-        zaia.chamar("enviar_mensagem", assinatura="ia", numero=LUCAS_TEL, texto=texto)
+        matinal.entregar(zaia, LUCAS_TEL, "Pendências do financeiro", texto, agora)
         _log(f"aviso de pendências do financeiro: {len(itens)} item(ns)")
     except Exception as erro:
         _estado["aviso_fin"] = None  # tenta de novo na próxima volta
