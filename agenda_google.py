@@ -44,7 +44,7 @@ def procurar_pasta(nome, area=None):
 
 
 def guardar_arquivos(tel, de, ate, nome, area=None, escolha=None, criar=False, nome_pasta="", pasta_id="",
-                     caminho=""):
+                     caminho="", audios=None, ptts=None):
     """Move os arquivos do telefone (Mídias - Whatsapp, criados entre de e ate) para Docs de Prova do cliente.
     Com pasta_id, usa essa pasta sem procurar (o despachante já escolheu)."""
     if not configurado():
@@ -52,9 +52,12 @@ def guardar_arquivos(tel, de, ate, nome, area=None, escolha=None, criar=False, n
     from datetime import timezone
     fmt = "%Y-%m-%dT%H:%M:%SZ"
     de, ate = de.astimezone(timezone.utc), ate.astimezone(timezone.utc)
-    return _chamar({"acao": "guardar", "tel": tel, "de": de.strftime(fmt), "ate": ate.strftime(fmt), "nome": nome,
-                    "area": area or "", "escolha": escolha or 0, "criar": bool(criar), "nome_pasta": nome_pasta,
-                    "pasta_id": pasta_id, "caminho": caminho}, timeout=180)
+    corpo = {"acao": "guardar", "tel": tel, "de": de.strftime(fmt), "ate": ate.strftime(fmt), "nome": nome,
+             "area": area or "", "escolha": escolha or 0, "criar": bool(criar), "nome_pasta": nome_pasta,
+             "pasta_id": pasta_id, "caminho": caminho}
+    if audios is not None:   # ponte v7: hora dos áudios encaminhados (prova) e dos gravados pelo cliente
+        corpo.update(audios=list(audios), ptts=list(ptts or []))
+    return _chamar(corpo, timeout=180)
 
 
 def listar_docs(pasta_id):

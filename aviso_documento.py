@@ -17,7 +17,8 @@ INTERVALO = timedelta(minutes=3)
 JANELA = timedelta(minutes=60)   # precisa ser bem maior que a CALMA
 CALMA = timedelta(minutes=15)    # espera a rajada terminar: um aviso só por cliente (era 4 min; 28/11, menos avisos)
 MARCA = "📎 *DOCUMENTO DE CLIENTE"
-TIPOS = {"DOCUMENT": "PDF/arquivo", "IMAGE": "Foto", "VIDEO": "Vídeo"}
+TIPOS = {"DOCUMENT": "PDF/arquivo", "IMAGE": "Foto", "VIDEO": "Vídeo",
+         "AUDIO": "Áudio encaminhado"}   # 04/12: áudio encaminhado é prova; o gravado pelo cliente (PTT) não entra
 MAX_ITENS = 8
 _estado = {"ultima": None}
 _vistos = {}    # conversa -> lastMessageAt já conferido
@@ -124,10 +125,14 @@ def rodada(zaia, agora, contagem, d, tarefas):
             continue
         try:  # os arquivos vão sozinhos para a pasta do cliente, sem pergunta ao advogado (Dr. Lucas, 28/11)
             import pasta_cliente
+            de = d.ler_iso(novos[0]["createdAt"]) - timedelta(minutes=10)
+            ate = d.ler_iso(novos[-1]["createdAt"]) + timedelta(minutes=30)
+            fmt = "%Y-%m-%dT%H:%M:%S"
+            audios = pasta_cliente.audios_da_conversa(msgs, de.astimezone(d.timezone.utc).strftime(fmt),
+                                                      ate.astimezone(d.timezone.utc).strftime(fmt) + "Z")
             if pasta_cliente.enfileirar(tel, nome, pasta_cliente.area_do_caso(contato, tarefas, adv, d), adv["curto"],
-                                        d.ler_iso(novos[0]["createdAt"]) - timedelta(minutes=10),
-                                        d.ler_iso(novos[-1]["createdAt"]) + timedelta(minutes=30), len(novos), agora,
-                                        textos=[m.get("content") or "" for m in novos]):
+                                        de, ate, len(novos), agora,
+                                        textos=[m.get("content") or "" for m in novos], audios=audios):
                 contagem["documentos_na_fila"] = contagem.get("documentos_na_fila", 0) + 1
                 d.log(f"documento de cliente posto na fila da pasta ({adv['curto']})")
         except Exception as erro:

@@ -452,18 +452,37 @@ def gravar_estado(e):
         os.replace(arq + ".tmp", arq)
 
 
-def _lote(tel, nome, area, adv_curto, de, ate, esperados, agora, origem, textos=()):
-    return {"chave": f"{tel}|{ate.astimezone(timezone.utc).isoformat()}", "tel": tel, "nome": nome, "area": area,
+def _lote(tel, nome, area, adv_curto, de, ate, esperados, agora, origem, textos=(), audios=None):
+    lote = {"chave": f"{tel}|{ate.astimezone(timezone.utc).isoformat()}", "tel": tel, "nome": nome, "area": area,
             "adv": adv_curto, "de": de.astimezone(timezone.utc).isoformat(),
             "ate": ate.astimezone(timezone.utc).isoformat(), "esperados": esperados, "criado": agora.isoformat(),
             "proxima": "", "movidos": 0, "origem": origem,
             "textos": [str(t)[:200] for t in (textos or ())][:20]}
+    if audios is not None:
+        lote["audios"], lote["ptts"] = list(audios[0]), list(audios[1])
+    return lote
 
 
-def enfileirar(tel, nome, area, adv_curto, de, ate, esperados, agora, origem="aviso", textos=()):
+def audios_da_conversa(msgs, de=None, ate=None):
+    """Hora dos áudios mandados pelo contato (pedido do Dr. Lucas, 04/12): ([encaminhados], [gravados]).
+    A Za.Ia marca o áudio gravado na hora no WhatsApp como PTT e o encaminhado (prova: conversa com o patrão, recado
+    do banco...) como AUDIO. Só o encaminhado vai para a pasta do cliente."""
+    enc, grav = [], []
+    for m in msgs or []:
+        t = m.get("createdAt") or ""
+        if m.get("sender") != "CONTACT" or (de and t < de) or (ate and t > ate):
+            continue
+        if m.get("contentType") == "AUDIO":
+            enc.append(t)
+        elif m.get("contentType") == "PTT":
+            grav.append(t)
+    return enc, grav
+
+
+def enfileirar(tel, nome, area, adv_curto, de, ate, esperados, agora, origem="aviso", textos=(), audios=None):
     """Põe um lote de arquivos na fila (sem repetir o mesmo lote). Chamado pelo aviso_documento."""
     e = ler_estado()
-    lote = _lote(tel, nome, area, adv_curto, de, ate, esperados, agora, origem, textos)
+    lote = _lote(tel, nome, area, adv_curto, de, ate, esperados, agora, origem, textos, audios)
     if lote["chave"] in e["feitos"] or any(j["chave"] == lote["chave"] for j in e["fila"]):
         return False   # o plantão que reinicia esquece o que já viu; "feitos" impede guardar o mesmo lote de novo
     e["fila"].append(lote)
@@ -510,7 +529,8 @@ def guardar_lote(job, e, agora, d, cliente_ia=None):
     r = agenda_google.guardar_arquivos(
         job["tel"], datetime.fromisoformat(job["de"]), datetime.fromisoformat(job["ate"]),
         nome_limpo(job["nome"], d), area=esc.get("area"), criar=esc["criar"], nome_pasta=esc.get("nome_pasta", ""),
-        pasta_id=esc["id"], caminho=esc["caminho"])
+        pasta_id=esc["id"], caminho=esc["caminho"], **({"audios": job["audios"], "ptts": job.get("ptts") or []}
+                                                        if job.get("audios") is not None else {}))
     if (r or {}).get("status") != "movido":
         d.log(f"pasta do cliente: lote não guardado ({(r or {}).get('status')})")
         return idade > DESISTIR
@@ -751,6 +771,13 @@ def rodada(zaia, agora, contagem, d, cliente_ia=None):
         if job.get("proxima") and agora < datetime.fromisoformat(job["proxima"]):
             fica.append(job)
             continue
+        if job.get("origem") == "contrato" and job.get("audios") is None:
+            try:   # contrato assinado: os áudios encaminhados desde a 1ª conversa (inclusive quando ainda era lead)
+                conv = (zaia.chamar("buscar_conversa_por_telefone", telefone=job["tel"]) or {}).get("conversa")
+                msgs = (zaia.chamar("ler_conversa", conversaId=conv["id"]) or {}).get("messages", []) if conv else []
+                job["audios"], job["ptts"] = audios_da_conversa(msgs)
+            except Exception as erro:
+                d.log(f"pasta do cliente: áudios da conversa não lidos ({type(erro).__name__}); vai sem áudio")
         try:
             terminou = guardar_lote(job, e, agora, d, cliente_ia)
         except Exception as erro:

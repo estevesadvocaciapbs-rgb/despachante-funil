@@ -30,9 +30,9 @@ class Ponte:
         return [p for p in self.pastas if all(w in p["caminho"].lower() for w in nome.split())]
 
     def guardar(self, tel, de, ate, nome, area=None, escolha=None, criar=False, nome_pasta="", pasta_id="",
-                caminho=""):
+                caminho="", audios=None, ptts=None):
         self.chamadas.append(dict(tel=tel, nome=nome, area=area, criar=criar, nome_pasta=nome_pasta,
-                                  pasta_id=pasta_id))
+                                  pasta_id=pasta_id, audios=audios, ptts=ptts))
         if criar:
             pasta_id, caminho = "nova", f"Processos › {area} › {nome_pasta}"
             self.criadas.append(caminho)
@@ -513,3 +513,38 @@ cadastro(["ANA SOUZA LIMA"])
 esc = pc.escolher_pasta("Ana", CLI, "TRABALHISTA", "", d, {}, True)
 assert esc["id"] == "certa" and not esc["criar"] and not esc["duvida"], esc
 print("OK — contrato assinado liga o telefone à pasta, traz o que já foi mandado e grava o número na pasta")
+
+# 16) áudios: o lote do aviso leva a hora dos encaminhados e dos gravados até a ponte; o do contrato lê a conversa toda
+zera()
+p = liga(Ponte([{"id": "fech", "caminho": "Processos › TRABALHISTA › Ana Souza Lima", "area": "TRABALHISTA"}],
+               midias=[{"id": "m1", "nome": "Audio_1.ogg"}]))
+cadastro(["ANA SOUZA LIMA"])
+pc.enfileirar(CLI, "Ana Souza Lima", "TRABALHISTA", d.DANIELLE["curto"], AGORA - timedelta(minutes=40),
+              AGORA - timedelta(minutes=5), 1, AGORA, audios=(["2026-11-28T20:30:00.000Z"], ["2026-11-28T20:29:00.000Z"]))
+roda(Z(), AGORA)
+assert p.chamadas[-1]["audios"] == ["2026-11-28T20:30:00.000Z"] and p.chamadas[-1]["ptts"] == ["2026-11-28T20:29:00.000Z"]
+lote(esperados=1, agora=AGORA + timedelta(minutes=1))   # lote antigo, sem a lista: a ponte não recebe audios e não move áudio nenhum
+p.midias = [{"id": "m2", "nome": "CTPS.pdf"}]
+roda(Z(), AGORA + timedelta(minutes=10))
+assert p.chamadas[-1]["audios"] is None, p.chamadas[-1]
+
+
+class ZConversa(Z):
+    def chamar(self, f, **a):
+        if f == "ler_conversa" and a["conversaId"] == "priv-" + CLI:
+            return {"messages": [
+                {"sender": "CONTACT", "contentType": "AUDIO", "createdAt": "2026-10-01T10:00:00.000Z"},
+                {"sender": "CONTACT", "contentType": "PTT", "createdAt": "2026-10-01T10:01:00.000Z"},
+                {"sender": "AGENT", "contentType": "AUDIO", "createdAt": "2026-10-01T10:02:00.000Z"}]}
+        return super().chamar(f, **a)
+
+
+zera()
+p = liga(Ponte([{"id": "fech", "caminho": "Processos › TRABALHISTA › Ana Souza Lima", "area": "TRABALHISTA"}],
+               midias=[{"id": "m1", "nome": "RG.jpg"}]))
+cadastro([])
+assert pc.ligar_pelo_contrato("ANA SOUZA LIMA", [CLI], AGORA, d) == "ligado"
+roda(ZConversa(), AGORA)
+assert p.chamadas[-1]["audios"] == ["2026-10-01T10:00:00.000Z"], p.chamadas[-1]
+assert p.chamadas[-1]["ptts"] == ["2026-10-01T10:01:00.000Z"], p.chamadas[-1]
+print("OK — áudio encaminhado vai como prova; a fala gravada pelo cliente fica em Mídias")

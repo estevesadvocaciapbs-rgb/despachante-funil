@@ -40,11 +40,11 @@ class Z:
 FILA = []
 
 
-def _enfileirar(tel, nome, area, adv_curto, de, ate, esperados, agora, origem="aviso", textos=()):
+def _enfileirar(tel, nome, area, adv_curto, de, ate, esperados, agora, origem="aviso", textos=(), audios=None):
     chave = (tel, ate)
     if any(x["chave"] == chave for x in FILA):
         return False
-    FILA.append({"chave": chave, "tel": tel, "adv": adv_curto, "esperados": esperados})
+    FILA.append({"chave": chave, "tel": tel, "adv": adv_curto, "esperados": esperados, "audios": audios})
     return True
 
 
@@ -90,5 +90,13 @@ if __name__ == "__main__":
     assert FILA[0]["adv"] == d.LUCAS["curto"]
     tb = [dict(t[0], title="🆕 NOVO LEAD · Trabalhista")]
     zera(); ad.rodada(Z(nome="Pedro Silva"), AGORA, {}, d, tb); assert not FILA
+    # 04/12: áudio encaminhado (AUDIO) entra no lote como prova; a fala gravada pela cliente (PTT) sozinha não
+    zera(); ad.rodada(Z(msgs=[
+        {"sender": "CONTACT", "contentType": "PTT", "content": "doutora, vou mandar", "createdAt": iso(20, 38)},
+        {"sender": "CONTACT", "contentType": "AUDIO", "content": "recado do banco", "createdAt": iso(20, 40)},
+        {"sender": "CONTACT", "contentType": "IMAGE", "content": "print", "createdAt": iso(20, 41)}]), AGORA, {}, d, [])
+    assert FILA[0]["esperados"] == 2 and FILA[0]["audios"] == ([iso(20, 40)], [iso(20, 38)]), FILA
+    zera(); ad.rodada(Z(msgs=[{"sender": "CONTACT", "contentType": "PTT", "content": "oi", "createdAt": iso(20, 38)}]),
+                      AGORA, {}, d, []); assert not FILA
     pasta_cliente.enfileirar = _original
     print("OK — documento de cliente vai para a fila da pasta, sem aviso por arquivo ao advogado (28/11)")

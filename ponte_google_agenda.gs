@@ -156,10 +156,14 @@ function criarSalaAberta() {
  * A folga cobre documento mandado antes da assinatura, que a rotina só move depois. Pastas de cliente nunca são tocadas.
  * Desde 28/11 só o ÁUDIO sai em 7 dias; foto, PDF e vídeo ficam 30 dias (documento de cliente foi parar na lixeira
  * enquanto esperava resposta; agora o despachante guarda sozinho, e a folga cobre falha da ponte).
+ * Versão 7 (04/12, Dr. Lucas): o áudio ENCAMINHADO (prova) vai para a pasta do cliente com os documentos; o áudio
+ * gravado pelo próprio cliente (fala dele com o escritório, já transcrito na Za.Ia) fica aqui e sai em 30 dias (era 7,
+ * e prova encaminhada por lead que ainda não era cliente se perdia). Mídia de GRUPO (pasta com o número do grupo,
+ * 18 dígitos, não telefone) não interessa: vai para a lixeira na limpeza seguinte, de qualquer idade.
  */
-var VERSAO = 6;
+var VERSAO = 7;
 var PASTA_MIDIAS = '1x8EkMbdFFHt8Bl4uF-QRHxi8t9jfbYH8';
-var DIAS_MIDIAS = 7;
+var DIAS_MIDIAS = 30;
 var DIAS_DOCS = 30;
 
 function limparMidias() {
@@ -169,17 +173,51 @@ function limparMidias() {
   var pastas = [raiz], n = 0;
   var subs = raiz.getFolders();
   while (subs.hasNext()) pastas.push(subs.next());
+  var grupo = 0;
   pastas.forEach(function (pasta) {
     var arqs = pasta.getFiles();
+    var deGrupo = pasta !== raiz && ehGrupo(pasta.getName());
     while (arqs.hasNext()) {
       var a = arqs.next();
+      if (deGrupo) { a.setTrashed(true); grupo++; continue; }
       // Desde 03/12 (Dr. Lucas: documento de cliente nunca pode ser apagado) só o ÁUDIO vai para a lixeira.
       // Foto, PDF e vídeo ficam aqui até o despachante guardar na pasta do cliente. DIAS_DOCS não é mais usado.
       var audio = /^audio\//.test(a.getMimeType());
       if (audio && a.getDateCreated() < limite) { a.setTrashed(true); n++; }
     }
   });
-  Logger.log(n + ' áudio(s) com mais de ' + DIAS_MIDIAS + ' dias foram para a lixeira (documento nunca sai daqui)');
+  Logger.log(n + ' áudio(s) com mais de ' + DIAS_MIDIAS + ' dias e ' + grupo +
+             ' arquivo(s) de grupo foram para a lixeira (documento de cliente nunca sai daqui)');
+  return { ok: true, audios: n, grupo: grupo };
+}
+
+/** Pasta de grupo em "Mídias - Whatsapp": o número do grupo (120363…, 15+ dígitos) ou "@g.us"; telefone tem 10 a 13. */
+function ehGrupo(nome) {
+  nome = String(nome || '');
+  return /@g\.us/.test(nome) || /^\d{15,}$/.test(nome.trim());
+}
+
+/**
+ * Quais áudios são prova (v7). O despachante manda a hora de cada áudio da conversa: `audios` = encaminhados
+ * (contentType AUDIO na Za.Ia) e `ptts` = gravados pelo cliente. Os arquivos de áudio e as mensagens são casados em
+ * ordem de tempo (o arquivo chega ao Drive segundos depois da mensagem). Só o arquivo casado com áudio encaminhado
+ * é prova; o que não casar com nada fica em Mídias (melhor não mover do que mover errado).
+ */
+function audiosDeProva(arquivos, audios, ptts) {
+  var msgs = (audios || []).map(function (t) { return { t: new Date(t).getTime(), prova: true }; })
+    .concat((ptts || []).map(function (t) { return { t: new Date(t).getTime(), prova: false }; }))
+    .sort(function (a, b) { return a.t - b.t; });
+  var arqs = arquivos.slice().sort(function (a, b) { return a.t - b.t; }), usados = {}, prova = {};
+  msgs.forEach(function (m) {
+    for (var i = 0; i < arqs.length; i++) {
+      if (usados[i] || arqs[i].t < m.t - 15e3) continue;
+      if (arqs[i].t > m.t + 600e3) break;
+      usados[i] = true;
+      if (m.prova) prova[arqs[i].id] = true;
+      break;
+    }
+  });
+  return prova;
 }
 
 /** Rode uma vez no editor: agenda limparMidias todo dia às 21h (depois da última rodada da Pós-reunião). */
@@ -297,17 +335,25 @@ function guardar(p) {
   }
   var de = new Date(p.de), ate = new Date(p.ate), n = 0, movidos = [];
   var pastas = DriveApp.getFolderById(PASTA_MIDIAS).getFoldersByName(String(p.tel));
-  var docs = null;
+  var docs = null, achados = [];
   while (pastas.hasNext()) {
     var arqs = pastas.next().getFiles();
     while (arqs.hasNext()) {
       var arq = arqs.next(), criado = arq.getDateCreated();
-      if (criado < de || criado > ate || /^audio\//.test(arq.getMimeType())) continue;
-      if (!docs) docs = subpasta(alvo, DOCS);
-      arq.moveTo(docs);
-      movidos.push({ id: arq.getId(), nome: arq.getName() });
-      n++;
+      if (criado >= de && criado <= ate) achados.push(arq);
     }
+  }
+  // v7: áudio só quando o despachante diz quais são encaminhados (prova); sem a lista, nenhum áudio (como antes)
+  var sons = achados.filter(function (a) { return /^audio\//.test(a.getMimeType()); })
+    .map(function (a) { return { id: a.getId(), t: a.getDateCreated().getTime() }; });
+  var prova = p.audios ? audiosDeProva(sons, p.audios, p.ptts) : {};
+  for (var k = 0; k < achados.length; k++) {
+    var arq = achados[k];
+    if (/^audio\//.test(arq.getMimeType()) && !prova[arq.getId()]) continue;
+    if (!docs) docs = subpasta(alvo, DOCS);
+    arq.moveTo(docs);
+    movidos.push({ id: arq.getId(), nome: arq.getName() });
+    n++;
   }
   return { ok: true, status: 'movido', caminho: caminho + ' › ' + DOCS, n: n, criada: !cand.length,
            pasta_id: alvo.getId(), arquivos: movidos };
