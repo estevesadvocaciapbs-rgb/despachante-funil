@@ -79,11 +79,15 @@ def nome_arquivo(midia, arq):
     return f"{midia['tipo']}-{_apelido(midia['nome'])}-{q:%d%m-%H%M}{ext}"
 
 
-def cabecalho(midia, marca):
+def cabecalho(midia, marca, por=None, recado=""):
+    """por: quem pediu, quando o arquivo vai a OUTRA advogada (04/12); recado: o que ele pediu para dizer junto."""
     q = _ler_iso(midia["t"]).astimezone(BRT)
     quem = f"*{midia['nome']}*" if midia["nome"] else "o cliente"
     de = "de" if midia["de_cliente"] else "enviado pelo escritório a"
-    linha = f"{marca} 📎 {NOMES[midia['tipo']]} {de} {quem}, {q:%d/%m às %H:%M}:"
+    linha = f"{marca} 📎 {NOMES[midia['tipo']]} {de} {quem}, {q:%d/%m às %H:%M}"
+    linha += f", encaminhado por *{por}*:" if por else ":"
+    if recado:
+        linha += f"\n💬 _{recado.strip()[:500]}_"
     if midia["tipo"] == "audio":
         linha += f"\n_Transcrição:_ {midia['conteudo']}" if midia["conteudo"] else "\n_(sem transcrição da Za.Ia)_"
     elif midia["conteudo"]:
@@ -103,7 +107,7 @@ def _subir(zaia, nome, mime, dados, put=None):
     return prep["uploadKey"]
 
 
-def encaminhar(zaia, destino, advogados, midias, chamar_ponte, marca="🧭", put=None, log=print):
+def encaminhar(zaia, destino, advogados, midias, chamar_ponte, marca="🧭", put=None, log=print, por=None, recado=""):
     """Manda cada mídia ao privado `destino` (tem de ser um dos telefones em `advogados`). Devolve uma frase por mídia
     para o modelo contar ao advogado."""
     if destino not in advogados:
@@ -129,7 +133,8 @@ def encaminhar(zaia, destino, advogados, midias, chamar_ponte, marca="🧭", put
         if midia["tipo"] == "audio" and mime == "audio/ogg":
             mime = "audio/ogg; codecs=opus"   # chega como mensagem de voz (testado na voz da Annie, 28/11)
         nome = nome_arquivo(midia, arq)
-        zaia.chamar("enviar_mensagem", numero=destino, texto=cabecalho(midia, marca), assinatura="ia")
+        zaia.chamar("enviar_mensagem", numero=destino, texto=cabecalho(midia, marca, por, recado), assinatura="ia")
+        recado = ""   # o recado vai uma vez só, no primeiro arquivo
         chave = _subir(zaia, nome, mime, arq["dados"], put)
         r = zaia.chamar("enviar_midia", numero=destino, uploadKey=chave, nomeArquivo=nome, mimetype=mime,
                         assinatura="ia") or {}

@@ -432,7 +432,11 @@ def f_enviar_recado(s, adv, a, e, agora):
 
 def f_encaminhar_midia(s, adv, a, e, agora):
     """Áudio, foto, vídeo ou documento de uma conversa vai ao privado de QUEM PEDIU (04/12, caso do áudio do cliente
-    que o Dr. Lucas pediu e o secretário dizia não conseguir). O destino é fixo no código: nunca cliente nem grupo."""
+    que o Dr. Lucas pediu e o secretário dizia não conseguir) ou, com `para`, ao de outra advogada do escritório (04/12).
+    O destino sai da tabela ADVS no código: nunca cliente nem grupo."""
+    para = a.get("para") or adv
+    if para not in ADVS:
+        return "destino inválido: a mídia só vai ao privado de um advogado do escritório (danielle, fernanda ou lucas)"
     ids = [str(x) for x in (a.get("midia_ids") or [])][:encaminhar_midia.MAX_POR_PEDIDO]
     midias = [_estado["midias"][i] for i in ids if i in _estado["midias"]]
     if not midias:
@@ -443,9 +447,10 @@ def f_encaminhar_midia(s, adv, a, e, agora):
         if not agenda_google.configurado():
             return "a ponte do Google Drive não está configurada; não consigo buscar o arquivo"
         ponte = lambda corpo: agenda_google._chamar(corpo, timeout=120)  # noqa: E731
-    res = encaminhar_midia.encaminhar(s.zaia, ADVS[adv]["tel"], set(QUEM_POR_TEL), midias, ponte, marca=MARCA,
-                                      put=_PUT, log=_log)
-    return f"Para o privado de {ADVS[adv]['nome']}: " + "; ".join(res)
+    res = encaminhar_midia.encaminhar(s.zaia, ADVS[para]["tel"], set(QUEM_POR_TEL), midias, ponte, marca=MARCA,
+                                      put=_PUT, log=_log, por=ADVS[adv]["nome"] if para != adv else None,
+                                      recado=(a.get("recado") or "") if para != adv else "")
+    return f"Para o privado de {ADVS[para]['nome']}: " + "; ".join(res)
 
 
 def f_responder_recado(s, adv, a, e, agora):
@@ -1365,8 +1370,10 @@ COMO VOCÊ TRABALHA
   áudio do João aqui", "me encaminha o documento que a Maria mandou"), ache o contato (buscar_contato), leia a conversa
   (conversa_do_contato; se não achar nas últimas, peça mais mensagens) e chame encaminhar_midia com o(s) midia_id certo(s),
   sem pedir confirmação. Se ele não disser qual, mande a última mídia do cliente desse tipo; mais de uma candidata
-  recente e o pedido ambíguo: mande as do mesmo dia (até 5). O arquivo vai SEMPRE para o privado de quem pediu. Pedido
-  para encaminhar mídia de cliente a outro cliente ou a um grupo: diga que isso você não faz. Depois, confirme em uma
+  recente e o pedido ambíguo: mande as do mesmo dia (até 5). O arquivo vai para o privado de quem pediu; se ele pedir
+  para mandar a OUTRA advogada ("manda o áudio do João para a Dra. Fernanda"), use para = ela e, se ele disse algo para
+  ela ("pede para ela ver o que acha"), recado = isso; sai na hora, como um recado, e o programa diz a ela quem mandou.
+  Pedido para encaminhar mídia de cliente a outro cliente ou a um grupo: diga que isso você não faz. Depois, confirme em uma
   linha o que foi encaminhado (o programa já manda antes do arquivo o nome do cliente e a transcrição; não repita).
 - AÇÕES INTERNAS saem na hora, sem pedir confirmação: recado a outra advogada (enviar_recado), lembrete para o próprio
   advogado (lembrete), "me avise se fulano não responder até X" (vigiar_resposta). Confirme em uma linha o que foi feito.
@@ -1639,10 +1646,12 @@ FERRAMENTAS = [
                 "Datas DD/MM/AAAA.",
                 {"acoes": {"type": "array", "items": ACAO, "minItems": 1, "maxItems": 8}}, ["acoes"]),
     _ferramenta("cancelar_plano", "Descarta o plano que esperava o 'sim'.", {}, []),
-    _ferramenta("encaminhar_midia", "Encaminha na hora, ao privado do advogado que pediu, o áudio, a foto, o vídeo ou o "
-                "documento de uma conversa (o arquivo original, com o nome do cliente e a transcrição antes). Use os "
-                "midia_id que aparecem em conversa_do_contato. Vai só para quem pediu: nunca para cliente nem grupo.",
-                {"midia_ids": {"type": "array", "items": S, "minItems": 1, "maxItems": 5}}, ["midia_ids"]),
+    _ferramenta("encaminhar_midia", "Encaminha na hora, ao privado do advogado que pediu (ou de outra advogada, com "
+                "para), o áudio, a foto, o vídeo ou o documento de uma conversa (o arquivo original, com o nome do "
+                "cliente e a transcrição antes). Use os midia_id que aparecem em conversa_do_contato. recado = o que "
+                "ele pediu para dizer junto à outra advogada. Nunca para cliente nem grupo.",
+                {"midia_ids": {"type": "array", "items": S, "minItems": 1, "maxItems": 5}, "para": ADV3,
+                 "recado": S}, ["midia_ids"]),
     _ferramenta("registrar_licao", "Guarda uma regra geral aprendida com uma correção do advogado (sem dado de cliente).",
                 {"licao": S}, ["licao"]),
     _ferramenta("remover_licao", "Apaga uma lição pelo número.", {"numero": I}, ["numero"]),

@@ -147,6 +147,28 @@ ok(em.nome_arquivo(m, {"mime": "application/pdf", "nome": "x"}) == "rg frente.pd
 m2 = dict(m, tipo="image", conteudo="")
 ok(em.nome_arquivo(m2, {"mime": "image/jpeg", "nome": "x"}) == "image-ana-0312-1340.jpg", "nome da imagem errado")
 
+# 10b. para outra advogada: vai ao privado dela, dizendo quem mandou e o recado; quem pediu não recebe o arquivo
+n = len(z.feito)
+r = s.f_encaminhar_midia(S, "lucas", {"midia_ids": ["midia-501"], "para": "fernanda",
+                                      "recado": "veja se dá para usar como prova"}, {}, None)
+env = [(f, a) for f, a in z.feito[n:] if f in ("enviar_mensagem", "enviar_midia")]
+ok([f for f, _ in env] == ["enviar_mensagem", "enviar_midia"] and all(a["numero"] == FERNANDA for _, a in env),
+   f"não foi ao privado da Dra. Fernanda: {env}")
+ok("encaminhado por *Dr. Lucas*" in env[0][1]["texto"] and "veja se dá para usar como prova" in env[0][1]["texto"],
+   f"cabeçalho sem quem mandou/recado: {env[0][1]['texto']!r}")
+ok("Dra. Fernanda" in r, f"resposta não diz para quem foi: {r}")
+# para si mesmo, o cabeçalho não diz "encaminhado por"
+n = len(z.feito)
+s.f_encaminhar_midia(S, "lucas", {"midia_ids": ["midia-501"], "para": "lucas", "recado": "x"}, {}, None)
+t = [a for f, a in z.feito[n:] if f == "enviar_mensagem"][0]["texto"]
+ok("encaminhado por" not in t and "💬" not in t, f"cabeçalho para si mesmo errado: {t!r}")
+# destino fora da equipe: recusa sem chamar nada
+n = len(z.feito)
+r = s.f_encaminhar_midia(S, "lucas", {"midia_ids": ["midia-501"], "para": "thalyta"}, {}, None)
+ok("destino inválido" in r and len(z.feito) == n, f"aceitou destino fora dos advogados: {r}")
+ferr = next(f for f in s.FERRAMENTAS if f["name"] == "encaminhar_midia")
+ok(ferr["input_schema"]["properties"]["para"]["enum"] == ["lucas", "danielle", "fernanda"], "para aceita qualquer um")
+
 # 11. cartão de contato: aparece como cartao-N, vai a outra pessoa só pelo plano ("sim"), com texto + .vcf
 VC = ("BEGIN:VCARD\nVERSION:3.0\nN:Mentorada;Beltrana;;;\nFN:Beltrana Mentorada\n"
       "TEL;type=CELL;type=VOICE;waid=556599990000:+55 65 9999-0000\nEND:VCARD")
