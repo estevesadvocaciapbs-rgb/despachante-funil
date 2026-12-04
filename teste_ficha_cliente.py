@@ -160,3 +160,11 @@ pc._easyjur = lambda d: ej
 feito = fc.gravar(16, {"rg": "x", "profissao": "vendedora"}, d)
 assert feito == {"profissao": "vendedora"} and ej.gravados == [{"pessoa_id": 16, "profissao": "vendedora"}]
 print("OK — CEP arrumado, campo longo de fora e campo recusado não trava o resto")
+
+# 7) cadastro com acento ("José") e contrato sem acento: a busca pelo nome inteiro falha, a pelo sobrenome acha
+r = {"NOME_COMPLETO": "MARIA JOSE FERNANDES MARTINS", "PROFISSAO": "vendedora"}
+ej = prepara([doc(respostas=r, signers=[dict(cli, name="MARIA JOSE FERNANDES MARTINS", phone_number="00000000099", cpf="")])],
+             [{"id": 17, "nome": "Maria José Fernandes Martins 082"}, {"id": 18, "nome": "Maria José Carvalho"}])
+fc.rodada(AGORA, {}, d)
+assert ej.gravados and ej.gravados[0]["pessoa_id"] == 17, ej.gravados
+print("OK — acento no cadastro não impede achar a pessoa pelo sobrenome")

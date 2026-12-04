@@ -126,10 +126,15 @@ def achar_pessoa(dados, d):
         if len(achadas) == 1:
             return achadas[0], "telefone"
     if len(limpo.split()) >= 2:
-        achadas = [p for p in (ej.chamar("list_pessoas", nome=dados["nome"], page_size=20) or {}).get("data") or []
-                   if pc.nome_limpo(p.get("nome"), d) == limpo]
-        if len(achadas) == 1:
-            return achadas[0], "nome"
+        # a busca do EasyJur liga para acento ("José" x "JOSE"): tenta o nome inteiro e depois cada sobrenome longo
+        buscas = [dados["nome"]] + sorted({w for w in limpo.split()[1:] if len(w) >= 5}, key=len, reverse=True)[:3]
+        for busca in buscas:
+            achadas = {str(p["id"]): p for p in (ej.chamar("list_pessoas", nome=busca, page_size=50) or {}).get("data") or []
+                       if pc.nome_limpo(p.get("nome"), d) == limpo}
+            if len(achadas) == 1:
+                return next(iter(achadas.values())), "nome"
+            if achadas:
+                break
     return None, ""
 
 
