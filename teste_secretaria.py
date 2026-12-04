@@ -489,7 +489,7 @@ class EJWorkflow(FakeEJ):
         if f == "create_agenda" and a.get("subtipo"):
             self.chamadas.append((f, a))
             # o EasyJur calcula as datas pelo workflow e devolve a agenda
-            self.agendas.append({"id": 9100, "cod": a["codigo_publicacao"], "status": "A", "data": "2026-11-05",
+            self.agendas.append({"id": 9100, "cod": a["codigo_publicacao"], "status": "A", "data": "2026-11-04",
                                  "data_fim": "2026-11-06", "descricao": a["descricao"]})
             return {"data": {"id": 9100}}
         if f == "update_agenda":
@@ -523,10 +523,59 @@ assert "PODER JUDICIARIO" not in d and "comunicacao_id" not in d and "https://pj
 assert "OK pelo WhatsApp (Dra. Fernanda, item 2 do resumo)" in d
 assert ag["cliente"] == 55 and ag["contrario"] == 66
 texto = z.enviadas[0][1]
-assert "✅ Prazo cadastrado: item 2" in texto and "fatal 06/11, interno 05/11" in texto and "CONTESTACAO CIVEL" in texto
+assert "✅ Prazo cadastrado: item 2" in texto and "fatal 06/11, interno 04/11" in texto and "CONTESTACAO CIVEL" in texto
+assert not [c for c in ej.chamadas if c[0] == "update_agenda"] and "contei a menos" not in texto   # sem dúvida
 assert "❓ O item 1" in texto and "sem workflow sugerido" in texto
 assert any(c[0] == "atualizar_leitura_publicacao" for c in ej.chamadas)  # OK também marca como lida
 print("OK — OK n cadastra pelo workflow sugerido, com cliente, processo e motivo na descrição")
+
+# ---- "Na dúvida, conta a menos" (Dr. Lucas, 04/12/2026): nunca sugerir data posterior à correta
+from datetime import date as _d
+
+
+class EJSemFeriado:
+    def chamar(self, f, **a):
+        assert f == "e_feriado", f
+        return {"data": {"e_feriado": False}}
+
+
+s._feriados.clear()
+ejf = EJSemFeriado()
+assert s.feriado_duvidoso(_d(2026, 12, 8)) and s.feriado_duvidoso(_d(2027, 2, 10))   # Dia da Justiça; Cinzas 2027
+assert s.feriado_duvidoso(_d(2027, 5, 27)) and not s.feriado_duvidoso(_d(2026, 12, 9))  # Corpus Christi 2027
+# interno contado para trás: 08/12 (duvidoso) não conta como dia útil → interno mais cedo (07/12, e não 08/12)
+assert s.dias_uteis_antes(ejf, _d(2026, 12, 10), 2, _d(2026, 12, 1)) == _d(2026, 12, 7)
+assert s.dias_uteis_antes(ejf, _d(2026, 12, 18), 2, _d(2026, 12, 1)) == _d(2026, 12, 16)   # sem dúvida: igual
+# início da contagem: a mais cedo entre a publicação e o 1º dia útil depois da disponibilização
+assert s.referencia_segura(ejf, {"dataPublicacao": "2026-12-04", "dataDisponibilizacao": "2026-12-03"}) == (_d(2026, 12, 4), "")
+r, motivo = s.referencia_segura(ejf, {"dataPublicacao": "2026-12-08", "dataDisponibilizacao": "2026-12-03"})
+assert r == _d(2026, 12, 4) and "a mais cedo" in motivo, (r, motivo)
+r, motivo = s.referencia_segura(ejf, {"dataDisponibilizacao": "2026-12-04"})   # sexta: sem publicação, vale a própria
+assert r == _d(2026, 12, 4) and "disponibilização" in motivo
+assert s.referencia_segura(ejf, {}) == (None, "")
+
+
+class EJDuvida(EJWorkflow):
+    """O EasyJur dá interno 08/12 (conta 08/12 como útil); o robô puxa para 07/12 e avisa."""
+    def chamar(self, f, **a):
+        if f == "create_agenda" and a.get("subtipo"):
+            self.chamadas.append((f, a))
+            self.agendas.append({"id": 9200, "cod": a["codigo_publicacao"], "status": "A", "data": "2026-12-08",
+                                 "data_fim": "2026-12-10", "descricao": a["descricao"]})
+            return {"data": {"id": 9200}}
+        return super().chamar(f, **a)
+
+
+s._feitos.clear()
+s._feriados.clear()
+zd, ejd = FakeZ(), EJDuvida()
+s.comandos_do_resumo(zd, lambda: ejd, FERN, [msg(1, "AGENT", RESUMO_WF, "2026-10-19T10:36:00.000Z"),
+                                             msg(63, "CONTACT", "OK 2", "2026-10-19T13:00:00.000Z")], AGORA, {})
+upd = [c[1] for c in ejd.chamadas if c[0] == "update_agenda"]
+assert upd == [{"agenda_id": 9200, "data": "2026-12-07", "data_fim": "2026-12-10"}], upd
+td = zd.enviadas[0][1]
+assert "interno 07/12" in td and "Na dúvida, contei a menos" in td, td
+print("OK — na dúvida, conta a menos: interno antes do feriado duvidoso e início da contagem mais cedo")
 
 # trecho da publicação: tira o cabeçalho e começa na ordem do juízo
 t = s.trecho_da_publicacao("Publicacao Processo: 1 Conteudo: PODER JUDICIARIO 2ª VARA Acao: MONITORIA Requerente: "
@@ -613,7 +662,7 @@ regs, z = decidir("OK 2", ej, 80)
 assert len(regs) == 1, regs
 r = regs[0]
 assert r["reacao"] == "aceitou" and r["sugerido"] == 161625 and r["cod_pub"] == "7925421099" and r["adv"] == "fernanda"
-assert r["id_processo"] == 777 and r["fatal_easyjur"] == "2026-11-06" and r["interno_easyjur"] == "2026-11-05"
+assert r["id_processo"] == 777 and r["fatal_easyjur"] == "2026-11-06" and r["interno_easyjur"] == "2026-11-04"
 assert r["resultado"] == "cadastrado" and r["item"] == "2" and r["tipo"] == "P" and r["resumo"] == "2026-10-19"
 assert r["em"] == "2026-10-19T11:00-03:00" and r["sugerido_nome"] == "CONTESTACAO CIVEL - 15 dias uteis"
 assert "✅ Prazo cadastrado: item 2" in z.enviadas[0][1]  # a resposta à advogada não muda

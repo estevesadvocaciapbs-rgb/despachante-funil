@@ -1396,6 +1396,9 @@ COMO VOCÊ TRABALHA
     da lista; "o prazo é dia 15, interno dia 12" → lancar_datas (fatal obrigatório e dito por ele; interno opcional, o
     padrão é 2 dias úteis antes); "é só ciência", "já li", "pode marcar como lida", "não precisa de prazo" → marcar_lida;
     "deixa para amanhã", "mantém" → manter; "cria uma tarefa para dia 10: pedir documento" → tarefa (data e texto).
+    NA DÚVIDA, CONTA A MENOS (regra do Dr. Lucas, 04/12): se houver dúvida entre dois prazos da lista (ex.: 15 ou 14
+    dias, úteis ou corridos), proponha o MAIS CURTO e diga no plano que escolheu o mais curto por dúvida; nunca
+    proponha data posterior à que ele disse.
     Uma ação por item (em "todas", uma para cada item do resumo). Item sem prazo sugerido e ele disse só "ok": pergunte
     qual é o prazo ou as datas. Andamento (A1...) e item só do PJe não têm prazo sugerido: só marcar_lida, manter,
     lancar_datas ou tarefa. "Esse não é meu" numa publicação: pergunte se é de outra advogada (aí mande um recado a ela,

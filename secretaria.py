@@ -126,13 +126,71 @@ def e_feriado(ej, d):
     return _feriados[d]
 
 
+# ---- "Na dúvida, conta a menos" (regra aprovada pelo Dr. Lucas em 04/12/2026)
+# Qualquer dúvida na contagem (feriado local incerto, suspensão, início da contagem, dia útil ou corrido) puxa a
+# sugestão para a data MAIS CEDO possível; o robô nunca sugere data posterior à correta. O interno de 2 dias úteis
+# antes do fatal vale além disso. Onde isto entra no código:
+#  1. contando PARA TRÁS (interno a partir do fatal): o feriado duvidoso conta como feriado (interno mais cedo);
+#  2. contando PARA FRENTE (fatal a partir da publicação), quem conta é o EasyJur, cujo calendário só tem os feriados
+#     que valem para todos os tribunais (28/11): o duvidoso fica como dia útil, o que já deixa o fatal mais cedo;
+#  3. início da contagem: a referência dada ao EasyJur é a mais cedo entre a data de publicação e o 1º dia útil
+#     depois da disponibilização; sem data de publicação, vale a própria disponibilização (referencia_segura).
+# Feriados duvidosos = os que foram tirados do EasyJur em 28/11 por não valerem em todos os tribunais (controladoria.md).
+FERIADOS_DUVIDOSOS = {(1, 20), (5, 10), (8, 11), (8, 15), (12, 8)}   # (mês, dia)
+
+
+def _pascoa(ano):
+    a, b, c = ano % 19, ano // 100, ano % 100
+    d, e = b // 4, b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l_ = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l_) // 451
+    mes = (h + l_ - 7 * m + 114) // 31
+    return date(ano, mes, (h + l_ - 7 * m + 114) % 31 + 1)
+
+
+def feriado_duvidoso(d):
+    """Dia que pode ser feriado em algum foro (Quarta-feira de Cinzas e Corpus Christi entram também)."""
+    p = _pascoa(d.year)
+    return (d.month, d.day) in FERIADOS_DUVIDOSOS or d in (p - timedelta(days=46), p + timedelta(days=60))
+
+
 def dias_uteis_antes(ej, d, n, hoje):
+    """n dias úteis antes de d. Na dúvida, conta a menos: feriado duvidoso não conta como dia útil (interno mais cedo)."""
     x, contados = d, 0
     while contados < n:
         x -= timedelta(days=1)
-        if x.weekday() < 5 and not e_feriado(ej, x):
+        if x.weekday() < 5 and not e_feriado(ej, x) and not feriado_duvidoso(x):
             contados += 1
     return max(x, hoje)
+
+
+def proximo_dia_util(ej, d):
+    x = d + timedelta(days=1)
+    while x.weekday() >= 5 or e_feriado(ej, x):   # aqui o duvidoso conta como útil: começo mais cedo
+        x += timedelta(days=1)
+    return x
+
+
+def referencia_segura(ej, pub):
+    """(data de referência para o workflow, motivo da dúvida ou ''). Na dúvida, a mais cedo."""
+    pub = pub or {}
+    dp, dd = _data_iso(pub.get("dataPublicacao")), _data_iso(pub.get("dataDisponibilizacao"))
+    if dp and dd:
+        limite = proximo_dia_util(ej, dd)
+        if dp > limite:
+            return limite, (f"a data de publicação no EasyJur ({ddmm(dp)}) ficou depois do 1º dia útil após a "
+                            f"disponibilização ({ddmm(dd)}); contei a partir de {ddmm(limite)}, a mais cedo")
+        return dp, ""
+    if dp:
+        return dp, ""
+    if dd:
+        return dd, (f"o EasyJur não trouxe a data de publicação; contei a partir da disponibilização ({ddmm(dd)}), "
+                    f"a mais cedo")
+    return None, ""
 
 
 def ddmm(d):
@@ -817,7 +875,8 @@ class Execucao:
                                f"interno {_ddmm_iso(a.get('data'))}, id {a.get('id')}). Não cadastrei de novo.")
             return {"resultado": "ja_tinha"}
         proc_id, pub, proc = self.processo_do_item(it)
-        data_pub = str((pub or {}).get("dataPublicacao") or "")[:10]
+        ref_data, duvida = referencia_segura(self.ej, pub)   # na dúvida, conta a menos (04/12)
+        data_pub = ref_data.isoformat() if ref_data else ""
         if not data_pub:
             self.linhas.append(f"⚠️ Não achei a data de publicação do {rotulo} no EasyJur. " +
                                (f"Para lançar, {self.dica_manual(num)}" if self.natural
@@ -836,10 +895,26 @@ class Execucao:
         criado = next((a for a in self.prazo_aberto_da_publicacao(ref) if a.get("id") == novo), None) \
             or (r.get("data") if isinstance(r, dict) else None) or {}
         fatal, interno = _data_iso(criado.get("data_fim")), _data_iso(criado.get("data"))
+        fatal_ej, interno_ej = fatal, interno
+        # na dúvida, conta a menos: o interno fica 2 dias úteis antes do fatal contando o feriado duvidoso como
+        # feriado; se der mais cedo que o do EasyJur, o mesmo prazo é puxado para a data mais cedo
+        if fatal and interno and novo:
+            seguro = dias_uteis_antes(self.ej, fatal, 2, self.hoje)
+            if seguro < interno:
+                try:
+                    self.ej.chamar("update_agenda", agenda_id=novo, data=seguro.isoformat(), data_fim=fatal.isoformat())
+                    interno = seguro
+                    duvida = "; ".join(x for x in (duvida, "puxei a data interna para antes de um possível feriado "
+                                                              "local") if x)
+                except Exception as erro:
+                    if type(erro).__name__ == "OrcamentoEasyJur":
+                        raise
         self.marcar_lida(num, it)
         if self.linhas and self.linhas[-1].startswith("✅"):
             self.linhas.pop()  # a linha "Lida" fica implícita no prazo (o ⚠️ de leitura não marcada fica)
         aviso = "" if proc_id else " ⚠️ sem vínculo com processo (não achei no EasyJur)"
+        if duvida:
+            aviso += f" ⚠️ Na dúvida, contei a menos: {duvida}. Confira."
         if fatal and fatal < self.hoje:
             aviso += " ⚠️ a data fatal calculada já passou: confira com urgência"
         elif interno and interno < self.hoje:
@@ -853,7 +928,8 @@ class Execucao:
             self.linhas.append(f"✅ Prazo cadastrado: {rotulo} — fatal {_ddmm_iso(fatal)}, interno {_ddmm_iso(interno)} "
                                f"({wf_nome or 'workflow ' + str(wf_id)}){aviso} (id {novo})\n"
                                f"_Data errada? Responda PRAZO {num} fatal DD/MM interno DD/MM e eu corrijo este mesmo prazo._")
-        return {"resultado": "cadastrado", "id_processo": proc_id, "fatal_easyjur": fatal, "interno_easyjur": interno}
+        return {"resultado": "cadastrado", "id_processo": proc_id, "fatal_easyjur": fatal_ej,
+                "interno_easyjur": interno_ej}
 
     def prazo_ou_tarefa(self, cmd, linha):
         m = re.match(r"^\s*\w+\s+([AaMm]?\d{1,3})[\s,]+(.*)$", linha)
@@ -923,7 +999,8 @@ class Execucao:
                         f"{ddmm(fatal)} interno DD/MM_")
                 self.linhas.append(f"✅ Prazo criado: item {num} — {it['processo'] or ref} — fatal {ddmm(fatal)}, "
                                    f"interno {ddmm(interno)}{aviso} (id {novo}){dica}")
-            data_pub = str((pub or {}).get("dataPublicacao") or "")[:10] if tipo == "P" else ""
+            ref_wf = referencia_segura(self.ej, pub)[0] if tipo == "P" else None
+            data_pub = ref_wf.isoformat() if ref_wf else ""
             fatal_ej, interno_ej = self.datas_do_workflow((it.get("workflow") or (None,))[0], data_pub)
             self.decisao(num, it, "prazo_manual", resultado="criado", id_processo=proc_id, fatal=fatal,
                          interno=interno, fatal_easyjur=fatal_ej, interno_easyjur=interno_ej,
