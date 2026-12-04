@@ -18,6 +18,17 @@ por "hoje"/"amanhã" no dia do envio), o link conta como vencido e a reunião é
 mensagem com o link não diz o dia (link mandado à mão, solto), na dúvida não mexe. Sem telefone do cliente (nem na
 descrição, nem no cadastro do EasyJur, nem um contato único com o nome na Za.Ia): avisa a equipe no grupo uma vez.
 Gasto no EasyJur: 1 listagem a cada 30 minutos + 1–2 chamadas por reunião corrigida.
+
+Presencial confundida com online (caso Heldda Kennya, 04/12/2026): a reunião foi gravada pelo Secretário com o local
+vazio, a conversa dizia "sua vinda ao escritório", e o robô mandou link de videochamada e agendou lembretes com o
+link. Desde então:
+  - PREVENÇÃO: link só sai quando o local do EasyJur diz online (ou a conversa diz online para aquele dia). Local
+    vazio e conversa muda: pergunta uma vez ao advogado, no privado, se é online ou presencial, e lê a resposta dele
+    ("é online" / "presencial") nas rodadas seguintes, sem IA.
+  - AUTOCORREÇÃO: se a nossa última mensagem sobre o dia da reunião diz escritório/presencial, o EasyJur passa a
+    dizer "Presencial - escritório" e nada vai ao cliente. Se o link já tinha sido mandado por engano, cancela os
+    lembretes com link, corrige o EasyJur, pede desculpas ao cliente (uma vez, assinatura da Annie) reforçando que é
+    presencial e avisa o advogado.
 """
 
 import re
@@ -30,9 +41,15 @@ FOLGA = timedelta(minutes=20)     # reunião que começa em menos de 20 min: nã
 RE_TEL = re.compile(r"\((55\d{10,11})\)")
 RE_MEET = re.compile(r"https://meet\.google\.com/[a-z0-9-]+")
 RE_DATA = re.compile(r"\b(\d{2})/(\d{2})\b")
+RE_ONLINE = re.compile(r"\bonline\b|\bon-line\b|videochamada|video chamada|chamada de video|videoconferencia"
+                       r"|google meet|\bmeet\b|\bvirtual\b|link (?:da reuniao|de acesso|do (?:seu )?atendimento)")
+RE_PRESENCIAL = re.compile(r"presencial|pessoalmente|(?:no|ao|ate o|aqui no|para o|pro) escritorio|sua vinda"
+                           r"|comparecer|endereco do escritorio")
+LOCAL_PRESENCIAL = "Presencial - escritório"
+PERGUNTA = "está no EasyJur sem dizer se é online ou presencial"
 TITULO = "🔗 *LINK DA REUNIÃO ENVIADO*"
 SEM_TEL = "📵 *REUNIÃO ONLINE SEM LINK E SEM TELEFONE*"
-_estado = {"ultima": None, "avisados": set(), "conferidos": set()}
+_estado = {"ultima": None, "avisados": set(), "conferidos": set(), "perguntados": set()}
 
 
 def _log(msg):
@@ -92,6 +109,133 @@ def link_vencido(link, msgs, inicio):
     return True
 
 
+def modo_do_texto(texto):
+    """'presencial', 'online' ou None (as duas coisas, ou nenhuma, não decidem)."""
+    t = texto if texto == texto.lower() else texto.lower()
+    on, pres = bool(RE_ONLINE.search(t)), bool(RE_PRESENCIAL.search(t))
+    return "online" if on and not pres else "presencial" if pres and not on else None
+
+
+def modalidade_na_conversa(msgs, inicio, d):
+    """Modalidade pela mensagem NOSSA mais recente que fala do dia da reunião e não traz link do Meet
+    (o link mandado pelo robô não decide nada: é justamente ele que pode estar errado)."""
+    for m in sorted(msgs, key=lambda m: m.get("createdAt") or "", reverse=True):
+        conteudo = m.get("content") or ""
+        if m.get("sender") == "CONTACT" or RE_MEET.search(conteudo):
+            continue
+        if inicio.date() not in dias_citados(m, d):
+            continue
+        modo = modo_do_texto(d.sem_acento(conteudo))
+        if modo:
+            return modo
+    return None
+
+
+def marcado_online(item, d):
+    """Só o campo local conta (a descrição traz o relato do cliente, que pode falar de 'compra online')."""
+    return modo_do_texto(d.sem_acento(item.get("local") or "")) == "online"
+
+
+def resposta_do_advogado(zaia, d, item, adv):
+    """Lê no privado do advogado a pergunta feita sobre esta reunião e a resposta dele: 'online', 'presencial' ou
+    None (ainda sem pergunta ou sem resposta). Devolve também se a pergunta já foi feita."""
+    try:
+        conv = zaia.chamar("buscar_conversa_por_telefone", telefone=adv["tel"]).get("conversa")
+        msgs = sorted(zaia.chamar("ler_conversa", conversaId=conv["id"]).get("messages", []),
+                      key=lambda m: m["createdAt"]) if conv else []
+    except Exception:
+        return None, True  # na dúvida não pergunta de novo
+    marca = f"(EasyJur nº {item['id']})"
+    perguntas = [m for m in msgs if m.get("sender") != "CONTACT" and marca in (m.get("content") or "")]
+    if not perguntas:
+        return None, False
+    depois = [m for m in msgs if m.get("sender") == "CONTACT" and m["createdAt"] > perguntas[-1]["createdAt"]]
+    for m in depois[:3]:  # as primeiras respostas depois da pergunta
+        modo = modo_do_texto(d.sem_acento(m.get("content") or ""))
+        if modo:
+            return modo, True
+    return None, True
+
+
+def perguntar_modalidade(zaia, d, item, adv, inicio, nome):
+    chave = item["id"]
+    if chave in _estado["perguntados"]:
+        return
+    _estado["perguntados"].add(chave)
+    if d.DRY_RUN:
+        _log("[simulação] reunião sem dizer se é online: perguntaria ao advogado")
+        return
+    zaia.chamar("enviar_mensagem", assinatura="ia", numero=adv["tel"], texto=(
+        f"A reunião com {nome or 'o cliente'}, {d.texto_slot(inicio)}, {PERGUNTA}, então não mandei link a ninguém. "
+        "Se for online, é só me responder \"é online\" que eu crio a videochamada e mando o link ao cliente. "
+        f"Se for presencial, me responda \"presencial\" que eu deixo anotado. (EasyJur nº {item['id']})"))
+    _log("reunião sem modalidade: perguntei ao advogado")
+
+
+def corrigir_para_presencial(ej, d, item):
+    if d.DRY_RUN:
+        _log("[simulação] reunião presencial sem local: gravaria 'Presencial - escritório' no EasyJur")
+        return
+    ej.chamar("update_agenda", agenda_id=item["id"], local=LOCAL_PRESENCIAL)
+    _log("reunião presencial sem local: EasyJur corrigido")
+
+
+def ja_corrigido(msgs, link, d):
+    """Depois da última mensagem com o link, já saiu nossa mensagem dizendo que é presencial?"""
+    com_link = [m["createdAt"] for m in msgs if m.get("sender") != "CONTACT" and link in (m.get("content") or "")]
+    if not com_link:
+        return True  # o link nunca chegou ao cliente: não há o que desculpar
+    ultimo = max(com_link)
+    return any(m.get("sender") != "CONTACT" and m["createdAt"] > ultimo and not RE_MEET.search(m.get("content") or "")
+               and RE_PRESENCIAL.search(d.sem_acento(m.get("content") or "")) for m in msgs)  # a desculpa cita os dois
+
+
+def desfazer_link(zaia, ej, d, item, adv, inicio, conv, msgs, link, nome, local, pendentes):
+    """Link de videochamada mandado para reunião presencial: cancela lembretes com link, corrige o EasyJur,
+    pede desculpas ao cliente (uma vez) e avisa o advogado."""
+    if d.DRY_RUN:
+        _log("[simulação] link mandado para reunião presencial: desfaria")
+        return
+    contato_id = conv["contact"]["id"]
+    if not pendentes:
+        pendentes = (zaia.chamar("listar_agendamentos", contatoIds=contato_id, status="PENDING", limit=50)
+                     or {}).get("agendamentos", [])
+    cancelados = 0
+    for p in pendentes:
+        if p.get("contactId") != contato_id:
+            continue
+        texto = (p.get("content") or "") + " ".join(x.get("texto") or "" for x in p.get("mensagens") or [])
+        if RE_MEET.search(texto):
+            zaia.chamar("cancelar_agendamento", agendamentoId=p["id"])
+            cancelados += 1
+    ej.chamar("update_agenda", agenda_id=item["id"], local=LOCAL_PRESENCIAL)
+    desculpas = not ja_corrigido(msgs, link, d)
+    if desculpas:
+        if local.hour in HORAS_CLIENTE:
+            quando = (datetime.now(timezone.utc) + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:00.000Z")
+        else:
+            sete = local.replace(hour=7, minute=0, second=0, microsecond=0)
+            sete = sete if sete > local else sete + timedelta(days=1)
+            quando = sete.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:00.000Z")
+        quem = f"{adv['nome'][0].lower()}{adv['nome'][1:]}"
+        zaia.chamar("agendar_mensagem", _guarda="reuniao", contatoId=contato_id, conversaId=conv["id"], dataHora=quando,
+                    assinatura="ia", ativarIaAoResponder=True, mensagem=(
+                        f"Olá, {d.primeiro_nome(nome)}! Pedimos desculpas pela mensagem com o link de videochamada, "
+                        f"houve uma confusão aqui no nosso sistema. O seu atendimento com {quem} continua presencial, "
+                        f"aqui no escritório, {d.texto_slot(inicio)}. Pode desconsiderar o link."))
+    try:
+        zaia.chamar("enviar_mensagem", assinatura="ia", numero=adv["tel"], texto=(
+            f"Corrigi um engano meu na reunião com {nome}, {d.texto_slot(inicio)}: eu tinha mandado link de "
+            "videochamada, mas a conversa mostra que o atendimento é presencial. "
+            + (f"Cancelei {cancelados} lembrete(s) com o link, " if cancelados else "")
+            + "anotei presencial no EasyJur"
+            + (" e pedi desculpas ao cliente, reforçando que é no escritório." if desculpas else ".")))
+    except Exception as erro:
+        _log(f"aviso ao advogado falhou: {type(erro).__name__}")
+    _log(f"link mandado para reunião presencial: {cancelados} lembrete(s) cancelado(s), EasyJur corrigido, "
+         f"desculpas {'agendadas' if desculpas else 'já dadas'}")
+
+
 def advogado_do_item(item, d):
     por_id = {a["id"]: a for a in d.ADVOGADOS}
     return por_id.get(item.get("id_advogado")) or por_id.get(item.get("id_advogado2"))
@@ -146,8 +290,28 @@ def rodada(zaia, easyjur_fn, conversas, agora, contagem, d, pendentes=()):
         if not conv:
             avisar_sem_telefone(zaia, d, item, adv, inicio)
             continue
-        if vencido and not link_vencido(vencido, msgs, inicio):
+        modo = modalidade_na_conversa(msgs, inicio, d)
+        if vencido:  # já tem link no EasyJur
+            if modo == "presencial":
+                desfazer_link(zaia, ej, d, item, adv, inicio, conv, msgs, vencido,
+                              nome or (conv.get("contact") or {}).get("name") or "", local, list(pendentes))
+                continue
+            if not link_vencido(vencido, msgs, inicio):
+                continue
+        elif modo == "presencial":
+            corrigir_para_presencial(ej, d, item)
             continue
+        link_da_equipe = any(m.get("sender") != "CONTACT" and RE_MEET.search(m.get("content") or "") for m in msgs)
+        if not vencido and not marcado_online(item, d) and modo != "online" and not link_da_equipe:
+            resposta, perguntado = resposta_do_advogado(zaia, d, item, adv)
+            if resposta == "presencial":
+                corrigir_para_presencial(ej, d, item)
+                continue
+            if resposta != "online":
+                if not perguntado:
+                    perguntar_modalidade(zaia, d, item, adv, inicio,
+                                         nome or (conv.get("contact") or {}).get("name") or "")
+                continue
         nome = nome or (conv.get("contact") or {}).get("name") or ""
         cadastro = datetime.strptime(item.get("data_cadastro") or item["data"], "%Y-%m-%d").replace(tzinfo=d.BRT)
         ja_mandado = [l for m in msgs if m.get("sender") != "CONTACT" and d.ler_iso(m["createdAt"]) >= cadastro
