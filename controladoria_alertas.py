@@ -37,7 +37,13 @@ HORA_ALERTA = (15, 18)
 HORA_SEMANA = (16, 19)
 INICIO_DIA = "📌 *Controladoria · pendências"
 INICIO_SEMANA = "📌 *Controladoria · semana"
-JANELA_PUB = 15            # dias de disponibilização olhados (o acervo antigo pendente não entra)
+INICIO_ACOMP = "📌 *Controladoria · acompanhamento"
+DIA_CONFERENCIA = date(2026, 12, 4)   # conferência do 1º envio ao Dr. Lucas (pedido de 03/12), 16h30–19h
+DIA_AJUSTE = date(2026, 12, 11)       # balanço de 1 semana com as perguntas de ajuste, 17h–19h
+HORA_CONFERENCIA = (16, 19)
+HORA_AJUSTE = (17, 19)
+JANELA_PUB = 30            # dias de disponibilização olhados (Dr. Lucas, 03/12: o pendente com mais de 30 dias foi
+                           # marcado como lido em lote, 206 publicações, e o acervo antigo não entra no aviso)
 JANELA_PROT = 7            # prazos concluídos nos últimos 7 dias
 FOLGA_PROT = 1             # o aviso de protocolo só sai a partir do dia seguinte à conclusão
 MAX_LINHAS = 20
@@ -305,6 +311,16 @@ def rodada_dia(zaia, ej, hoje, drive, enviar=True):
         for i, _ in meus_prots:
             estado["protocolo"][str(i.get("id"))] = hoje.isoformat()
         enviados += 1
+    hist = estado.setdefault("historico", {})
+    if enviados or hoje.isoformat() not in hist:   # outro plantão que só achou "já enviado" não apaga o registro
+        hist[hoje.isoformat()] = {
+            "enviadas": enviados, "nao_conferido": nao_conf,
+            "por": {adv["chave"]: {"pubs": sum(1 for x in paradas if x["dono"] == k),
+                                   "prots": sum(1 for i, _ in prots if resp_do_prazo(i) == k)}
+                    for k, adv in ADVOGADOS.items()},
+            "esc": sum(1 for x in paradas if x["dono"] != LUCAS and x["dias"] >= 3)}
+    for d in [d for d in hist if d < (hoje - timedelta(days=30)).isoformat()]:
+        del hist[d]
     gravar_estado(estado, hoje)
     _log(f"{enviados} mensagem(ns); publicações paradas {len(paradas)} "
          f"(mais de 48 h {sum(1 for x in paradas if x['dias'] >= 3)}); protocolo sem peça {len(prots)}, "
@@ -368,6 +384,65 @@ def rodada_semana(zaia, ej, hoje, drive, enviar=True):
     return texto
 
 
+# ---------------------------------------------------------------- acompanhamento pedido pelo Dr. Lucas (03/12)
+def _linha_dia(d, h):
+    por = h.get("por") or {}
+    partes = [f"{ADVOGADOS[k]['nome']} {v['pubs']} publ. + {v['prots']} prot."
+              for k in ADVOGADOS for v in [por.get(ADVOGADOS[k]["chave"]) or {"pubs": 0, "prots": 0}]]
+    return f"• {date.fromisoformat(d):%d/%m}: " + "; ".join(partes) + (f"; {h['esc']} há mais de 48 h" if h.get("esc") else "")
+
+
+def mensagem_conferencia(hoje, hist):
+    h = hist.get(hoje.isoformat())
+    if not h:
+        return (f"{INICIO_ACOMP} · 1º envio*\n_Dr. Lucas, conferência do 1º dia das pendências._\n\n"
+                "⚠️ A rodada das 15h não registrou envio hoje. Vale olhar o log do plantão (\"controladoria (alertas)\").")
+    return "\n".join([
+        f"{INICIO_ACOMP} · 1º envio*", "_Dr. Lucas, conferência do 1º dia das pendências (15h)._", "",
+        f"Mensagens enviadas: *{h.get('enviadas', 0)}*", _linha_dia(hoje.isoformat(), h),
+        f"Prazos concluídos sem conferir no Drive: {h.get('nao_conferido', 0)}", "",
+        "_Se alguma advogada estranhar o volume ou um aviso de protocolo vier errado, leve o caso a uma conversa com "
+        "o Claude (tema controladoria). No dia 11/12 chega o balanço da semana com as perguntas de ajuste._"])
+
+
+def mensagem_ajuste(hoje, hist):
+    dias = sorted(d for d in hist if d <= hoje.isoformat())[-7:]
+    linhas = [f"{INICIO_ACOMP} · 1 semana*", "_Dr. Lucas, balanço da 1ª semana das pendências da controladoria._", ""]
+    if dias:
+        linhas += [_linha_dia(d, hist[d]) for d in dias]
+        tot = {k: sum((hist[d].get("por") or {}).get(v["chave"], {}).get("pubs", 0) for d in dias) / len(dias)
+               for k, v in ADVOGADOS.items()}
+        linhas += ["", "Média de publicações paradas por dia: "
+                   + "; ".join(f"{ADVOGADOS[k]['nome']} {v:.1f}" for k, v in tot.items())]
+    else:
+        linhas.append("⚠️ Não achei registro de envio nesta semana.")
+    linhas += ["", "*Para ajustar (responda numa conversa com o Claude, tema controladoria):*",
+               "1. O horário das 15h às 18h está bom, ou prefere de manhã?",
+               f"2. O limite de {MAX_LINHAS} itens por bloco está bom?",
+               "3. O alerta de mais de 48 h para o senhor ajuda ou virou ruído?",
+               "4. Algum aviso de protocolo veio errado (peça estava em outro lugar)?"]
+    return "\n".join(linhas)
+
+
+def rodada_acompanhamento(zaia, hoje, local, enviar=True):
+    if hoje == DIA_CONFERENCIA and (local.hour, local.minute) >= (HORA_CONFERENCIA[0], 30) \
+            and local.hour < HORA_CONFERENCIA[1]:
+        qual, texto_fn = "1º envio", mensagem_conferencia
+    elif hoje == DIA_AJUSTE and HORA_AJUSTE[0] <= local.hour < HORA_AJUSTE[1]:
+        qual, texto_fn = "1 semana", mensagem_ajuste
+    else:
+        return None
+    if _estado.get("acomp") == hoje:
+        return None
+    _estado["acomp"] = hoje
+    tel = ADVOGADOS[LUCAS]["tel"]
+    if not enviar or ja_enviado(mensagens_do_privado(zaia, tel), INICIO_ACOMP, hoje):
+        return None
+    zaia.chamar("enviar_mensagem", assinatura="ia", numero=tel, texto=texto_fn(hoje, ler_estado().get("historico") or {}))
+    _log(f"acompanhamento ({qual}) enviado ao Dr. Lucas")
+    return qual
+
+
 # ---------------------------------------------------------------- entrada do plantão
 def rodada(zaia, ej_fn, agora=None, contagem=None, drive=None, enviar=True):
     agora = agora or datetime.now(timezone.utc)
@@ -391,4 +466,6 @@ def rodada(zaia, ej_fn, agora=None, contagem=None, drive=None, enviar=True):
         ej = ej or ej_fn()
         rodada_semana(zaia, ej, hoje, drive, enviar)   # sexta-feira com feriado também recebe o relatório
         feito = "semana"
+    if rodada_acompanhamento(zaia, hoje, local, enviar):
+        feito = feito or "acompanhamento"
     return feito

@@ -215,7 +215,7 @@ for quando in (datetime(2026, 12, 3, 13, 0, tzinfo=timezone.utc),    # 10h
     assert not z.enviadas, quando
 
 # --- relatório da sexta (04/12, 17h): só ao Dr. Lucas, uma vez
-ca._estado.update(dia=date(2026, 12, 4), semana=None)
+ca._estado.update(dia=date(2026, 12, 4), semana=None, acomp=date(2026, 12, 4))   # acompanhamento: testado abaixo
 z6 = FakeZaia()
 s6 = io.StringIO()
 with contextlib.redirect_stdout(s6):
@@ -236,4 +236,42 @@ ca._estado.update(semana=None)
 with contextlib.redirect_stdout(io.StringIO()):
     ca.rodada(z7, lambda: FakeEJ(), agora=datetime(2026, 12, 4, 21, 0, tzinfo=timezone.utc), drive=drive_misto)
 assert len(z7.enviadas) == 1
+
+# --- acompanhamento pedido pelo Dr. Lucas: conferência do 1º envio (04/12) e balanço de 1 semana (11/12)
+ca._mem.clear()
+ca._mem.update({"protocolo": {}, "historico": {"2026-12-04": {
+    "enviadas": 3, "nao_conferido": 1, "esc": 2,
+    "por": {"danielle": {"pubs": 5, "prots": 1}, "fernanda": {"pubs": 1, "prots": 0}, "lucas": {"pubs": 1, "prots": 1}}}}})
+ca._estado.update(dia=date(2026, 12, 4), semana=date(2026, 12, 4), acomp=None)
+z8 = FakeZaia()
+with contextlib.redirect_stdout(io.StringIO()):
+    assert ca.rodada(z8, lambda: FakeEJ(), agora=datetime(2026, 12, 4, 19, 10, tzinfo=timezone.utc)) is None  # 16h10: cedo
+    assert ca.rodada(z8, lambda: FakeEJ(), agora=datetime(2026, 12, 4, 19, 40, tzinfo=timezone.utc)) == "acompanhamento"
+assert [t for t, _ in z8.enviadas] == [tel_luc]
+conf = z8.enviadas[0][1]
+assert conf.startswith("📌 *Controladoria · acompanhamento · 1º envio*") and "Mensagens enviadas: *3*" in conf, conf
+assert "Dra. Danielle 5 publ. + 1 prot." in conf and "2 há mais de 48 h" in conf and "sem conferir no Drive: 1" in conf
+with contextlib.redirect_stdout(io.StringIO()):     # mesmo dia, outra volta: não repete
+    assert ca.rodada(z8, lambda: FakeEJ(), agora=datetime(2026, 12, 4, 20, 40, tzinfo=timezone.utc)) is None
+assert len(z8.enviadas) == 1
+ca._estado.update(acomp=None, dia=date(2026, 12, 11), semana=date(2026, 12, 11))
+z9 = FakeZaia()
+z9.quando = "2026-12-11T20:00:00Z"
+with contextlib.redirect_stdout(io.StringIO()):
+    assert ca.rodada(z9, lambda: FakeEJ(), agora=datetime(2026, 12, 11, 20, 30, tzinfo=timezone.utc)) == "acompanhamento"
+aj = z9.enviadas[0][1]
+assert aj.startswith("📌 *Controladoria · acompanhamento · 1 semana*") and "04/12" in aj and "Dra. Danielle 5.0" in aj, aj
+assert "horário" in aj and f"limite de {ca.MAX_LINHAS} itens" in aj and "48 h" in aj
+ca._estado.update(acomp=None)
+z10 = FakeZaia()                                   # outro dia qualquer: nada
+with contextlib.redirect_stdout(io.StringIO()):
+    ca.rodada(z10, lambda: FakeEJ(), agora=datetime(2026, 12, 9, 20, 30, tzinfo=timezone.utc))
+assert not any(t.startswith("📌 *Controladoria · acompanhamento") for _, t in z10.enviadas)
+# o histórico do dia é gravado pela rodada das pendências
+ca._mem.clear()
+ca._estado.update(dia=None)
+with contextlib.redirect_stdout(io.StringIO()):
+    ca.rodada(FakeZaia(), lambda: FakeEJ(), agora=AGORA, drive=drive_misto)
+h = ca._mem["historico"]["2026-12-03"]
+assert h["enviadas"] == 3 and h["por"]["danielle"]["pubs"] == 2 and h["esc"] == 1, h
 print("ok — controladoria (alertas)")
