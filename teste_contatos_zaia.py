@@ -27,8 +27,13 @@ class ZaiaFalsa:
         if ferramenta == "listar_conversas":
             itens = [] if a.get("offset") else [c["item"] for c in self.conversas]
             return {"atendimentos": itens, "total": len(itens)}
-        if ferramenta == "ler_conversa":
-            return {"messages": next(c["msgs"] for c in self.conversas if c["item"]["conversa"]["id"] == a["conversaId"])}
+        if ferramenta in ("ler_conversa", "exportar_conversa"):
+            c = next(c for c in self.conversas if c["item"]["conversa"]["id"] == a["conversaId"])
+            if ferramenta == "ler_conversa" and c.get("longa"):
+                raise RuntimeError("Za.Ia ler_conversa: resposta vazia")
+            if c.get("quebrada"):
+                raise RuntimeError("Za.Ia: erro interno")
+            return {"messages": c["msgs"]}
         if ferramenta == "ler_grupo":
             return {"mensagens": self.grupo}
         if ferramenta == "buscar_contatos":
@@ -146,5 +151,16 @@ assert "entre 12h e 14h" in texto and "—" not in texto, texto
 # nada novo: não envia
 zaia = ZaiaFalsa([conversa(4, "Só Annie", "5594955556666", [msg("AGENT", "*Annie*:\nLembrete", 10)])])
 assert cz.rodada(zaia, AGORA, AGORA - timedelta(hours=2), clientes=set(), tarefas=[]) is None and not zaia.enviados
+
+# conversa longa: ler_conversa volta "resposta vazia" e a exportação traz; se nem ela ler, a pessoa aparece assim mesmo
+longa = conversa(6, "Dora Longa", "5594922223333", [msg("CONTACT", "Alguma novidade do meu processo?", 30)])
+longa["longa"] = True
+quebrada = conversa(7, "Edu Quebrado", "5594944445555", [])
+quebrada["quebrada"] = True
+quebrada["item"]["lastMessageAt"] = (AGORA - timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+zaia = ZaiaFalsa([longa, quebrada])
+texto = cz.rodada(zaia, AGORA, AGORA - timedelta(hours=2), clientes=set(), tarefas=[])
+assert "Dora Longa*" in texto and "andamento do processo" in texto, texto
+assert "Edu Quebrado*, contato (final 5555). O robô não conseguiu ler a conversa. Conferir na Za.Ia." in texto, texto
 
 print("ok — contatos da Za.Ia")

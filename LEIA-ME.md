@@ -334,6 +334,8 @@ e 20h**. A rodada das 8h de segunda cobre o fim de semana. Sem contato novo, nã
   EasyJur). **Lead:** conversa aberta há até 60 dias. **Área:** nome do contato, etiquetas e palavras das mensagens.
 - **Briefing:** quem já teve o briefing publicado pela Za.Ia no grupo aparece com "briefing já no grupo", sem repetir o caso.
 - **Freio:** este processo lê no máximo 12 vezes por minuto (o plantão usa 40; a Za.Ia aceita 60).
+- **Conversa longa:** quando o `ler_conversa` volta "resposta vazia" (histórico muito grande), a conversa vem pela
+  exportação em JSON. Se nem ela ler, a pessoa aparece assim mesmo, com "o robô não conseguiu ler a conversa".
 - **Estado:** só o horário da última rodada, em `~/despachante/estado/contatos_rodada.json` no VPS (fora do clone).
   Se o envio falhar, o horário não avança e a próxima rodada cobre o período (até 72 h). Falha avisa o Dr. Lucas no
   privado, uma vez por dia.

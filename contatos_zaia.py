@@ -323,6 +323,17 @@ def fora_da_lista():
     return despachante.EQUIPE | {a["tel"] for a in despachante.ADVOGADOS} | {despachante.TEL_ERROS, TEL_DIVA}
 
 
+def ler_mensagens(zaia, conversa_id):
+    """Mensagens da conversa. Conversa muito longa volta do ler_conversa como "resposta vazia" (6 vezes de 01 a 03/12,
+    e a pessoa sumia do resumo); aí ela vem pela exportação em JSON, como na cópia ao Supabase."""
+    try:
+        return (_z(zaia, "ler_conversa", conversaId=conversa_id) or {}).get("messages") or []
+    except RuntimeError as erro:
+        if "vazia" not in str(erro).lower():
+            raise
+    return (_z(zaia, "exportar_conversa", conversaId=conversa_id, formato="json") or {}).get("messages") or []
+
+
 def contatos(zaia, ini, fim, agora, clientes, briefings, tarefas=()):
     itens, conta = [], {"equipe/grupo": 0, "sem mensagem da pessoa": 0, "erro": 0}
     fora = fora_da_lista()
@@ -333,11 +344,16 @@ def contatos(zaia, ini, fim, agora, clientes, briefings, tarefas=()):
         if not tel or tel in fora or "@g.us" in bruto:
             conta["equipe/grupo"] += 1
             continue
+        nome = re.sub(INVISIVEIS, "", (a.get("contact") or {}).get("name") or a.get("name") or "") or "Sem nome"
         try:
-            msgs = (_z(zaia, "ler_conversa", conversaId=conv.get("id")) or {}).get("messages") or []
-        except Exception as e:  # uma conversa ilegível não derruba a rodada
+            msgs = ler_mensagens(zaia, conv.get("id"))
+        except Exception as e:  # nem a exportação leu: a pessoa entra no resumo assim mesmo, para ninguém sumir
             conta["erro"] += 1
-            _log(f"conversa não lida: {type(e).__name__}")
+            _log(f"conversa não lida: {type(e).__name__}: {str(e)[:80]}")
+            itens.append({"nome": nome, "final": tel[-4:], "tipo": "contato", "area": None,
+                          "deseja": "o robô não conseguiu ler a conversa", "situacao": "conferir na Za.Ia",
+                          "quando": ler_iso(a.get("lastMessageAt") or iso(fim)), "responsavel": None,
+                          "pela_area": False})
             continue
         msgs = sorted((m for m in msgs if m.get("createdAt")), key=lambda m: m["createdAt"])
         janela = [m for m in msgs if ini <= ler_iso(m["createdAt"]) < fim]
@@ -345,7 +361,6 @@ def contatos(zaia, ini, fim, agora, clientes, briefings, tarefas=()):
         if not do_contato:
             conta["sem mensagem da pessoa"] += 1
             continue
-        nome = re.sub(INVISIVEIS, "", (a.get("contact") or {}).get("name") or a.get("name") or "") or "Sem nome"
         try:
             etiquetas = etiquetas_do_contato(zaia, tel)
         except Exception:
