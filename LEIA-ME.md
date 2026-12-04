@@ -202,6 +202,12 @@ arquivo e mensagem pela ordem de tempo (lote do contrato lê a conversa inteira)
 (o texto já está na conversa da Za.Ia). Mídia de grupo (pasta com o número do grupo, 15+ dígitos) vai inteira para a
 lixeira na limpeza das 21h.
 
+Mídia do escritório e resgate (04/12, ponte v8/v9): o despachante manda à ponte a hora de cada mídia da conversa,
+separando cliente (CONTACT) e escritório (USER/AGENT). O que o escritório mandou (comprovante de Pix, foto, documento)
+é casado com a mensagem pela hora (até 2 min) e vai para a lixeira em vez da pasta; áudio do escritório fica em Mídias
+e sai em 30 dias. `resgatar` tira da lixeira e move de Mídias ou de uma pasta de cliente para outra (ou para uma pasta
+nova ao lado, `nova_pasta`), sempre dentro de Processos; `ver_midia` devolve a imagem para conferência.
+
 A Za.Ia salva toda mídia do WhatsApp em "Mídias - Whatsapp" › telefone. A limpeza das 21h manda para a lixeira só o
 áudio com mais de 30 dias (7 até 04/12) e tudo o que veio de grupo. Desde 03/12 (ponte v5) foto, PDF e vídeo nunca são apagados: documento de cliente não pode
 sumir (era tudo em 7 dias até 28/11 e o resto em 30 até 03/12).

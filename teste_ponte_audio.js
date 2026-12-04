@@ -58,9 +58,17 @@ r = g.guardar({ pasta_id: cli.id, caminho: 'x', tel: '5500900000011', de: '2026-
                 ptts: ['2026-12-03T15:20:00Z', '2026-12-03T15:30:00Z'] });
 assert.deepStrictEqual(r.arquivos.map(a => a.nome).sort(), ['Audio_2.ogg', 'Audio_3.ogg']);
 assert.strictEqual(fala1.onde, tel); assert.strictEqual(fala2.onde, tel);
+// v9: o comprovante de Pix que o escritório mandou vai para a lixeira; o documento do cliente vai para a pasta
+const pix = arquivo('Comprovante Pix.jpg', tel, 'image/jpeg', '2026-12-03T16:00:04Z');
+const rg = arquivo('RG.jpg', tel, 'image/jpeg', '2026-12-03T16:01:03Z');
+r = g.guardar({ pasta_id: cli.id, caminho: 'x', tel: '5500900000011', de: '2026-12-03T15:55:00Z',
+                ate: '2026-12-03T16:10:00Z', audios: [], ptts: [],
+                docs_cli: ['2026-12-03T16:01:00Z'], docs_esc: ['2026-12-03T16:00:00Z'] });
+assert.deepStrictEqual(r.arquivos.map(a => a.nome), ['RG.jpg']);
+assert.strictEqual(pix.lixo, true); assert.strictEqual(r.do_escritorio[0].nome, 'Comprovante Pix.jpg');
 // limpeza: tudo do grupo para a lixeira; fala da cliente com mais de 30 dias também; a recente fica
 const out = g.limparMidias();
 assert.ok(doGrupo.every(a => a.lixo)); assert.strictEqual(velho.lixo, true);
 assert.strictEqual(fala2.lixo, false); assert.strictEqual(out.grupo, 2);
 assert.ok(g.ehGrupo('120363404082586313') && g.ehGrupo('x@g.us') && !g.ehGrupo('5594991234567'));
-console.log('ok — ponte: áudio encaminhado vai para a pasta, fala do cliente fica e mídia de grupo sai');
+console.log('ok — ponte: áudio encaminhado vai, fala do cliente fica, mídia do escritório e de grupo saem');

@@ -44,7 +44,7 @@ def procurar_pasta(nome, area=None):
 
 
 def guardar_arquivos(tel, de, ate, nome, area=None, escolha=None, criar=False, nome_pasta="", pasta_id="",
-                     caminho="", audios=None, ptts=None):
+                     caminho="", audios=None, ptts=None, docs_cli=None, docs_esc=None):
     """Move os arquivos do telefone (Mídias - Whatsapp, criados entre de e ate) para Docs de Prova do cliente.
     Com pasta_id, usa essa pasta sem procurar (o despachante já escolheu)."""
     if not configurado():
@@ -57,6 +57,8 @@ def guardar_arquivos(tel, de, ate, nome, area=None, escolha=None, criar=False, n
              "pasta_id": pasta_id, "caminho": caminho}
     if audios is not None:   # ponte v7: hora dos áudios encaminhados (prova) e dos gravados pelo cliente
         corpo.update(audios=list(audios), ptts=list(ptts or []))
+    if docs_esc is not None:   # ponte v9: hora das mídias do cliente e do escritório (o do escritório não vai)
+        corpo.update(docs_cli=list(docs_cli or []), docs_esc=list(docs_esc))
     return _chamar(corpo, timeout=180)
 
 

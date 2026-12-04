@@ -30,9 +30,9 @@ class Ponte:
         return [p for p in self.pastas if all(w in p["caminho"].lower() for w in nome.split())]
 
     def guardar(self, tel, de, ate, nome, area=None, escolha=None, criar=False, nome_pasta="", pasta_id="",
-                caminho="", audios=None, ptts=None):
+                caminho="", audios=None, ptts=None, docs_cli=None, docs_esc=None):
         self.chamadas.append(dict(tel=tel, nome=nome, area=area, criar=criar, nome_pasta=nome_pasta,
-                                  pasta_id=pasta_id, audios=audios, ptts=ptts))
+                                  pasta_id=pasta_id, audios=audios, ptts=ptts, docs_cli=docs_cli, docs_esc=docs_esc))
         if criar:
             pasta_id, caminho = "nova", f"Processos › {area} › {nome_pasta}"
             self.criadas.append(caminho)
@@ -546,5 +546,6 @@ cadastro([])
 assert pc.ligar_pelo_contrato("ANA SOUZA LIMA", [CLI], AGORA, d) == "ligado"
 roda(ZConversa(), AGORA)
 assert p.chamadas[-1]["audios"] == ["2026-10-01T10:00:00.000Z"], p.chamadas[-1]
-assert p.chamadas[-1]["ptts"] == ["2026-10-01T10:01:00.000Z"], p.chamadas[-1]
-print("OK — áudio encaminhado vai como prova; a fala gravada pelo cliente fica em Mídias")
+# o áudio do escritório (AGENT) entra na lista do que NÃO é prova, com a fala gravada pelo cliente
+assert p.chamadas[-1]["ptts"] == ["2026-10-01T10:01:00.000Z", "2026-10-01T10:02:00.000Z"], p.chamadas[-1]
+print("OK — áudio encaminhado vai como prova; a fala gravada pelo cliente e o áudio do escritório ficam em Mídias")

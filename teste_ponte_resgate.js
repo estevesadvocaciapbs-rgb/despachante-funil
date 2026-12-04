@@ -7,7 +7,10 @@ let seq = 0;
 function it(l) { let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; }
 function pasta(nome, pai) {
   const f = { id: 'p' + (++seq), nome, pai, arquivos: [] };
+  f.filhos = [];
   f.getId = () => f.id; f.getName = () => f.nome; f.getParents = () => it(f.pai ? [f.pai] : []);
+  f.getFoldersByName = n => it(f.filhos.filter(x => x.nome === n)); f.createFolder = n => pasta(n, f);
+  if (pai) pai.filhos.push(f);
   todos[f.id] = f; return f;
 }
 function arquivo(nome, onde, lixo) {
@@ -34,4 +37,14 @@ assert.strictEqual(naLixeira.lixo, false); assert.strictEqual(naLixeira.onde, cl
 assert.strictEqual(r.itens[0].da_lixeira, true);
 assert.strictEqual(alheio.onde, outra); assert.strictEqual(r.itens[2].erro, 'fora de Mídias');
 assert.strictEqual(r.itens[3].ok, false);   // já saiu de Mídias e destino fora de Processos
+// v9: de uma pasta de cliente para outra, e para uma pasta nova ao lado de outra (nova ação do mesmo cliente)
+const familia = pasta('Fulano', pasta('FAMÍLIA', processos)), civel = pasta('CÍVEL', processos);
+const revisional = pasta('Fulano - Revisional', civel), bb = pasta('Fulano x Banco', civel);
+const doc = arquivo('print banco.jpg', pasta('A conferir', pasta('Docs de Prova', familia)), false);
+const lance = arquivo('lance.pdf', tel, true);
+const r2 = g.resgatar({ itens: [{ id: doc.id, pasta_id: revisional.id },
+                               { id: lance.id, nova_pasta: { ao_lado_de: bb.id, nome: 'Fulano x Consórcio' } }] });
+assert.strictEqual(doc.onde, revisional);
+assert.strictEqual(lance.onde.nome, 'Fulano x Consórcio'); assert.strictEqual(lance.onde.pai, civel);
+assert.strictEqual(lance.lixo, false); assert.ok(r2.itens.every(x => x.ok));
 console.log('ok — ponte: resgate tira da lixeira e move só de Mídias para Processos');

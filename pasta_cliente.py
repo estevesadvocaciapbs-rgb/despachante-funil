@@ -458,25 +458,33 @@ def _lote(tel, nome, area, adv_curto, de, ate, esperados, agora, origem, textos=
             "ate": ate.astimezone(timezone.utc).isoformat(), "esperados": esperados, "criado": agora.isoformat(),
             "proxima": "", "movidos": 0, "origem": origem,
             "textos": [str(t)[:200] for t in (textos or ())][:20]}
-    if audios is not None:
-        lote["audios"], lote["ptts"] = list(audios[0]), list(audios[1])
+    if audios is not None:   # (encaminhados, gravados/do escritório, mídia do cliente, mídia do escritório)
+        a = list(audios) + [[], []]
+        lote["audios"], lote["ptts"], lote["docs_cli"], lote["docs_esc"] = (list(x) for x in a[:4])
     return lote
 
 
+SEM_ARQUIVO = {"CHAT", "TEXT", "TEMPLATE", "REACTION", "LOCATION", "CONTACTS", ""}
+
+
 def audios_da_conversa(msgs, de=None, ate=None):
-    """Hora dos áudios mandados pelo contato (pedido do Dr. Lucas, 04/12): ([encaminhados], [gravados]).
+    """Hora das mídias da conversa (pedidos do Dr. Lucas, 04/12):
+    ([áudios encaminhados pelo cliente], [áudios gravados pelo cliente ou mandados pelo escritório],
+     [outras mídias do cliente], [outras mídias mandadas pelo escritório]).
     A Za.Ia marca o áudio gravado na hora no WhatsApp como PTT e o encaminhado (prova: conversa com o patrão, recado
-    do banco...) como AUDIO. Só o encaminhado vai para a pasta do cliente."""
-    enc, grav = [], []
+    do banco...) como AUDIO. Só o encaminhado vai para a pasta do cliente. O que o escritório manda (comprovante de
+    Pix, foto, áudio, documento) nunca vai para a pasta: a ponte casa cada arquivo com a sua mensagem pela hora."""
+    enc, grav, cli, esc = [], [], [], []
     for m in msgs or []:
-        t = m.get("createdAt") or ""
-        if m.get("sender") != "CONTACT" or (de and t < de) or (ate and t > ate):
+        t, tipo = m.get("createdAt") or "", (m.get("contentType") or "").upper()
+        if (de and t < de) or (ate and t > ate) or tipo in SEM_ARQUIVO:
             continue
-        if m.get("contentType") == "AUDIO":
-            enc.append(t)
-        elif m.get("contentType") == "PTT":
-            grav.append(t)
-    return enc, grav
+        do_cliente = m.get("sender") == "CONTACT"
+        if tipo in ("AUDIO", "PTT"):
+            (enc if do_cliente and tipo == "AUDIO" else grav).append(t)
+        else:
+            (cli if do_cliente else esc).append(t)
+    return enc, grav, cli, esc
 
 
 def enfileirar(tel, nome, area, adv_curto, de, ate, esperados, agora, origem="aviso", textos=(), audios=None):
@@ -529,7 +537,8 @@ def guardar_lote(job, e, agora, d, cliente_ia=None):
     r = agenda_google.guardar_arquivos(
         job["tel"], datetime.fromisoformat(job["de"]), datetime.fromisoformat(job["ate"]),
         nome_limpo(job["nome"], d), area=esc.get("area"), criar=esc["criar"], nome_pasta=esc.get("nome_pasta", ""),
-        pasta_id=esc["id"], caminho=esc["caminho"], **({"audios": job["audios"], "ptts": job.get("ptts") or []}
+        pasta_id=esc["id"], caminho=esc["caminho"], **({"audios": job["audios"], "ptts": job.get("ptts") or [],
+                                                           "docs_cli": job.get("docs_cli"), "docs_esc": job.get("docs_esc")}
                                                         if job.get("audios") is not None else {}))
     if (r or {}).get("status") != "movido":
         d.log(f"pasta do cliente: lote não guardado ({(r or {}).get('status')})")
@@ -775,7 +784,7 @@ def rodada(zaia, agora, contagem, d, cliente_ia=None):
             try:   # contrato assinado: os áudios encaminhados desde a 1ª conversa (inclusive quando ainda era lead)
                 conv = (zaia.chamar("buscar_conversa_por_telefone", telefone=job["tel"]) or {}).get("conversa")
                 msgs = (zaia.chamar("ler_conversa", conversaId=conv["id"]) or {}).get("messages", []) if conv else []
-                job["audios"], job["ptts"] = audios_da_conversa(msgs)
+                job["audios"], job["ptts"], job["docs_cli"], job["docs_esc"] = audios_da_conversa(msgs)
             except Exception as erro:
                 d.log(f"pasta do cliente: áudios da conversa não lidos ({type(erro).__name__}); vai sem áudio")
         try:

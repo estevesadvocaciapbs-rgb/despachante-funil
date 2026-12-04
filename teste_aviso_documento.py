@@ -95,7 +95,14 @@ if __name__ == "__main__":
         {"sender": "CONTACT", "contentType": "PTT", "content": "doutora, vou mandar", "createdAt": iso(20, 38)},
         {"sender": "CONTACT", "contentType": "AUDIO", "content": "recado do banco", "createdAt": iso(20, 40)},
         {"sender": "CONTACT", "contentType": "IMAGE", "content": "print", "createdAt": iso(20, 41)}]), AGORA, {}, d, [])
-    assert FILA[0]["esperados"] == 2 and FILA[0]["audios"] == ([iso(20, 40)], [iso(20, 38)]), FILA
+    assert FILA[0]["esperados"] == 2 and FILA[0]["audios"] == ([iso(20, 40)], [iso(20, 38)], [iso(20, 41)], []), FILA
+    # 04/12: o que o escritório manda (comprovante de Pix, áudio) vai marcado como do escritório, nunca como prova
+    zera(); ad.rodada(Z(msgs=[
+        {"sender": "CONTACT", "contentType": "IMAGE", "content": "print", "createdAt": iso(20, 38)},
+        {"sender": "USER", "contentType": "IMAGE", "content": "", "createdAt": iso(20, 40)},
+        {"sender": "AGENT", "contentType": "PTT", "content": "explicação", "createdAt": iso(20, 41)},
+        {"sender": "CONTACT", "contentType": "DOCUMENT", "content": "rg.pdf", "createdAt": iso(20, 42)}]), AGORA, {}, d, [])
+    assert FILA[0]["audios"] == ([], [iso(20, 41)], [iso(20, 38), iso(20, 42)], [iso(20, 40)]), FILA
     zera(); ad.rodada(Z(msgs=[{"sender": "CONTACT", "contentType": "PTT", "content": "oi", "createdAt": iso(20, 38)}]),
                       AGORA, {}, d, []); assert not FILA
     pasta_cliente.enfileirar = _original

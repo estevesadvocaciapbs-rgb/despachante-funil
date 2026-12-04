@@ -163,7 +163,7 @@ function criarSalaAberta() {
  * e prova encaminhada por lead que ainda não era cliente se perdia). Mídia de GRUPO (pasta com o número do grupo,
  * 18 dígitos, não telefone) não interessa: vai para a lixeira na limpeza seguinte, de qualquer idade.
  */
-var VERSAO = 8;
+var VERSAO = 9;
 var PASTA_MIDIAS = '1x8EkMbdFFHt8Bl4uF-QRHxi8t9jfbYH8';
 var DIAS_MIDIAS = 30;
 var DIAS_DOCS = 30;
@@ -206,20 +206,30 @@ function ehGrupo(nome) {
  * é prova; o que não casar com nada fica em Mídias (melhor não mover do que mover errado).
  */
 function audiosDeProva(arquivos, audios, ptts) {
-  var msgs = (audios || []).map(function (t) { return { t: new Date(t).getTime(), prova: true }; })
-    .concat((ptts || []).map(function (t) { return { t: new Date(t).getTime(), prova: false }; }))
-    .sort(function (a, b) { return a.t - b.t; });
-  var arqs = arquivos.slice().sort(function (a, b) { return a.t - b.t; }), usados = {}, prova = {};
+  var marca = casar(arquivos, [[audios, 'prova'], [ptts, 'fica']], 600e3), prova = {};
+  Object.keys(marca).forEach(function (id) { if (marca[id] === 'prova') prova[id] = true; });
+  return prova;
+}
+
+/** Casa cada mensagem (em ordem de tempo) com o 1º arquivo ainda livre que chegou entre 15 s antes e `janela` ms
+ * depois dela. grupos = [[lista de horas, marca], ...]. Devolve {id do arquivo: marca}. */
+function casar(arquivos, grupos, janela) {
+  var msgs = [];
+  grupos.forEach(function (g) {
+    (g[0] || []).forEach(function (t) { msgs.push({ t: new Date(t).getTime(), marca: g[1] }); });
+  });
+  msgs.sort(function (a, b) { return a.t - b.t; });
+  var arqs = arquivos.slice().sort(function (a, b) { return a.t - b.t; }), usados = {}, marca = {};
   msgs.forEach(function (m) {
     for (var i = 0; i < arqs.length; i++) {
       if (usados[i] || arqs[i].t < m.t - 15e3) continue;
-      if (arqs[i].t > m.t + 600e3) break;
+      if (arqs[i].t > m.t + janela) break;
       usados[i] = true;
-      if (m.prova) prova[arqs[i].id] = true;
+      marca[arqs[i].id] = m.marca;
       break;
     }
   });
-  return prova;
+  return marca;
 }
 
 /** Rode uma vez no editor: agenda limparMidias todo dia às 21h (depois da última rodada da Pós-reunião). */
@@ -349,16 +359,27 @@ function guardar(p) {
   var sons = achados.filter(function (a) { return /^audio\//.test(a.getMimeType()); })
     .map(function (a) { return { id: a.getId(), t: a.getDateCreated().getTime() }; });
   var prova = p.audios ? audiosDeProva(sons, p.audios, p.ptts) : {};
+  // v9 (04/12, Dr. Lucas): o que o ESCRITÓRIO mandou ao cliente (comprovante de Pix, foto, documento) não vai para a
+  // pasta e vai para a lixeira. O arquivo é casado com a mensagem pela hora; o que não casar vai para a pasta.
+  var outros = achados.filter(function (a) { return !/^audio\//.test(a.getMimeType()); })
+    .map(function (a) { return { id: a.getId(), t: a.getDateCreated().getTime() }; });
+  var quem = p.docs_esc ? casar(outros, [[p.docs_cli, 'cliente'], [p.docs_esc, 'escritorio']], 120e3) : {};
+  var doEscritorio = [];
   for (var k = 0; k < achados.length; k++) {
     var arq = achados[k];
     if (/^audio\//.test(arq.getMimeType()) && !prova[arq.getId()]) continue;
+    if (quem[arq.getId()] === 'escritorio') {
+      arq.setTrashed(true);
+      doEscritorio.push({ id: arq.getId(), nome: arq.getName() });
+      continue;
+    }
     if (!docs) docs = subpasta(alvo, DOCS);
     arq.moveTo(docs);
     movidos.push({ id: arq.getId(), nome: arq.getName() });
     n++;
   }
   return { ok: true, status: 'movido', caminho: caminho + ' › ' + DOCS, n: n, criada: !cand.length,
-           pasta_id: alvo.getId(), arquivos: movidos };
+           pasta_id: alvo.getId(), arquivos: movidos, do_escritorio: doEscritorio };
 }
 
 /** Arquivos de Docs de Prova da pasta do cliente (para o revisor), sem os que já estão em "A conferir". */
@@ -660,18 +681,33 @@ function resgatar(p) {
   var feitos = [];
   (p.itens || []).forEach(function (it) {
     try {
-      var a = DriveApp.getFileById(it.id), destino = DriveApp.getFolderById(it.pasta_id);
-      if (!deMidias(a)) { feitos.push({ id: it.id, ok: false, erro: 'fora de Mídias' }); return; }
+      var a = DriveApp.getFileById(it.id), destino;
+      if (it.nova_pasta) {   // v9: pasta nova ao lado de uma pasta de cliente (ex.: nova ação do mesmo cliente)
+        var irma = DriveApp.getFolderById(it.nova_pasta.ao_lado_de);
+        if (!dentroDeProcessos(irma)) { feitos.push({ id: it.id, ok: false, erro: 'pasta irmã fora de Processos' }); return; }
+        var pai = irma.getParents().next(), ja = pai.getFoldersByName(it.nova_pasta.nome);
+        destino = ja.hasNext() ? ja.next() : pai.createFolder(it.nova_pasta.nome);
+      } else {
+        destino = DriveApp.getFolderById(it.pasta_id);
+      }
+      if (!deMidias(a) && !emPastaDeCliente(a)) { feitos.push({ id: it.id, ok: false, erro: 'fora de Mídias' }); return; }
       if (!dentroDeProcessos(destino)) { feitos.push({ id: it.id, ok: false, erro: 'destino fora de Processos' }); return; }
       var estava = a.isTrashed();
       if (estava) a.setTrashed(false);
       a.moveTo(destino);
-      feitos.push({ id: it.id, ok: true, nome: a.getName(), da_lixeira: estava, destino: destino.getName() });
+      feitos.push({ id: it.id, ok: true, nome: a.getName(), da_lixeira: estava, destino: destino.getName(),
+                    pasta_id: destino.getId() });
     } catch (e) {
       feitos.push({ id: it.id, ok: false, erro: String(e) });
     }
   });
   return { ok: true, itens: feitos };
+}
+
+function emPastaDeCliente(a) {   // v9: arquivo dentro de uma pasta de cliente (qualquer nível abaixo da área)
+  var pais = a.getParents();
+  while (pais.hasNext()) { if (dentroDeProcessos(pais.next())) return true; }
+  return false;
 }
 
 function verMidia(p) {
