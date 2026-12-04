@@ -54,6 +54,15 @@ ADVOGADO_ESCOLHE = {
                   "em parcelas), se houver, e os de êxito, se houver.",
 }
 HONORARIOS_TESTE = "Os honorários são [A DEFINIR PELO DR. LUCAS], só se tiver resultado."
+# Honorário próprio de uma tese (vale no lugar do da área). IR por doença grave: 30% do valor restituído (Dr. Lucas,
+# 04/12/2026, fase A das teses de massa). Continua sempre com o Dr. Lucas, nunca sai sozinho.
+HONORARIOS_TESE = {
+    ("tributario", "isencao_ir"): "Os honorários são de 30% do valor que você receber de volta.",
+}
+ESCOLHE_TESE = {
+    ("tributario", "isencao_ir"): "Honorário aprovado para a isenção do IR: 30% do valor restituído. Confirme ou diga "
+                                  "outra forma antes do contrato.",
+}
 # Quando a área entrou no ar (UTC): só briefings depois disso entram no fechador. None = desligada.
 NO_AR = {  # Dr. Lucas, 03/12/2026: as duas áreas entram hoje às 17h de Belém (20h UTC)
     "previdenciario": datetime(2026, 12, 3, 20, 0, tzinfo=timezone.utc),
@@ -70,6 +79,7 @@ NO_AR = {  # Dr. Lucas, 03/12/2026: as duas áreas entram hoje às 17h de Belém
 # esses campos em branco no link. A revisão (outra base de honorários) e a tese "outros" não geram kit sozinhas.
 ESPECIE_PREV = {
     "bpc": "Benefício de Prestação Continuada (BPC/LOAS)",
+    "bpc_tea": "Benefício de Prestação Continuada (BPC/LOAS) à pessoa com deficiência",
     "incapacidade": "benefício por incapacidade (auxílio por incapacidade temporária ou aposentadoria por "
                     "incapacidade permanente)",
     "aposentadoria": "aposentadoria",
@@ -112,6 +122,7 @@ FINAL_PROVAS = " Não precisa mandar agora, só me diz o que você tem."
 
 # ------------------------------------------------------------------ previdenciário
 # Teses na ordem em que se testam no briefing (a primeira que casar). (chave, regex, pergunta de provas, pergunta extra)
+RX_TEA = r"autis|\btea\b|espectro autista|filh[oa] especial|crianca especial"
 TESES_PREV = [
     ("salario_maternidade", r"maternidade",
      "Quando o bebê nasceu, ou qual é a data prevista? E nos meses antes do parto você trabalhava como, de carteira "
@@ -127,14 +138,19 @@ TESES_PREV = [
      "Depois do acidente ficou alguma sequela que diminuiu a sua capacidade de trabalhar? Na data do acidente você "
      "estava de carteira assinada ou contribuindo?",
      "Você tem a ficha do hospital, o boletim de ocorrência ou algum laudo que fale da sequela?"),
+    ("bpc_tea", RX_TEA,
+     "Vocês têm o laudo do autismo e algum relatório das terapias ou da escola mostrando as dificuldades do dia a "
+     "dia? E quanto a família gasta por mês com terapias, remédios ou fraldas que o SUS não dá?",
+     "Quantas pessoas moram com vocês e quanto entra de renda na casa por mês, somando todo mundo? A família está no "
+     "CadÚnico, com o cadastro atualizado?"),
     ("bpc", r"\bbpc\b|loas|prestacao continuada|amparo|assistencial",
      "Quantas pessoas moram com você e quanto entra de renda na casa por mês, somando todo mundo? A família está no "
      "CadÚnico, com o cadastro atualizado?",
      "Se o pedido é por problema de saúde ou deficiência, os seus laudos dizem há quanto tempo isso dura e se impede "
      "você de trabalhar ou de fazer as coisas do dia a dia? Não precisa me dizer qual é a doença."),
     ("incapacidade", r"incapacidade|auxilio.doenca|afastad|pericia|invalidez|doenca",
-     "Os seus laudos ou atestados dizem desde quando você não consegue trabalhar? Não precisa me dizer qual é a "
-     "doença.",
+     "Os seus laudos ou atestados dizem desde quando você não consegue trabalhar? E, se o benefício foi cortado, "
+     "você chegou a pedir a prorrogação antes da data do corte? Não precisa me dizer qual é a doença.",
      "Antes de ficar sem conseguir trabalhar, quando foi o seu último emprego de carteira ou a última contribuição "
      "ao INSS?"),
     ("rural", r"rural|roca|lavrador|segurad[oa] especial|agricult|pescador",
@@ -298,7 +314,7 @@ def filtros_prev(c, tese, agora):
         av.append("⚠️ trabalho rural sem documento: no DJEN (TRF1, dez/2024 a nov/2026) 2 em cada 3 sentenças "
                   "desfavoráveis de aposentadoria rural citam falta de prova material, e quase todas as extinções vêm "
                   "do Tema 629 do STJ")
-    if tese in ("incapacidade", "bpc", "auxilio_acidente") and (c.get("laudos") or "") == "nao":
+    if tese in ("incapacidade", "bpc", "bpc_tea", "auxilio_acidente") and (c.get("laudos") or "") == "nao":
         av.append("⚠️ sem laudo ou atestado recente: a perícia decide quase todos esses casos (no DJEN, 'perícia "
                   "concluiu capaz' em 4 a 7 de cada 10 sentenças desfavoráveis de incapacidade)")
     if tese in ("incapacidade", "auxilio_acidente") and (c.get("situacao_inss") or "") == "em_analise":
@@ -404,12 +420,14 @@ AREAS = {
 # Fechador próprio (antes ia junto com o cível). NUNCA sai sozinho: o parecer vai ao grupo e só o Dr. Lucas decide
 # (OK/REUNIAO/NAO dele, no grupo ou no privado). Kit: o Kit Geral do cível, com "Direito Tributário" na área.
 CAMPOS_TRIB = ["tipo_caso", "orgao", "titular", "tributo", "data_fato", "valor", "ja_fez", "aposentado", "laudos",
+               "ano_diagnostico", "doenca_no_rol",
                "bloqueio", "provas", "extra", "impacto", "objetivo", "outro_advogado", "urgencia"] + CONTRATO
 TESES_TRIB = [
     ("isencao_ir", r"isencao|doenca grave|molestia grave|imposto de renda (do|na|no) (aposentad|pensao|beneficio)",
-     "Você é aposentado, pensionista ou recebe reforma? Tem laudo ou relatório médico que diga desde quando existe a "
-     "doença? Não precisa me dizer qual é a doença.",
-     "O imposto de renda ainda é descontado do seu benefício? Desde quando, mais ou menos?"),
+     "Você tem algum laudo ou exame que mostre quando a doença foi descoberta? E consegue pegar os informes de "
+     "rendimentos (aquele papel do imposto de renda que o INSS ou o órgão pagador manda todo ano) dos últimos anos?",
+     "Mais ou menos em que ano a doença foi descoberta? E você ainda trabalha, ou só recebe a aposentadoria ou a "
+     "pensão?"),
     ("execucao_fiscal", r"execucao fiscal|divida ativa|penhora|bloque|sisbajud|bacenjud|\bcda\b|protest",
      "Você tem a cópia da execução, a certidão da dívida ativa ou o aviso do bloqueio ou do protesto? Já houve "
      "bloqueio de dinheiro ou penhora de algum bem?",
@@ -456,8 +474,13 @@ cobrança como a pessoa disse.
 - data_fato: MM/AAAA da notificação ou do começo da cobrança (converta "faz uns 2 anos" pela data da mensagem; só o \
 ano vira 06/AAAA). valor: como a pessoa disse.
 - ja_fez: defesa, recurso, parcelou, pagou, nada ou outro, em poucas palavras.
-- aposentado: sim ou nao (aposentado, pensionista ou reformado). laudos: sim, nao ou nao_se_aplica. NUNCA registre \
-diagnóstico ou nome de doença.
+- aposentado: sim ou nao (aposentado, pensionista ou reformado; "nao" também quando ainda trabalha e o desconto é \
+no salário). laudos: sim, nao ou nao_se_aplica. NUNCA registre diagnóstico ou nome de doença.
+- ano_diagnostico: AAAA em que a doença foi descoberta, ou "". doenca_no_rol: sim se a doença que a pessoa citou está \
+na lista do art. 6º, XIV, da Lei 7.713/1988 (ex.: câncer, cardiopatia grave, Parkinson, cegueira, AIDS, alienação \
+mental, esclerose múltipla, nefropatia grave, hepatopatia grave, tuberculose ativa, hanseníase, paralisia \
+irreversível, espondiloartrose anquilosante, doença de Paget avançada, contaminação por radiação, fibrose cística); \
+nao se parece fora da lista; nao_sabe se ela não disse. Só o sim/nao, nunca o nome.
 - bloqueio: nao, sim, ou sim_salario quando o dinheiro bloqueado era salário, aposentadoria ou poupança.
 - provas: os documentos que a pessoa diz ter, em poucas palavras, ou "nenhuma". extra: a resposta à segunda \
 pergunta sobre o caso, em poucas palavras.
@@ -480,8 +503,14 @@ def filtros_trib(c, tese, agora):
         av.append("🚨 bloqueio de salário, aposentadoria ou poupança: pode ser impenhorável (art. 833 do CPC), "
                   "pedido de desbloqueio com urgência")
     if tese == "isencao_ir" and (c.get("aposentado") or "") == "nao":
-        av.append("⚠️ isenção do IR por doença grave vale para aposentadoria, pensão ou reforma, não para salário de "
-                  "quem está trabalhando (Tema 1.037 do STJ)")
+        av.append("⛔ ainda trabalha e o desconto é no salário: a isenção por doença grave vale para aposentadoria, "
+                  "pensão ou reforma, não para salário de quem está na ativa (Tema 1.037 do STJ)")
+    if tese == "isencao_ir" and (c.get("doenca_no_rol") or "") == "nao":
+        av.append("⚠️ doença que não parece estar na lista do art. 6º, XIV, da Lei 7.713/1988: o rol é taxativo "
+                  "(Tema 250 do STJ); o Dr. Lucas confere")
+    ano = re.match(r"^\s*(\d{4})\s*$", c.get("ano_diagnostico") or "")
+    if tese == "isencao_ir" and ano and agora.year - int(ano.group(1)) > 5:
+        av.append("⚠️ diagnóstico com mais de 5 anos: só se recupera o imposto dos últimos 5 anos (art. 168 do CTN)")
     if tese == "isencao_ir" and (c.get("laudos") or "") == "nao":
         av.append("⚠️ sem laudo: a Justiça aceita outras provas da doença (Súmula 598 do STJ), mas algum documento "
                   "médico é preciso")
@@ -673,6 +702,12 @@ AREAS["tributario"] = {
     "proposta": {"area": "tributário",
                  "ex_fund": '"a cobrança do imposto sobre um valor que a lei isenta"',
                  "ex_prova": '"a notificação da Receita e os comprovantes do que você já pagou"'},
+    # resposta própria de uma tese (tese, intenção), antes da resposta da área
+    "respostas_tese": {
+        ("isencao_ir", "medo_empresa"): "Fica tranquilo{n}. Pedir a isenção do imposto não mexe na sua aposentadoria. "
+                                        "O pedido é contra a União, por causa do imposto, e não contra o INSS por causa "
+                                        "do benefício. Posso preparar o seu contrato?",
+    },
     "respostas": {
         "medo_empresa": "Fica tranquilo{n}. Discutir a cobrança é um direito seu, e cada passo o Dr. Lucas combina "
                         "com você antes. Posso preparar o seu contrato?",
@@ -745,6 +780,8 @@ def honorarios(area, teste=False, tese=None):
     """Frase de honorários da área (a revisão de benefício tem base própria); no teste, sem a frase aprovada, sai o
     marcador [A DEFINIR]."""
     h = HONORARIOS.get(area, "")
+    if h and (area, tese) in HONORARIOS_TESE:
+        h = HONORARIOS_TESE[(area, tese)]
     if h and area == "previdenciario" and tese == "revisao":
         h = HONORARIOS_REVISAO
     return h or (HONORARIOS_TESTE if teste else "")
@@ -762,6 +799,8 @@ def tese_do(texto_sa, area):
     for alvo in ([linha.group(1)] if linha else []) + [texto_sa]:
         for chave, rx, _, _ in teses[:-1]:
             if re.search(rx, alvo):
+                if chave == "bpc" and re.search(RX_TEA, texto_sa):  # BPC/LOAS na linha e autismo no relato
+                    return "bpc_tea"
                 return chave
     return teses[-1][0]
 

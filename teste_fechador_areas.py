@@ -487,6 +487,32 @@ desliga("criminal")
 ok(any("art. 38 do CPP" in a for a in FA.filtros_crim({"data_fato": "01/2026"}, "vitima", T0)), "decadência da queixa")
 ok(any("preso" in a for a in FA.filtros_crim({"preso": "sim"}, "defesa", T0)), "criminal: preso sem alerta")
 ok("criminal" not in FA.ADVOGADO_ESCOLHE, "criminal com escolha de honorários sem o modelo da Dra. Fernanda")
+# 04/12, teses de massa (fase A, aprovada pelo Dr. Lucas): IR por doença grave, BPC de autismo e prorrogação
+ok(FA.honorarios("tributario", tese="isencao_ir") == "Os honorários são de 30% do valor que você receber de volta.",
+   "IR doença grave sem os 30%: " + FA.honorarios("tributario", tese="isencao_ir"))
+ok("combina com você" in FA.honorarios("tributario", tese="execucao_fiscal"), "outras teses tributárias mudaram")
+ok("30%" in FA.ESCOLHE_TESE[("tributario", "isencao_ir")], "ficha do IR sem o honorário aprovado")
+ok("informes de rendimentos" in FA.pergunta_tese("tributario", "isencao_ir", "provas"), "provas do IR")
+av = FA.filtros_trib({"aposentado": "nao", "doenca_no_rol": "nao", "ano_diagnostico": "2018"}, "isencao_ir", T0)
+ok(any(a.startswith("⛔") and "1.037" in a for a in av) and any("Tema 250" in a for a in av)
+   and any("últimos 5 anos" in a for a in av), f"alertas do IR: {av}")
+ok(not any("últimos 5 anos" in a for a in FA.filtros_trib({"ano_diagnostico": "2024"}, "isencao_ir", T0)),
+   "diagnóstico recente com alerta de 5 anos")
+ok("contra a União" in FA.AREAS["tributario"]["respostas_tese"][("isencao_ir", "medo_empresa")], "objeção do IR")
+ok(f.tese_fina("isencao_ir", "x") == "ir_molestia_grave" and f.tese_fina("bpc_tea", "x") == "bpc_deficiencia",
+   "base do DJEN das teses novas")
+ok(FA.tese_do(sa("área: previdenciário — bpc/loas\nmeu filho tem autismo"), "previdenciario") == "bpc_tea",
+   "BPC de autismo pela linha do BPC")
+ok(FA.tese_do(sa("área: previdenciário — benefício para criança com TEA"), "previdenciario") == "bpc_tea", "TEA direto")
+ok(FA.tese_do(sa("área: previdenciário — bpc/loas\nidosa de 70 anos"), "previdenciario") == "bpc", "BPC idoso mudou")
+ok("SUS não dá" in FA.pergunta_tese("previdenciario", "bpc_tea", "provas")
+   and "CadÚnico" in FA.pergunta_tese("previdenciario", "bpc_tea", "extra"), "perguntas do BPC TEA")
+ok(FA.campos_kit("previdenciario", "bpc_tea") is not None
+   and FA.honorarios("previdenciario", tese="bpc_tea") == FA.honorarios("previdenciario", tese="bpc"),
+   "BPC TEA sem kit ou com honorário diferente do BPC")
+ok(any("Tema 350" not in a and "laudo" in a for a in FA.filtros_prev({"laudos": "nao"}, "bpc_tea", T0)), "TEA sem laudo")
+ok("prorrogação antes da data do corte" in FA.pergunta_tese("previdenciario", "incapacidade", "provas"),
+   "incapacidade sem a pergunta da prorrogação")
 import inspect  # noqa: E402
 fonte = inspect.getsource(d.ofertar)
 ok(fonte.index("avisar_criminal(") < fonte.index("fechador.cuida("),

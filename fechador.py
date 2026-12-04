@@ -965,6 +965,8 @@ DETALHE = {  # tese antiga que se divide em subtipos, pela primeira regex que ba
     "assedio": [(r"sexual", "assedio_sexual"), (r".", "assedio_moral")],
     "insalubridade": [(r"pericul", "periculosidade"), (r".", "insalubridade")],
     "bpc": [(r"idos|65 anos", "bpc_idoso"), (r".", "bpc_deficiencia")],
+    "bpc_tea": [(r".", "bpc_deficiencia")],
+    "isencao_ir": [(r".", "ir_molestia_grave")],
     "incapacidade": [(r"cortad|cessad|cessou|alta (programada|do inss)|restabelec", "incapacidade_restabelecimento"),
                      (r"invalidez|permanente", "incapacidade_permanente"), (r".", "incapacidade_temporaria")],
     "pensao": [(r"filh[oa] (invalid|com deficien)|filh[oa]", "pensao_filho_dependente"),
@@ -1303,7 +1305,7 @@ def objecoes(L):
         reuniao(L, "terceira dúvida depois da proposta")
         return
     if i in ("pensar", "medo_empresa", "se_perder"):
-        resp = L.c["respostas"].get(i) or RESPOSTAS[i]
+        resp = L.c.get("respostas_tese", {}).get((L.tese, i)) or L.c["respostas"].get(i) or RESPOSTAS[i]
         L.annie(resp.format(n=", " + L.nome if L.nome else "", hon=L.honorarios()))
         L.evento(f"objeção respondida ({i})")
         return
@@ -1336,7 +1338,7 @@ def dados(L, r=None):
     if perg:
         L.annie(perg)
         return
-    escolhe = FA.ADVOGADO_ESCOLHE.get(L.area)
+    escolhe = FA.ESCOLHE_TESE.get((L.area, L.tese)) or FA.ADVOGADO_ESCOLHE.get(L.area)
     if escolhe:  # cível: o advogado escolhe os honorários antes de o contrato sair
         L.annie(f"Pronto{', ' + L.nome if L.nome else ''}. {PREPARANDO}. Antes de te mandar o link, {L.adv_a()} "
                 "confirma com você os honorários do seu caso. No próprio link você preenche o seu CPF e o RG e tira a "
