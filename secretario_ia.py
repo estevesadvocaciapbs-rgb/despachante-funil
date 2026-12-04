@@ -467,7 +467,7 @@ TIPOS_ACAO = ("mensagem_cliente", "compromisso", "tarefa", "etiqueta", "nota", "
 import fase_processual  # noqa: E402  (os mesmos códigos de fase_atual da rotina diária)
 FASES_PROCESSO = fase_processual.FASES
 LINK_CONTRATO = "Aqui está o seu contrato"  # a mesma frase do fechador: é por ela que ele confere a assinatura
-AREAS_KIT = {"civel": "Direito Civil e do Consumidor", "familia": "Direito de Família"}
+AREAS_KIT = {"civel": "Direito Civil e do Consumidor", "tributario": "Direito Tributário", "familia": "Direito de Família"}
 TIPOS_AGENDA = ("ATENDIMENTO", "REUNIAO", "AUDIENCIA", "PERICIA", "TAREFA", "COMPROMISSO", "PRAZO", "VIAGEM",
                 "DILIGENCIA")
 

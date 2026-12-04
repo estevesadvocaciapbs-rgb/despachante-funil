@@ -1,4 +1,4 @@
-"""Testes do fechador nas outras áreas (previdenciário e cível, D50 de 02/12), sem chamar a API nem a Za.Ia.
+"""Testes do fechador nas outras áreas (previdenciário e cível, D50 de 02/12; tributário, família e criminal, 04/12), sem chamar a API nem a Za.Ia.
 Dados fictícios. Rodar: python teste_fechador_areas.py"""
 import json
 import os
@@ -120,6 +120,7 @@ def lead_diz(txt, **campos):
 # 1. trava: sem honorários, sem data de entrada no ar e sem critérios, a área não entra no fechador
 ok(FA.NO_AR["previdenciario"] and FA.NO_AR["civel"], "data de entrada das duas áreas (03/12, 17h)")
 FA.NO_AR["previdenciario"] = FA.NO_AR["civel"] = None  # o teste parte das áreas desligadas e liga uma a uma
+NO_AR_TRIB, FA.NO_AR["tributario"] = FA.NO_AR["tributario"], None
 LEAD = {"nome": "x", "tel": TEL, "quando": T0, "texto": "🆕 NOVA OPORTUNIDADE\nÁREA: Previdenciário — BPC/LOAS\nx"}
 ok(not f.cuida(LEAD, d), "previdenciário entrou sem estar ligado")
 ok(f.ligadas() == {"trabalhista"}, "áreas ligadas por padrão: " + str(f.ligadas()))
@@ -246,7 +247,15 @@ pend = escolha_honorarios.ler(w.agora)
 ok(len(pend) == 1 and list(pend)[0] in ficha and "(4) outra forma" in ficha and "secretário" in ficha
    and list(pend.values())[0]["campos"]["NOME_COMPLETO"] == "Joana Teste da Silva", "ficha do cível: " + ficha)
 
+FA.NO_AR["tributario"] = NO_AR_TRIB
+# tributário de antes de FA.NO_AR["tributario"] (briefing de 03/12): continua no cível, nunca sai sozinho
+LEAD_T = {"nome": "x", "tel": TEL, "quando": FA.NO_AR["tributario"] - timedelta(hours=1),
+          "texto": "🆕 NOVA OPORTUNIDADE\nÁREA: Tributário — multa da Receita Federal\nx"}
+ok(f.area_do(LEAD_T, d) == "civel", "tributário antigo trocou de área")
+ok(f.area_do(dict(LEAD_T, quando=FA.NO_AR["tributario"]), d) == "tributario", "tributário novo ficou no cível")
 novo("Tributário — multa da Receita Federal", "civel", TUDO_CIVEL)
+LEAD["quando"] = LEAD_T["quando"]
+FA.NO_AR["civel"] = LEAD["quando"] - timedelta(hours=1)
 cli.parecer = dict(cli.parecer, nota=10)
 rodada(3)
 lead_diz("1")
@@ -260,6 +269,7 @@ w.grupo.append({"sender": "USER", "content": "NAO 5678", "createdAt": iso(w.agor
 rodada(1, privados={})
 ok(ultima().startswith("*Dr. Lucas Seoane*:") and f.DESCARTE in ultima() and "trabalhista" not in ultima() and "Obrigado pela" in ultima(),
    "descarte cível: " + ultima())
+FA.NO_AR["civel"] = T0 - timedelta(hours=1)
 ok(any("Súmula 385" in a for a in FA.filtros_civel({"outras_negativacoes": "sim"}, "negativacao", T0)),
    "negativação anterior sem alerta")
 ok(any("REUNIAO" in a for a in FA.filtros_civel({"recebeu_dinheiro": "sim"}, "rmc", T0)), "RMC com TED sem alerta")
@@ -317,15 +327,170 @@ for area in ("familia",):
     c = FA.AREAS[area]
     ok(c["kit"] == "ZAPSIGN_MODELO_" + area.upper() and c["adv"] == "FERNANDA" and c["contraria"] is None,
        f"{area}: kit, advogada ou parte contrária")
-    ok(FA.tese_do(sa("área: " + area + " — qualquer coisa"), area) == "outros", f"{area}: tese_do quebrou")
-    ok(FA.campos_kit(area, "outros") is None, f"{area}: kit não pode sair sozinho")
+    ok(FA.tese_do(sa("área: " + area + " — qualquer coisa"), area) == "familia_outros", f"{area}: tese_do quebrou")
+    ok(FA.campos_kit(area, "familia_outros") is None, f"{area}: kit não pode sair sozinho")
     ok(area in FA.ADVOGADO_ESCOLHE and not any(ch.isdigit() for ch in FA.ADVOGADO_ESCOLHE[area]),
        f"{area}: escolha de honorários sem valor inventado")
     os.environ["CRITERIOS_" + area.upper()] = "x"
     ok(not f.area_pronta(area) and area not in f.ligadas() and not FA.honorarios(area),
        f"{area}: o fechador de conversa ligou sem aprovação")
     os.environ.pop("CRITERIOS_" + area.upper())
-ok("criminal" not in FA.AREAS and "criminal" not in FA.ADVOGADO_ESCOLHE, "criminal voltou sem o modelo da Dra. Fernanda")
+
+# 04/12: tributário em fechador próprio (ligado); família e criminal prontas e desligadas
+# --- tributário: perguntas próprias, nunca sai sozinho, só o Dr. Lucas decide
+ok(FA.tese_do(sa("área: tributário — execução fiscal com bloqueio"), "tributario") == "execucao_fiscal", "tese execução")
+ok(FA.tese_do(sa("área: tributário — isenção do imposto de renda"), "tributario") == "isencao_ir", "tese isenção IR")
+ok(FA.tese_do(sa("área: tributário — ipva atrasado"), "tributario") == "ipva_iptu", "tese ipva")
+ok(FA.tese_do(sa("área: tributário — auto de infração da sefaz"), "tributario") == "autuacao", "tese autuação")
+ok(not any(ch.isdigit() for ch in FA.ADVOGADO_ESCOLHE["tributario"]), "tributário com valor inventado na escolha")
+ok("Dr. Lucas combina com você antes do contrato" in FA.condicoes("tributario")
+   and "não paga nada" not in FA.condicoes("tributario"), "honorários tributário: " + FA.condicoes("tributario"))
+ok(FA.NO_AR["tributario"] and FA.AREAS["tributario"]["nunca_auto"] and FA.AREAS["tributario"]["so_decide"] == "LUCAS",
+   "tributário: ligado, nunca sozinho, só o Dr. Lucas")
+os.environ.pop("CRITERIOS_TRIBUTARIO", None)
+ok(f.criterios_da("tributario") == os.environ["CRITERIOS_CIVEL"], "tributário sem os critérios do cível de reserva")
+TUDO_TRIB = {k: "x" for k in FA.CAMPOS_TRIB}
+TUDO_TRIB.update(outro_advogado="nao", urgencia="nao", data_fato="10/2026", ja_fez="nada", aposentado="sim",
+                 laudos="sim", bloqueio="nao", nome_completo="", cpf="", estado_civil="", profissao="", endereco="",
+                 email="")
+novo("Tributário — execução fiscal da Receita", "tributario")
+rodada(3)
+ok(f.INTRO_BASICAS in ultima() and "Receita Federal" in ultima(), "1ª básica tributário: " + ultima())
+novo("Tributário — execução fiscal da Receita", "tributario", TUDO_TRIB)
+cli.parecer = dict(cli.parecer, nota=10)
+rodada(3)
+ok(f.ESCOLHA in ultima() and "defesa ou uma ação" in ultima(), "escolha tributário: " + ultima())
+lead_diz("1")
+rodada(2)
+ok(f.RECAP in ultima() and "o Dr. Lucas analisa" in ultima(), "recapitulação tributário: " + ultima())
+lead_diz("isso")
+rodada(2)
+par = w.grupo[-1]["content"] if w.grupo else ""
+ok(f.MARCA_PARECER in par and "Tributário · execucao_fiscal" in par and "Só o Dr. Lucas decide" in par
+   and "🧾" in par, "parecer tributário (nota 10 não pode sair sozinho): " + par)
+ok(any("CRITÉRIOS CÍVEL FICTÍCIOS" in x for x in cli.sistemas), "analista do tributário sem critérios")
+w.grupo.append({"sender": "CONTACT", "senderName": "Danielle Esteves", "content": "OK 5678",
+                "createdAt": iso(w.agora + timedelta(seconds=30))})
+rodada(1, privados={})
+ok(f.PROPOSTA not in ultima(), "OK de outra advogada liberou o tributário: " + ultima())
+w.grupo.append({"sender": "CONTACT", "senderName": "Lucas Seoane", "content": "OK 5678",
+                "createdAt": iso(w.agora + timedelta(seconds=30))})
+rodada(1, privados={})
+ok(ultima().startswith("*Dr. Lucas Seoane*:") and "Dr. Lucas combina com você antes do contrato" in ultima(),
+   "proposta tributário depois do OK do Dr. Lucas: " + ultima())
+cli.intencao = "aceitou"
+lead_diz("pode fazer")
+rodada(2)
+cli.intencao = "responde"
+lead_diz("Joana, solteira, vendedora, Rua A 1 CEP 68500-000", nome_completo="Joana Teste da Silva",
+         estado_civil="solteira", profissao="vendedora", endereco="Rua A 1, CEP 68500-000", email="não tem")
+rodada(2)
+ficha = next((k["texto"] for fn, k in reversed(w.env) if k.get("numero") == d.LUCAS["tel"]
+              and "CONTRATO PARA GERAR" in k.get("texto", "")), "")
+ok("caso tributário" in ficha and "kit Tributário" in ficha, "ficha do tributário: " + ficha)
+pend = [v for v in escolha_honorarios.ler(w.agora).values() if v["area"] == "tributario"]
+ok(pend and pend[-1]["kit_env"] == "ZAPSIGN_MODELO_CIVEL" and pend[-1]["adv"] == "lucas", f"pedido tributário: {pend}")
+import secretario_ia  # noqa: E402
+ok(secretario_ia.AREAS_KIT.get("tributario") == "Direito Tributário", "kit tributário sem a área no contrato")
+# só o privado do Dr. Lucas e o nome dele no grupo valem
+priv = {d.DANIELLE["tel"]: [{"sender": "CONTACT", "content": "OK 1234", "createdAt": iso(T0)}],
+        "grupo": [{"sender": "CONTACT", "senderName": "Fernanda Mesquita", "content": "NAO 1234", "createdAt": iso(T0)}]}
+ok(f.decisao_do_advogado(priv, "1234", T0 - timedelta(minutes=1), d, "LUCAS") is None, "tributário aceitou outro advogado")
+ok(f.decisao_do_advogado(priv, "1234", T0 - timedelta(minutes=1), d) in ("OK", "NAO"), "demais áreas: qualquer advogado")
+priv[d.LUCAS["tel"]] = [{"sender": "CONTACT", "content": "REUNIAO 1234", "createdAt": iso(T0)}]
+ok(f.decisao_do_advogado(priv, "1234", T0 - timedelta(minutes=1), d, "LUCAS") == "REUNIAO", "privado do Dr. Lucas")
+# alertas do tributário
+ok(any("833" in a for a in FA.filtros_trib({"bloqueio": "sim_salario"}, "execucao_fiscal", T0)), "bloqueio de salário")
+ok(any("confissão" in a for a in FA.filtros_trib({"ja_fez": "parcelou"}, "autuacao", T0)), "parcelamento")
+ok(any("1.037" in a for a in FA.filtros_trib({"aposentado": "nao"}, "isencao_ir", T0)), "isenção IR na ativa")
+ok(any("CTN" in a for a in FA.filtros_trib({"data_fato": "01/2020"}, "restituicao", T0)), "mais de 5 anos")
+ok(f.texto_do_teste("TRIBUTARIO isencao").endswith("ÁREA: Tributário — isencao"), "TESTE FECHADOR TRIBUTARIO")
+
+# --- família: pronta e desligada (sem honorário definido); ligada só para conferir o fluxo
+for area in ("familia", "criminal"):
+    os.environ["CRITERIOS_" + area.upper()] = "x"
+    ok(not FA.honorarios(area) and not FA.NO_AR.get(area) and area not in f.ligadas() and not f.area_pronta(area),
+       f"{area}: ligou sem honorário aprovado")
+    ok(FA.HONORARIOS_PRONTO[area] and not any(ch.isdigit() for ch in FA.HONORARIOS_PRONTO[area]),
+       f"{area}: frase pronta com valor inventado")
+    ok("[A DEFINIR" in FA.honorarios(area, teste=True), f"{area}: teste sem marcador")
+    ok(f.texto_do_teste(area + " x").endswith(" — x"), f"{area}: TESTE FECHADOR")
+    ok(not f.cuida({"nome": "x", "tel": TEL, "quando": T0, "texto": f"ÁREA: {area}\nx"}, d), f"{area}: fechador pegou")
+    os.environ.pop("CRITERIOS_" + area.upper())
+ok(FA.tese_do(sa("área: família — divórcio litigioso"), "familia") == "divorcio", "tese divórcio")
+ok(FA.tese_do(sa("área: família — pensão alimentícia"), "familia") == "alimentos", "tese alimentos")
+ok(FA.tese_do(sa("área: família — inventário do meu pai"), "familia") == "inventario", "tese inventário")
+ok(any("🛑" in a for a in FA.filtros_fam({"urgencia": "ele me ameaçou ontem"}, "guarda", T0)), "família: risco")
+ok(not any("🛑" in a for a in FA.filtros_fam({"impacto": "debate sobre a escola"}, "guarda", T0)), "família: falso risco")
+ok(any("611" in a for a in FA.filtros_fam({"data_fato": "01/2026"}, "inventario", T0)), "inventário fora do prazo")
+
+
+def liga(area):
+    FA.HONORARIOS[area] = FA.HONORARIOS_PRONTO[area]
+    FA.NO_AR[area] = T0 - timedelta(hours=1)
+    os.environ["CRITERIOS_" + area.upper()] = f"CRITÉRIOS {area.upper()} FICTÍCIOS"
+
+
+def desliga(area):
+    FA.HONORARIOS.pop(area, None)
+    FA.NO_AR.pop(area, None)
+    os.environ.pop("CRITERIOS_" + area.upper(), None)
+
+
+liga("familia")
+TUDO_FAM = {k: "x" for k in FA.CAMPOS_FAM}
+TUDO_FAM.update(outro_advogado="nao", urgencia="nao", impacto="cansada", extra="sim", acordo="consensual",
+                data_fato="10/2026", nome_completo="", cpf="", estado_civil="", profissao="", endereco="", email="")
+novo("Família — Divórcio", "familia")
+rodada(3)
+ok(f.INTRO_BASICAS in ultima() and "casados no papel" in ultima(), "1ª básica família: " + ultima())
+novo("Família — Divórcio", "familia", TUDO_FAM)
+cli.parecer = dict(cli.parecer, nota=6)
+rodada(3)
+lead_diz("1")
+rodada(2)
+ok(f.RECAP in ultima() and "a Dra. Fernanda analisa" in ultima(), "recapitulação família: " + ultima())
+lead_diz("isso")
+rodada(2)
+par = w.grupo[-1]["content"] if w.grupo else ""
+ok("Família · divorcio" in par and "Fernanda" in par and "Qualquer advogado" in par, "parecer família: " + par)
+w.grupo.append({"sender": "USER", "content": "OK 5678", "createdAt": iso(w.agora + timedelta(seconds=30))})
+rodada(1, privados={})
+ok(ultima().startswith("*Dra. Fernanda Mesquita*:") and "Dra. Fernanda combina com você" in ultima(),
+   "proposta família: " + ultima())
+desliga("familia")
+
+# --- criminal: pronto e desligado; nunca sai sozinho; urgente nunca entra; aviso à Dra. Fernanda antes de tudo
+liga("criminal")
+ok(not f.cuida({"nome": "x", "tel": TEL, "quando": T0, "texto": "ÁREA: Criminal — Defesa\nfoi intimado para depoimento"},
+               d), "criminal com depoimento entrou no fechador")
+ok(not f.cuida({"nome": "x", "tel": TEL, "quando": T0, "texto": "ÁREA: Criminal\nmeu filho está preso"}, d),
+   "criminal com preso entrou no fechador")
+ok(f.cuida({"nome": "x", "tel": TEL, "quando": T0, "texto": "ÁREA: Criminal — Defesa\nrecebi uma intimação"}, d),
+   "criminal comum não entrou com a área ligada")
+TUDO_CRIM = {k: "x" for k in FA.CAMPOS_CRIM}
+TUDO_CRIM.update(outro_advogado="nao", urgencia="nao", preso="nao", data_fato="10/2026", nome_completo="", cpf="",
+                 estado_civil="", profissao="", endereco="", email="")
+novo("Criminal — Defesa em inquérito", "criminal")
+rodada(3)
+ok(f.INTRO_BASICAS in ultima() and "Não precisa me contar detalhes" in ultima(), "1ª básica criminal: " + ultima())
+novo("Criminal — Defesa em inquérito", "criminal", TUDO_CRIM)
+cli.parecer = dict(cli.parecer, nota=10)
+rodada(3)
+lead_diz("1")
+rodada(2)
+lead_diz("isso")
+rodada(2)
+par = w.grupo[-1]["content"] if w.grupo else ""
+ok(f.MARCA_PARECER in par and "Criminal · defesa" in par and "⚖️" in par, "criminal saiu sozinho: " + par)
+desliga("criminal")
+ok(any("art. 38 do CPP" in a for a in FA.filtros_crim({"data_fato": "01/2026"}, "vitima", T0)), "decadência da queixa")
+ok(any("preso" in a for a in FA.filtros_crim({"preso": "sim"}, "defesa", T0)), "criminal: preso sem alerta")
+ok("criminal" not in FA.ADVOGADO_ESCOLHE, "criminal com escolha de honorários sem o modelo da Dra. Fernanda")
+import inspect  # noqa: E402
+fonte = inspect.getsource(d.ofertar)
+ok(fonte.index("avisar_criminal(") < fonte.index("fechador.cuida("),
+   "o aviso criminal à Dra. Fernanda tem de vir antes do fechador")
 
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)

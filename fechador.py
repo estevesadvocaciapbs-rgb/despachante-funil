@@ -215,13 +215,30 @@ def area_pronta(area, teste=False):
         return False
     if teste:
         return True
-    return bool(os.environ.get(FA.AREAS[area]["criterios"]) and FA.honorarios(area) and FA.NO_AR.get(area))
+    return bool(criterios_da(area) and FA.honorarios(area) and FA.NO_AR.get(area))
+
+
+def criterios_da(area):
+    """Critérios do analista da área (segredo CRITERIOS_<AREA>; o tributário usa os do cível se não tiver os seus)."""
+    c = FA.AREAS[area]
+    return os.environ.get(c["criterios"]) or os.environ.get(c.get("criterios_reserva") or "") or ""
+
+
+def refinar(area, lead, d):
+    """O despachante classifica o tributário como cível. Desde FA.NO_AR["tributario"] (04/12) ele tem fechador
+    próprio; briefing de antes segue no cível, para ninguém trocar de área no meio da conversa."""
+    if area != "civel":
+        return area
+    quando, ligado = lead.get("quando"), FA.NO_AR.get("tributario")
+    if not (lead.get("teste") or (ligado and quando and quando >= ligado)):
+        return area
+    return "tributario" if FA.tese_do(d.sem_acento(lead.get("texto", "")), "civel") == "tributario" else area
 
 
 def area_do(lead, d):
     if lead.get("area"):
         return lead["area"]
-    return d.classificar(lead.get("texto", ""))[0] or "trabalhista"
+    return refinar(d.classificar(lead.get("texto", ""))[0] or "trabalhista", lead, d)
 
 _estado = {"falhas": {}, "devolvidos": set(), "iniciados": set(), "eventos": [], "erros": 0}
 
@@ -527,10 +544,16 @@ def ficha(c, area="trabalhista"):
 RE_ORDEM = re.compile(r"\b(OK|REUNI[AÃ]O|N[AÃ]O)\s*V?\s*(\d{4})\b", re.I)
 
 
-def decisao_do_advogado(privados, cod, desde, d):
-    """OK, REUNIAO ou NAO respondido por um advogado (no privado ou no grupo Firma 2026) depois do parecer."""
-    for msgs in privados.values():
+def decisao_do_advogado(privados, cod, desde, d, so=None):
+    """OK, REUNIAO ou NAO respondido por um advogado (no privado ou no grupo Firma 2026) depois do parecer.
+    so="LUCAS" (tributário): só vale a resposta do Dr. Lucas, no privado dele ou no grupo com o nome dele."""
+    quem = getattr(d, so) if so else None
+    for chave, msgs in privados.items():
+        if quem and chave not in (quem["tel"], "grupo"):
+            continue
         for m in msgs:
+            if quem and chave == "grupo" and so.lower() not in d.sem_acento(m.get("senderName") or "").lower():
+                continue
             if m.get("sender") == "AGENT" or texto(m).lstrip().startswith("*Annie*") or \
                     d.ler_iso(m["createdAt"]) < desde:
                 continue
@@ -854,7 +877,7 @@ def parecer(L, privados):
         analista.registrar(p, (L.conv.get("contact") or {}).get("id"), L.area, "fechador")
     cod = codigo(L.tel)
     avisos = filtros(r, L.tese, L.agora, L.area)
-    if automatico(p, avisos) and L.tese not in L.c["sem_auto"]:
+    if automatico(p, avisos) and L.tese not in L.c["sem_auto"] and not L.c.get("nunca_auto"):
         # o analista decide sozinho (28/11): proposta já, o advogado da área confirma depois da assinatura
         if L.agora < MOTIVO_AO_LUCAS_ATE or L.teste:  # período de teste: o Dr. Lucas vê o motivo de cada um
             L.privado(L.d.LUCAS, texto_motivo(L, p, r, avisos, "proposta enviada sozinha agora"))
@@ -878,7 +901,8 @@ def parecer(L, privados):
         linhas.append(f"*Recomendação:* {p['recomendacao']}")
     if (r.get("resumo_para_cliente") or "").strip():
         linhas.insert(2, f"*Recapitulação (confirmada pelo lead):* {r['resumo_para_cliente'].strip()}")
-    linhas.append(f"👉 Qualquer advogado responde aqui: *OK {cod}* (mando a proposta pelo chat, assinada "
+    linhas.append((f"👉 Só o {L.adv['curto']} decide (aqui ou no privado): " if L.c.get("so_decide") else
+                   "👉 Qualquer advogado responde aqui: ") + f"*OK {cod}* (mando a proposta pelo chat, assinada "
                   f"{'pela' if L.c['pron'] == 'Ela' else 'pelo'} {L.adv['curto']}), *REUNIAO {cod}* (ofereço horários) ou *NAO {cod}* (mando o "
                   "encerramento cordial).")
     L.grupo("\n".join(linhas))  # decisão do Dr. Lucas (01/12): o parecer vai ao grupo Firma 2026, não ao privado
@@ -893,7 +917,7 @@ def analisar(L):
     if L.area == "trabalhista":
         return analista.analisar(L.transcricao(), L.lead.get("texto", ""), L.cliente,
                                  provas=provas_do_caso(L.lead.get("texto", ""), L.d, L.area, L.tese))
-    criterios = os.environ.get(L.c["criterios"]) or ("CRITÉRIOS DE TESTE: aplique só o que está nas provas abaixo."
+    criterios = criterios_da(L.area) or ("CRITÉRIOS DE TESTE: aplique só o que está nas provas abaixo."
                                                     if L.teste else "")
     if not criterios:
         raise RuntimeError(f"sem {L.c['criterios']}")
@@ -907,7 +931,7 @@ def aguardando(L, privados):
     m_ent = ultima_com(L.msgs, ENTREGUE)
     desde = L.d.ler_iso(m_ent["createdAt"])
     cod = codigo(L.tel)
-    acao = decisao_do_advogado(privados, cod, desde, L.d)
+    acao = decisao_do_advogado(privados, cod, desde, L.d, L.c.get("so_decide"))
     if acao == "OK":
         propor(L)
     elif acao == "REUNIAO":
@@ -917,7 +941,9 @@ def aguardando(L, privados):
     elif L.agora - desde >= PRAZO_ADVOGADO and L.agora.astimezone(L.d.BRT).hour in range(8, 19) \
             and not ultima_com(L.msgs, LEMBRA_ADV) and L.agora.astimezone(L.d.BRT).weekday() < 5:
         L.grupo(f"⏰ *{cod} esperando decisão há 2 horas — {L.lead.get('nome', '')} ({L.tel})*\n"
-                f"O parecer está acima, aqui no grupo. Qualquer advogado responde *OK {cod}*, *REUNIAO {cod}* ou "
+                f"O parecer está acima, aqui no grupo. "
+                f"{('Só o ' + L.adv['curto'] + ' responde') if L.c.get('so_decide') else 'Qualquer advogado responde'} "
+                f"*OK {cod}*, *REUNIAO {cod}* ou "
                 f"*NAO {cod}*.")
         L.annie(f"{L.nome + ', o seu' if L.nome else 'O seu'} {LEMBRA_ADV} {L.adv_a()}. {L.c['pron']} te responde por aqui "
                 "em breve.")
@@ -1218,7 +1244,7 @@ def pos_assinatura(L, grupo, privados):
 def analise(L, privados):
     """Depois da assinatura: OK segue; NAO descarta com aviso cordial e pede o cancelamento do contrato."""
     m_an = ultima_com(L.msgs, ANALISE)
-    acao = decisao_do_advogado(privados, codigo(L.tel), L.d.ler_iso(m_an["createdAt"]), L.d)
+    acao = decisao_do_advogado(privados, codigo(L.tel), L.d.ler_iso(m_an["createdAt"]), L.d, L.c.get("so_decide"))
     if acao == "OK":
         L.annie(f"{L.nome + ', o' if L.nome else 'O'} advogado já analisou o seu caso e a gente vai seguir com a "
                 f"ação. {SEGUE}.")
@@ -1431,8 +1457,11 @@ def cuida(lead, d):
     if not ativo() or not lead.get("quando") or lead["quando"] < DESDE:
         return False
     area, pular = d.classificar(lead.get("texto", ""))
+    area = refinar(area, lead, d)
     if pular or area not in ligadas() or not area_pronta(area):
         return False
+    if area == "criminal" and FA.criminal_urgente(d.sem_acento(lead.get("texto", "")).lower()):
+        return False  # preso, flagrante, depoimento ou audiência: direto com a Dra. Fernanda, nunca com o fechador
     return area == "trabalhista" or lead["quando"] >= FA.NO_AR[area]
 
 
@@ -1580,10 +1609,13 @@ def no_teste(quando_iso, d):
 def texto_do_teste(resto):
     """Briefing de mentira do TESTE FECHADOR. "TESTE FECHADOR PREVIDENCIARIO bpc" ou "TESTE FECHADOR CIVEL juros"
     testam as áreas novas (mesmo antes de ligadas); sem área, é trabalhista como antes."""
-    m = re.match(r"(previd\w*|civel|consumidor|bancario|tributario)\b\s*(.*)$", resto or "", re.S | re.I)
+    m = re.match(r"(previd\w*|civel|consumidor|bancario|tributario|familia|criminal)\b\s*(.*)$", resto or "",
+                 re.S | re.I)
     if not m:
         return f"🆕 NOVA OPORTUNIDADE (TESTE)\nÁREA: Trabalhista — {resto or 'Rescisão Indireta: Outros Motivos'}"
-    nome = "Previdenciário" if m.group(1).lower().startswith("previd") else "Cível"
+    a = m.group(1).lower()
+    nome = ("Previdenciário" if a.startswith("previd") else "Tributário" if a == "tributario" else
+            "Família" if a == "familia" else "Criminal" if a == "criminal" else "Cível")
     return f"🆕 NOVA OPORTUNIDADE (TESTE)\nÁREA: {nome} — {m.group(2).strip() or 'outros'}"
 
 
@@ -1711,7 +1743,7 @@ def relatorio(zaia, conversas, leads, agora, d):
         fim = resultado_final(msgs) if e == "fim" else None
         if lead["tel"] in _estado["devolvidos"]:
             fim = "devolvido ao fluxo antigo"
-        area = d.classificar(lead.get("texto", ""))[0] or "trabalhista"
+        area = area_do(lead, d)
         linhas.append(f"• {nome} ({codigo(lead['tel'])}, {cfg(area)['nome'] if area in ligadas() else area}): "
                       f"{fim or NOMES_ETAPA.get(e, e)}")
         for m in msgs:

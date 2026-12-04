@@ -37,7 +37,7 @@ RE_CEP = re.compile(r"\b\d{5}-?\d{3}\b")
 RE_CONFIRMADA = re.compile(r"ficou marcado para|est[aá] confirmad[ao] para", re.I)
 TITULO = "📝 DADOS DO CONTRATO (colhidos pela Annie ao marcar a reunião)"
 COM_KIT = ("trabalhista", "previdenciario")
-COM_ESCOLHA = ("civel", "familia")  # o kit sai depois da forma de honorários dita pelo advogado
+COM_ESCOLHA = ("civel", "tributario", "familia")  # o kit sai depois da forma de honorários dita pelo advogado
 
 
 def _iso(s):
@@ -276,7 +276,7 @@ def escolha_ao_advogado(tel, reg, adv, agora):
     import fechador_areas as FA
     import secretario_ia as sec
     area = reg["area"]
-    chave = sec.QUEM_POR_TEL.get((adv or {}).get("tel")) or ("lucas" if area == "civel" else "fernanda")
+    chave = sec.QUEM_POR_TEL.get((adv or {}).get("tel")) or ("lucas" if area in ("civel", "tributario") else "fernanda")
     escolha_honorarios.guardar(tel, chave, area, f"{FA.AREAS[area]['nome']} · reunião", campos_kit(reg["campos"]),
                                FA.AREAS[area]["kit"], agora)
 
