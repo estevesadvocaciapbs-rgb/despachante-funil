@@ -377,7 +377,8 @@ ok(not any("mês e ano" in x for x in feitas), "perguntou a admissão que já sa
 ok(f.ESCOLHA in ultima(), "sem a escolha depois das básicas: " + ultima())
 lead_diz("prefiro marcar uma reunião")
 rodada(2)
-ok("primeira reunião não tem custo" in ultima() and "próxima reunião passa a ser cobrada" in ultima()
+ok("primeira reunião não tem custo" in ultima() and "próxima reunião passa a ser paga" in ultima()
+   and "2 horas de antecedência" in ultima() and "R$" not in ultima()
    and f.REUNIAO in ultima() and "advogados estão disponíveis" in ultima(),
    "sem a regra da falta antes dos horários: " + ultima())
 ok("Danielle" not in ultima(), "a reunião fixou a Dra. Danielle")

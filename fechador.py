@@ -105,10 +105,13 @@ PERGUNTAS = [
 ]
 # Quem escolhe reunião responde só o básico, para o briefing do advogado (o que já respondeu não se repete)
 BASICAS = ("situacao", "admissao", "funcao", "provas")
-TERMOS_REUNIAO = ("A reunião reserva um horário da agenda de um dos nossos advogados só para o seu caso. Normalmente os "
-                  "advogados cobram pela consulta, mas aqui a primeira reunião não tem custo para você. Só um combinado "
-                  "importante. Se marcar e não comparecer, a próxima reunião passa a ser cobrada. Se surgir algum "
-                  "imprevisto, me avise antes que eu remarco.")
+# Política de falta (Dr. Lucas, reunião de 04/12): a próxima reunião é paga se o cliente faltar sem avisar com pelo
+# menos 2 h de antecedência. Sem valor no texto (o valor é interno) e sem "normalmente os advogados cobram" (comparação
+# de preço, Provimento 205/2021).
+TERMOS_REUNIAO = ("A reunião reserva um horário da agenda de um dos nossos advogados só para o seu caso, e esta "
+                  "primeira reunião não tem custo para você. Só um combinado importante. Se não puder vir, me avise "
+                  "com pelo menos 2 horas de antecedência que eu remarco. Se faltar sem avisar, a próxima reunião "
+                  "passa a ser paga.")
 RE_ESCOLHE_ZAP = re.compile(r"^\s*(1|um|opcao 1)\b|por aqui|whats|zap|aqui mesmo|pelo chat|por mensagem|por escrito")
 RE_ESCOLHE_REUNIAO = re.compile(r"^\s*(2|dois|opcao 2)\b|reuni|marcar|agendar|video|ligac|pessoalmente|"
                                 r"falar com (a|o)? ?(advogad|doutor|dra)")
