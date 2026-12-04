@@ -673,7 +673,11 @@ for _t, _esp in [(["não posso nesses"], "outro"), (["teria às 16h?"], "outro")
                  (["Boa noite! Não consigo nesses horários"], "outro"), (["só consigo à noite"], "excecao"),
                  (["teria 13h?"], "excecao"), (["pode ser sábado?"], "excecao"), (["só depois das 18h"], "excecao"),
                  (["essa semana não dá, estou viajando"], "sem_horario"), (["estou sem tempo, depois eu vejo"], "sem_horario"),
-                 (["ok, obrigado"], None)]:
+                 (["ok, obrigado"], None),
+                 # 03/12: pedido para o mesmo dia vai ao advogado (EasyJur livre + OK dele no WhatsApp)
+                 (["não teria hoje à tarde?"], "excecao"), (["pode ser hoje?"], "excecao"), (["seria hj"], "excecao"),
+                 (["queria ainda hoje"], "excecao"), (["hoje mesmo se der"], "excecao"),
+                 (["hoje não consigo, pode ser na quarta?"], "outro"), (["conversei com meu marido hoje, pode ser na quarta?"], None)]:
     assert d.tipo_de_recusa(_t, _ofs) == _esp, (_t, d.tipo_de_recusa(_t, _ofs))
 
 _ag0 = datetime(2026, 10, 21, 9, 0, tzinfo=d.BRT)

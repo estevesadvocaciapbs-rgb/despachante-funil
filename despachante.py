@@ -1746,7 +1746,12 @@ MAX_REOFERTAS = 2
 ESPERA_OUTROS = timedelta(minutes=1)    # a Annie responde primeiro ("já te mando outras opções")
 ESPERA_ADVOGADO = timedelta(minutes=5)  # o lead costuma mandar a disponibilidade em várias mensagens
 RE_EXCECAO = re.compile(r"\b(noite|noitinha|sabado|domingo|fim de semana|final de semana|feriado|almoco|"
-                        r"horario comercial|(depois|apos) (das|as) (1[89]|2\d)|antes (das|as) [5-7])\b")
+                        r"horario comercial|(depois|apos) (das|as) (1[89]|2\d)|antes (das|as) [5-7]|"
+                        # mesmo dia (Dr. Lucas, 03/12): só com horário livre no EasyJur E o OK do advogado no
+                        # WhatsApp dele, então o pedido vai ao privado do advogado (OFERECER), nunca à oferta automática
+                        r"hoje mesmo|ainda hoje|mesmo dia|(hoje|hj) (a|as|de|pela|no|na|mais|depois|ainda) "
+                        r"(tarde|manha|noite|cedo|\d)|(pode|poderia|podia|consegue|conseguiria|da|tem|teria|seria|"
+                        r"queria|gostaria|prefiro|preferia|pra|para|e|so) (ser )?(hoje|hj))\b")
 RE_SEM_HORARIO = re.compile(r"\bsem (horario|tempo)\b|nao tenho (horario|tempo)|agenda (cheia|lotada|apertada)|viaj|"
                             r"fora da cidade|nao sei quando|depois (eu )?(vejo|marco|te falo|te aviso|aviso)|"
                             r"mais (pra|para) frente|outro momento|depois (e que )?(eu )?vou (ver|olhar|confirmar)|vamos ver|ainda nao sei|"
