@@ -478,5 +478,65 @@ ok(s.atualizar_processo(S, {"processo_id": 4242, "fase": "decisao"}, "lucas").en
    "regravou fase igual")
 ej.chamar = _chamar_ej
 
+# 19. "cadastra no EasyJur" (04/12, queixa da Dra. Fernanda): ação da Za.Ia é recusada e a pessoa nasce no EasyJur
+for t, esperado in (("cadastra no EasyJur", True), ("coloca no sistema como tarefa", True),
+                    ("Não é na zaia, é no easyjur", True), ("salva na Za.Ia", False), ("tarefa no kanban", False),
+                    ("pode cadastrar", False)):
+    ok(s.pediu_easyjur(t) == esperado, f"pediu_easyjur({t!r}) != {esperado}")
+NOVO_TEL = "5594977776666"
+z.msg(LUCAS, "CONTACT", "BEGIN:VCARD\nVERSION:3.0\nFN:Pessoa Nova Fictícia\nTEL;type=CELL;waid=5594977776666:"
+      "+55 94 97777-6666\nEND:VCARD", AGORA[0] + timedelta(seconds=1), tipo="VCARD")
+ej.chamar = lambda f, **a: (ej.feito.append((f, a)) or {"data": []} if f == "list_pessoas"
+                            else ej.feito.append((f, a)) or {"data": {"id": 9001}} if f == "create_pessoa"
+                            else _chamar_ej(f, **a))
+cid_novo = []
+
+
+def _roteiro_pessoa():
+    c = next(k for k, v in s._estado["contatos"].items() if v.get("tel") == NOVO_TEL)
+    cid_novo.append(c)
+    return c
+
+
+class _Roteiro(list):
+    """Monta as ações na hora (o contato_id do cartão só existe depois que o programa lê a conversa)."""
+
+    def pop(self, i=0):
+        passo = super().pop(i)
+        return passo() if callable(passo) else passo
+
+
+modelo.roteiro = _Roteiro([
+    lambda: [bloco_ferramenta("propor_plano", {"acoes": [{"tipo": "salvar_contato", "contato_id": _roteiro_pessoa()}]})],
+    lambda: [bloco_ferramenta("propor_plano", {"acoes": [{"tipo": "cadastrar_pessoa", "contato_id": cid_novo[0],
+                                                          "nome": "Pessoa Nova Fictícia", "papel": "cliente"}]})],
+    [bloco_texto("Deixa eu ver se entendi:")]])
+z.msg(LUCAS, "CONTACT", "cadastra essa pessoa no EasyJur", AGORA[0] + timedelta(seconds=5))
+volta(30)
+erro_zaia = [c for m in modelo.recebido[-2]["messages"] if m["role"] == "user" and isinstance(m["content"], list)
+             for c in m["content"] if c.get("is_error")]
+ok(erro_zaia and "pediu no EasyJur" in erro_zaia[0]["content"], f"salvar_contato na Za.Ia não foi recusado: {erro_zaia}")
+ok("Cadastrar no *EasyJur* a pessoa *Pessoa Nova Fictícia* (cliente, celular final 6666)" in ultima_para(LUCAS),
+   f"plano da pessoa: {ultima_para(LUCAS)!r}")
+ok(not [a for f, a in ej.feito if f == "create_pessoa"], "cadastrou antes do sim")
+z.msg(LUCAS, "CONTACT", "sim", AGORA[0] + timedelta(seconds=5))
+volta(30)
+criadas = [a for f, a in ej.feito if f == "create_pessoa"]
+ok(criadas == [{"nome": "Pessoa Nova Fictícia", "fisica_juridica": "F", "tipos": ["cliente"], "celular": NOVO_TEL}],
+   f"pessoa criada errado no EasyJur: {criadas}")
+ok(not [a for f, a in z.feito if f == "criar_contato" and a.get("telefone") == NOVO_TEL], "salvou na Za.Ia")
+ok("cadastrada no EasyJur" in ultima_para(LUCAS), f"confirmação: {ultima_para(LUCAS)!r}")
+# nome só com o primeiro nome e pessoa que já existe: não cadastra
+ej.chamar = lambda f, **a: ({"data": [{"id": 555, "nome": "Cliente Fictício da Silva"}]} if f == "list_pessoas"
+                            else _chamar_ej(f, **a))
+for acao, trecho in (({"tipo": "cadastrar_pessoa", "nome": "Maria"}, "nome completo"),
+                     ({"tipo": "cadastrar_pessoa", "nome": "Cliente Ficticio da Silva"}, "já existe no EasyJur")):
+    try:
+        s.validar_acao(S, acao, "lucas")
+        ok(False, f"aceitou {acao}")
+    except ValueError as erro:
+        ok(trecho in str(erro), f"erro inesperado: {erro}")
+ej.chamar = _chamar_ej
+
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)

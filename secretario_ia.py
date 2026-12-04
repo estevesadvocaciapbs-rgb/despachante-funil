@@ -473,7 +473,22 @@ def f_remover_licao(s, adv, a, e, agora):
 
 # ------------------------------------------------------------------ plano (só com o "sim")
 TIPOS_ACAO = ("mensagem_cliente", "compromisso", "tarefa", "etiqueta", "nota", "lancamento", "salvar_contato",
-              "contrato_zapsign", "atualizar_processo", "prazo", "publicacao")
+              "contrato_zapsign", "atualizar_processo", "prazo", "publicacao", "cadastrar_pessoa")
+# cadastrar_pessoa (04/12, queixa da Dra. Fernanda): "cadastra no EasyJur" cria a PESSOA no EasyJur (create_pessoa).
+# Antes não havia essa ação e o pedido caía em salvar_contato/tarefa, que são da Za.Ia.
+PAPEIS_PESSOA = ("cliente", "lead", "fornecedor", "parte_adversa", "advogado_adverso", "correspondente", "outros")
+# Pedido que fala do EasyJur ("no sistema" = EasyJur, vocabulário do escritório) e não fala da Za.Ia: ação da Za.Ia
+# (tarefa do kanban, salvar contato) é recusada na validação, e o modelo refaz no EasyJur.
+RE_PEDE_EASYJUR = re.compile(r"easy\s*-?\s*jur|\bno sistema\b|\bdo sistema\b|\bnosso sistema\b", re.I)
+RE_PEDE_ZAIA = re.compile(r"za\.?\s*ia|\bkanban\b|\bwhats\s*app\b|\bzap\b", re.I)
+RE_NAO_ZAIA = re.compile(r"\bn[ãa]o\s+(?:\w+\s+){0,2}?(?:za\.?\s*ia|kanban|whats\s*app|zap)", re.I)
+ACOES_ZAIA = ("tarefa", "salvar_contato")
+
+
+def pediu_easyjur(texto):
+    """True quando o advogado disse para fazer no EasyJur (ou "no sistema") e não falou da Za.Ia/WhatsApp."""
+    t = RE_NAO_ZAIA.sub(" ", texto or "")   # "não é na Za.Ia, é no EasyJur" fala do EasyJur
+    return bool(RE_PEDE_EASYJUR.search(t)) and not RE_PEDE_ZAIA.search(t)
 # prazo e publicacao (04/12): respostas livres à controladoria (lembretes de prazo e resumo das 7h30)
 # atualizar_processo (03/12, Dr. Lucas): fase, arquivamento e nota nas observações do processo, só com o "sim"
 import fase_processual  # noqa: E402  (os mesmos códigos de fase_atual da rotina diária)
@@ -846,8 +861,13 @@ def validar_acao(s, acao, adv, acoes=()):
         raise ValueError("no grupo Financeiro só cabe lançamento; o resto o advogado pede no privado")
     if _estado.get("canal") == "automacao" and t == "lancamento":
         raise ValueError("lançamento é no grupo Financeiro Escritório ou no privado")
+    if t in ACOES_ZAIA and pediu_easyjur(_estado.get("pedido")):
+        raise ValueError("o advogado pediu no EasyJur, e esta ação é da Za.Ia. Tarefa ou compromisso no EasyJur = "
+                         "compromisso (tipo_agenda TAREFA); cadastro de pessoa/cliente no EasyJur = cadastrar_pessoa")
     if t == "lancamento":
         fin.validar(acao, acoes)
+    elif t == "cadastrar_pessoa":
+        validar_pessoa(s, acao)
     elif t == "prazo":
         validar_prazo(s, acao, adv)
     elif t == "publicacao":
@@ -911,6 +931,59 @@ def validar_acao(s, acao, adv, acoes=()):
             raise ValueError("nota sem texto")
 
 
+def _nome_pessoa(acao):
+    return " ".join(str(acao.get("nome") or "").split())[:255]
+
+
+def validar_pessoa(s, acao):
+    nome = _nome_pessoa(acao)
+    if (acao.get("fisica_juridica") or "F") not in ("F", "J"):
+        raise ValueError("fisica_juridica é F ou J")
+    if (acao.get("papel") or "cliente") not in PAPEIS_PESSOA:
+        raise ValueError(f"papel inválido: use um de {', '.join(PAPEIS_PESSOA)}")
+    if (acao.get("fisica_juridica") or "F") == "F" and len(nome.split()) < 2:
+        raise ValueError("para cadastrar no EasyJur preciso do nome completo (nome e sobrenome): pergunte ao advogado")
+    if acao.get("contato_id"):
+        contato_info(s, acao["contato_id"])
+    chave = re.sub(r"[^a-z ]", "", unicodedata.normalize("NFKD", nome.lower()).encode("ascii", "ignore").decode())
+    for p in _lista(s.ej("list_pessoas", nome=nome, page_size=10)):
+        outro = re.sub(r"[^a-z ]", "", unicodedata.normalize("NFKD", str(p.get("nome") or "").lower())
+                       .encode("ascii", "ignore").decode())
+        if " ".join(outro.split()) == " ".join(chave.split()):
+            raise ValueError(f"já existe no EasyJur uma pessoa com esse nome (pessoa_id {p.get('id')}): diga isso ao "
+                             "advogado e pergunte se é a mesma pessoa antes de cadastrar outra")
+    tel = _estado["contatos"].get(acao.get("contato_id") or "", {}).get("tel")
+    if tel:
+        for p in _lista(s.ej("list_pessoas", telefone=tel, page_size=5)):
+            raise ValueError(f"esse telefone já está no cadastro de outra pessoa no EasyJur (pessoa_id {p.get('id')}, "
+                             f"{p.get('nome')}): pergunte ao advogado antes de cadastrar")
+
+
+def descrever_pessoa(acao):
+    tel = _estado["contatos"].get(acao.get("contato_id") or "", {}).get("tel", "")
+    papel = (acao.get("papel") or "cliente").replace("_", " ")
+    extra = f", celular final {tel[-4:]}" if tel else ", sem celular"
+    if acao.get("email"):
+        extra += ", com e-mail"
+    return f"Cadastrar no *EasyJur* a pessoa *{_nome_pessoa(acao)}* ({papel}{extra})"
+
+
+def executar_pessoa(s, acao):
+    validar_pessoa(s, acao)  # confere de novo: alguém pode ter cadastrado entre o plano e o "sim"
+    args = {"nome": _nome_pessoa(acao), "fisica_juridica": acao.get("fisica_juridica") or "F",
+            "tipos": [acao.get("papel") or "cliente"]}
+    tel = _estado["contatos"].get(acao.get("contato_id") or "", {}).get("tel")
+    if tel:
+        args["celular"] = tel
+    if (acao.get("email") or "").strip():
+        args["email"] = acao["email"].strip()
+    if (acao.get("observacoes") or "").strip():
+        args["observacoes"] = acao["observacoes"].strip()[:1000]
+    r = s.ej("create_pessoa", **args) or {}
+    pid = (r.get("data") or {}).get("id") if isinstance(r.get("data"), dict) else r.get("id")
+    return f"{args['nome']} cadastrada no EasyJur" + (f" (pessoa_id {pid})" if pid else "")
+
+
 def assina(acao, adv):
     """Mensagem ao cliente sai com a assinatura do advogado do caso (campo advogado), ou de quem pediu."""
     return acao.get("advogado") if acao.get("advogado") in ADVS else adv
@@ -924,6 +997,8 @@ def descrever(acao, adv):
         return descrever_prazo(acao)
     if t == "publicacao":
         return descrever_publicacao(acao)
+    if t == "cadastrar_pessoa":
+        return descrever_pessoa(acao)
     nome = (_estado["contatos"].get(acao.get("contato_id") or "", {}).get("nome")
             or (acao.get("nome") or "").strip() or "cliente")
     if t == "mensagem_cliente":
@@ -960,7 +1035,7 @@ def descrever(acao, adv):
                 f"   • Honorários de êxito: _fica ajustado que {acao['honorarios_exito'].strip()}_")
     if t == "tarefa":
         r = (acao.get("responsavel") or adv).title()
-        return f"Criar tarefa na Za.Ia para {r}: \"{acao['titulo']}\"" + (
+        return f"Criar tarefa no kanban da Za.Ia (não é o EasyJur) para {r}: \"{acao['titulo']}\"" + (
             f" (prazo {acao['prazo']})" if acao.get("prazo") else "")
     if t == "salvar_contato":
         tel = _estado["contatos"].get(acao["contato_id"], {}).get("tel", "")
@@ -1077,6 +1152,8 @@ def executar_acao(s, acao, adv, plano_id, ordem):
             args["contatoId"] = acao["contato_id"]
         s.zaia.chamar("criar_tarefa", **args)
         return "tarefa criada na Za.Ia"
+    if t == "cadastrar_pessoa":
+        return executar_pessoa(s, acao)
     if t == "salvar_contato":
         c = contato_info(s, acao["contato_id"])
         nome = (acao.get("nome") or c["nome"]).strip()[:120]
@@ -1217,6 +1294,17 @@ COMO VOCÊ TRABALHA
   advogado no dia para ver conflito e avise se houver. Atendimento sem duração dita = 30 min. "Fulana como segunda
   responsável" = advogado2. Audiência/perícia nunca tem Meet (online=false). Reunião online com cliente: online=true.
   Para remarcar/desmarcar use o agenda_id que a consulta da agenda devolveu.
+- ONDE FICA CADA COISA (04/12): o EasyJur é "o sistema" do escritório: pessoas/clientes, processos, agenda,
+  prazos, tarefas e financeiro. A Za.Ia é só o WhatsApp: contatos do WhatsApp, etiquetas, notas e o kanban.
+  * "cadastra no EasyJur", "cadastra no sistema", "cadastra o cliente/a pessoa" → cadastrar_pessoa (EasyJur), com o
+    nome completo (se ele só deu o primeiro nome, pergunte o completo), papel (cliente, salvo se ele disser lead,
+    fornecedor, parte adversa...) e o contato_id quando houver (cartão de contato ou contato achado na Za.Ia: o
+    programa põe o celular). Antes, veja com pessoa_easyjur se já existe; se existir, diga e não cadastre de novo.
+    CPF, RG e endereço você não vê: diga que ele completa no EasyJur (ou que entram pelo contrato assinado).
+  * "tarefa no EasyJur", "põe na agenda", "no sistema" → compromisso com tipo_agenda TAREFA (EasyJur). tarefa (kanban da
+    Za.Ia) e salvar_contato (Za.Ia) só quando ele falar da Za.Ia, do kanban ou de salvar no WhatsApp.
+  * Cartão de contato com "cadastra" e sem dizer onde: pergunte em uma linha se é no EasyJur ou só salvar no WhatsApp.
+  * Nunca troque um sistema pelo outro: se ele disse EasyJur, não faça na Za.Ia "no lugar".
 - CARTÃO DE CONTATO: quando um cliente (ou o próprio advogado) manda um contato pelo WhatsApp, ele aparece como
   "[cartão de contato] Nome · final 1234 · contato_id cartao-N". Esse contato_id serve para mensagem_cliente e para
   salvar_contato (salvar na Za.Ia; use o nome do cartão, ou um nome mais completo se a conversa mostrar). Para falar com
@@ -1366,7 +1454,10 @@ ACAO = {"type": "object", "additionalProperties": False, "required": ["tipo"], "
     "fase": {"type": "string", "enum": list(FASES_PROCESSO)}, "arquivar": B, "nota": S, "encerramento": S,
     # prazo (agenda_id) e publicacao (item do resumo ou processo_numero): controladoria sem códigos (04/12)
     "o_que": {"type": "string", "enum": list(O_QUE_PRAZO + O_QUE_PUB)}, "item": S, "processo_numero": S,
-    "workflow": {"type": "string", "enum": list(_WF_NOMES)}, "fatal": S, "interno": S}}
+    "workflow": {"type": "string", "enum": list(_WF_NOMES)}, "fatal": S, "interno": S,
+    # cadastrar_pessoa (EasyJur)
+    "fisica_juridica": {"type": "string", "enum": ["F", "J"]}, "papel": {"type": "string", "enum": list(PAPEIS_PESSOA)},
+    "email": S, "observacoes": S}}
 
 FERRAMENTAS = [
     _ferramenta("buscar_contato", "Procura cliente/lead na Za.Ia por nome (ou parte). Devolve contato_id, nome, final do "
@@ -1410,7 +1501,8 @@ FERRAMENTAS = [
                 "mensagem_cliente(contato_id, texto, quando?); compromisso(op, tipo_agenda, advogado, advogado2?, data, hora, "
                 "fim?, cliente_pessoa_id ou cliente_nome_completo?, processo_id?, local?, descricao, online?, agenda_id? ou "
                 "data_antiga+hora_antiga para remarcar/desmarcar); tarefa(responsavel, titulo, descricao?, prazo?, "
-                "contato_id?); etiqueta(contato_id, etiqueta, acao); nota(contato_id, texto); salvar_contato(contato_id do cartão, nome?, etiqueta?); "
+                "contato_id?) [kanban da Za.Ia]; etiqueta(contato_id, etiqueta, acao); nota(contato_id, texto); salvar_contato(contato_id do cartão, nome?, etiqueta?) [Za.Ia]; "
+                "cadastrar_pessoa(nome completo, fisica_juridica?, papel?, contato_id?, email?, observacoes?) [EasyJur]; "
                 "contrato_zapsign(contrato_id, honorarios_iniciais, honorarios_exito, objeto, fases, areas?); "
                 "atualizar_processo(processo_id, fase?, arquivar?, encerramento?, nota?); "
                 "prazo(agenda_id, o_que dar_baixa|reabrir|mudar_datas|trocar_responsavel, interno?, fatal?, advogado?, "
@@ -1505,10 +1597,12 @@ def custo(x):
 def conversar(s, cliente, adv, msgs, novas, e, agora, canal="privado", contexto_pronto=None):
     """Uma volta de conversa com o modelo. Devolve o texto a mandar ao advogado (ou ao grupo Financeiro)."""
     _estado["canal"] = canal
+    _estado["pedido"] = "\n".join(texto_msg(m) for m in (novas or []))  # o que ele pediu agora (guarda EasyJur x Za.Ia)
     try:
         return _conversar(s, cliente, adv, msgs, novas, e, agora, canal, contexto_pronto)
     finally:
         _estado["canal"] = None
+        _estado["pedido"] = ""
 
 
 def chave_plano(canal, adv):
