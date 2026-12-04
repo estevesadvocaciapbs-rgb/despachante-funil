@@ -523,6 +523,7 @@ function painelMontar() {
   pEquipeSincronizar();
   pTimesheet(pastas, porId, ajustes, arqs);
   pValorHora();
+  pRendimento();
   pResumos();
   PropertiesService.getScriptProperties().setProperty('PAINEL_MONTADO_EM',
     Utilities.formatDate(new Date(), FUSO, 'yyyy-MM-dd HH:mm'));
@@ -826,6 +827,104 @@ function pValorHora() {
     'mensagens do cliente', 'mensagens do escritório ao cliente', 'dias desde o 1º registro', 'R$ por prazo',
     'R$ por movimentação'], lc, [[2, '@'], [3, 'R$ #,##0'], [4, 'R$ #,##0'],
     [6, 'R$ #,##0'], [7, 'R$ #,##0'], [8, 'R$ #,##0'], [11, 'dd/MM/yyyy'], [20, 'R$ #,##0'], [21, 'R$ #,##0']]);
+}
+
+/** Rendimento por entrega (04/12/2026): sem medir tempo. Cada prazo, audiência ou outra tarefa concluída no EasyJur
+ * com cliente é uma entrega de quem é o responsável (com dois responsáveis, metade para cada). O que o cliente pagou
+ * é repartido entre os advogados pelo peso das entregas de cada um nele: prazo e audiência valem 1, o resto vale 0,5.
+ * Abas: "Rendimento por advogado" e "Rendimento por caso". */
+var PAINEL_PESO_ENTREGA = { PRAZO: 1, AUDIENCIA: 1, JULGAMENTO: 1, PERICIA: 1 };
+function pRendimento() {
+  var agenda = pLerTabela('_agenda_easyjur');
+  if (!agenda.length) return;
+  var hoje = pDia(new Date()), ha365 = pMaisDias(hoje, -365);
+  var rec = pLerTabela('_receitas_easyjur').filter(function (r) { return /^1\.1/.test(String(r['plano'])); });
+  var rep = pLerTabela('_repasses_easyjur'), porRec = {};
+  rec.forEach(function (r) { porRec[String(r['id'])] = r; });
+  var nomeEq = {}, nomeCli = {}, ativos = {};
+  pLerTabela('_equipe_easyjur').forEach(function (u) { nomeEq[String(u['id'])] = u['nome']; });
+  pLerTabela('_clientes_easyjur').forEach(function (k) { nomeCli[String(k['id_pessoa'])] = k['nome']; ativos[String(k['id_pessoa'])] = 1; });
+
+  var cs = {}, ps = {};
+  function caso(id) {
+    return cs[id] = cs[id] || { id: id, nome: nomeCli[id] || '', receita: 0, receita12: 0, repAssoc: 0, ini: '', ult: '',
+      prazos: 0, aud: 0, outras: 0, pontos: 0, porPessoa: {} };
+  }
+  function pessoa(n) {
+    return ps[n] = ps[n] || { nome: n, prazos12: 0, aud12: 0, outras12: 0, itens12: 0, atras12: 0, cli12: {}, pontos: {},
+      atrib: 0, atrib12: 0, meses: 0, pontosTot: 0, principal: 0, rep12: 0 };
+  }
+  function cedo(x, d) { if (d && (!x.ini || d < x.ini)) x.ini = d; }
+  rec.forEach(function (r) {
+    if (!r['id_cliente'] || String(r['id_cliente']) === '0') return;
+    var x = caso(String(r['id_cliente'])), v = Number(r['valor']) || 0, d = String(r['pagamento']).slice(0, 10);
+    x.receita += v; if (d >= ha365) x.receita12 += v; cedo(x, d);
+  });
+  rep.forEach(function (r) {
+    if (r['grupo'] !== 'associados') return;
+    var o = porRec[String(r['id_receita'])], id = r['id_cliente'] || (o && o['id_cliente']);
+    if (id && String(id) !== '0') caso(String(id)).repAssoc += Number(r['valor']) || 0;
+  });
+  agenda.forEach(function (it) {
+    var fim = String(it['conclusao'] || '').slice(0, 10), id = String(it['id_cliente'] || '');
+    if (!/^\d{4}-/.test(fim) || !id || id === '0') return;
+    var x = caso(id), tipo = String(it['tipo'] || ''), peso = PAINEL_PESO_ENTREGA[tipo] || 0.5;
+    if (!x.nome) x.nome = it['nome_cliente'] || '';
+    if (tipo === 'PRAZO') x.prazos++; else if (PAINEL_PESO_ENTREGA[tipo]) x.aud++; else x.outras++;
+    x.pontos += peso; cedo(x, String(it['cadastro'] || '').slice(0, 10) || fim);
+    if (fim > x.ult) x.ult = fim;
+    var quem = [nomeEq[String(it['id_advogado'])] || it['advogado'] || 'sem responsável'];
+    var n2 = it['id_advogado2'] && nomeEq[String(it['id_advogado2'])];
+    if (n2 && n2 !== quem[0]) quem.push(n2);
+    quem.forEach(function (n) {
+      var p = pessoa(n), parte = peso / quem.length;
+      p.pontos[id] = (p.pontos[id] || 0) + parte; x.porPessoa[n] = (x.porPessoa[n] || 0) + parte;
+      if (fim < ha365) return;
+      p.itens12++; p.cli12[id] = 1;
+      if (tipo === 'PRAZO') p.prazos12++; else if (PAINEL_PESO_ENTREGA[tipo]) p.aud12++; else p.outras12++;
+      var fatal = String(it['fatal'] || '').slice(0, 10);
+      if (fatal && fim > fatal) p.atras12++;
+    });
+  });
+  function meses(x) { return x.ini ? Math.max(1, (pData(hoje) - pData(x.ini)) / (30.44 * 864e5)) : 0; }
+  Object.keys(ps).forEach(function (n) {
+    var p = ps[n];
+    Object.keys(p.pontos).forEach(function (id) {
+      var x = cs[id], parte = x.pontos ? p.pontos[id] / x.pontos : 0;
+      p.atrib += x.receita * parte; p.atrib12 += x.receita12 * parte; p.meses += meses(x) * parte; p.pontosTot += p.pontos[id];
+      if (ativos[id] && parte >= 0.5) p.principal++;
+    });
+  });
+  rep.forEach(function (r) {
+    if (!/^pago/i.test(String(r['status'])) || String(r['data']).slice(0, 10) < ha365) return;
+    var n = Object.keys(ps).filter(function (k) { return pMesmaPessoa(k, r['recebedor']); })[0];
+    if (n) ps[n].rep12 += Number(r['valor']) || 0;
+  });
+  var la = Object.keys(ps).filter(function (n) { return n !== 'sem responsável'; }).map(function (n) {
+    var p = ps[n], ent12 = p.prazos12 + p.aud12 + p.outras12;
+    return [n, p.prazos12, p.aud12, p.outras12, p.itens12 ? p.atras12 / p.itens12 : 0, Object.keys(p.cli12).length,
+      p.principal, Math.round(p.atrib), Math.round(p.atrib12), p.pontosTot ? Math.round(p.atrib / p.pontosTot) : 0,
+      p.meses ? Math.round(p.atrib / p.meses) : 0, Math.round(p.rep12), ent12 ? Math.round(p.rep12 / ent12) : 0];
+  }).sort(function (a, b) { return b[8] - a[8]; });
+  pEscrever('Rendimento por advogado', ['pessoa', 'prazos (12 meses)', 'audiências (12 meses)', 'outras entregas (12 meses)',
+    '% concluídas depois do fatal', 'clientes atendidos (12 meses)', 'casos ativos em que é a principal',
+    'honorários atribuídos (desde o início)', 'honorários atribuídos (12 meses)', 'R$ por entrega', 'R$ por mês de caso',
+    'repasses pagos (12 meses)', 'repasse por entrega (12 meses)'], la,
+    [[5, '0%'], [8, 'R$ #,##0'], [9, 'R$ #,##0'], [10, 'R$ #,##0'], [11, 'R$ #,##0'], [12, 'R$ #,##0'], [13, 'R$ #,##0']]);
+
+  var lc = Object.keys(cs).map(function (k) { return cs[k]; }).filter(function (x) { return x.receita || x.pontos; }).map(function (x) {
+    var m = meses(x), liq = x.receita - x.repAssoc;
+    var quem = Object.keys(x.porPessoa).sort(function (a, b) { return x.porPessoa[b] - x.porPessoa[a]; })
+      .map(function (n) { return n + ' ' + Math.round(x.porPessoa[n] / x.pontos * 100) + '%'; }).slice(0, 2).join(', ');
+    return [x.nome || '(cliente ' + x.id + ')', x.id, ativos[x.id] ? 'sim' : 'não', Math.round(x.receita), Math.round(x.receita12),
+      Math.round(x.repAssoc), Math.round(liq), x.ini ? pData(x.ini) : '', Math.round(m * 10) / 10, x.prazos, x.aud, x.outras,
+      x.pontos ? Math.round(liq / x.pontos) : '', m ? Math.round(liq / m) : '', quem, x.ult ? pData(x.ult) : ''];
+  }).sort(function (a, b) { return b[3] - a[3]; });
+  pEscrever('Rendimento por caso', ['cliente', 'id_cliente', 'processo ativo', 'honorários recebidos (R$)',
+    'honorários 12 meses (R$)', 'repasses a associados (R$)', 'líquido para o escritório (R$)', 'início do caso',
+    'meses de caso', 'prazos', 'audiências', 'outras entregas', 'líquido por entrega (R$)', 'líquido por mês de caso (R$)',
+    'quem trabalhou', 'última entrega'], lc, [[2, '@'], [4, 'R$ #,##0'], [5, 'R$ #,##0'], [6, 'R$ #,##0'], [7, 'R$ #,##0'],
+    [8, 'dd/MM/yyyy'], [13, 'R$ #,##0'], [14, 'R$ #,##0'], [16, 'dd/MM/yyyy']]);
 }
 
 /** Rode só depois do ok do Dr. Lucas: dá acesso de edição às pastas Processos e OC para cada e-mail da aba Equipe

@@ -292,6 +292,23 @@ function geral(){
   '</div>';
 }
 
+var RA={pessoa:0,prazos:1,aud:2,outras:3,atraso:4,cli:5,principal:6,atrib:7,atrib12:8,porEnt:9,porMes:10,rep12:11,repEnt:12};
+var RC={cli:0,id:1,ativo:2,hon:3,hon12:4,rep:5,liq:6,ini:7,meses:8,prazos:9,aud:10,outras:11,porEnt:12,porMes:13,quem:14,ult:15};
+function rendimentoAdv(){
+  var L=D.rendAdv||[];
+  return '<div class="card" style="margin-bottom:14px"><h2>Rendimento por entrega</h2><p class="nota">Sem medir tempo. Cada prazo, audiência ou tarefa concluída no EasyJur com cliente é uma entrega do responsável (dois responsáveis, metade para cada). O que cada cliente pagou é repartido entre os advogados pelas entregas de cada um nele: prazo e audiência valem 1, o resto vale meio. <b>R$ por entrega</b> e <b>R$ por mês de caso</b> mostram quanto rende o trabalho de cada um.</p>'+
+    tabela('rendAdv',[{t:'pessoa'},{t:'prazos 12m',num:1},{t:'audiências 12m',num:1},{t:'outras 12m',num:1},{t:'depois do fatal',num:1},{t:'clientes 12m',num:1},{t:'casos ativos principais',num:1},{t:'honorários atribuídos 12m',num:1},{t:'R$ por entrega',num:1},{t:'R$ por mês de caso',num:1},{t:'repasses pagos 12m',num:1}], L.map(function(r){
+      return {v:[r[RA.pessoa],r[RA.prazos],r[RA.aud],r[RA.outras],r[RA.atraso],r[RA.cli],r[RA.principal],r[RA.atrib12],r[RA.porEnt],r[RA.porMes],r[RA.rep12]],
+        h:[esc(r[RA.pessoa]),num(r[RA.prazos]),num(r[RA.aud]),num(r[RA.outras]),pct(r[RA.atraso]),num(r[RA.cli]),num(r[RA.principal]),brl(r[RA.atrib12]),r[RA.porEnt]?brl(r[RA.porEnt]):'—',r[RA.porMes]?brl(r[RA.porMes]):'—',brl(r[RA.rep12])+(r[RA.repEnt]?'<div class="det">'+brl(r[RA.repEnt])+' por entrega</div>':'')]}; }),{vazio:'O rendimento ainda não rodou.'})+'</div>';
+}
+function rendimentoCaso(){
+  var busca=norm((document.getElementById('busca')||{}).value||''), L=(D.rendCaso||[]).slice();
+  if(busca) L=L.filter(function(r){return norm(r[RC.cli]).indexOf(busca)>=0;});
+  return '<div class="card" style="margin-top:14px"><h2>Rendimento por caso</h2><p class="nota">Quanto cada caso deixa para o escritório (honorários menos repasses a associados) por entrega e por mês de caso, desde o primeiro registro no EasyJur. Caso de êxito ainda sem receber aparece com R$ 0.</p>'+
+    tabela('rendCaso',[{t:'cliente'},{t:'ativo'},{t:'líquido',num:1},{t:'meses de caso',num:1},{t:'prazos',num:1},{t:'audiências',num:1},{t:'outras',num:1},{t:'por entrega',num:1},{t:'por mês de caso',num:1},{t:'quem trabalhou'}], L.map(function(r){
+      return {cli:r[RC.cli], v:[r[RC.cli],r[RC.ativo],r[RC.liq],r[RC.meses],r[RC.prazos],r[RC.aud],r[RC.outras],r[RC.porEnt],r[RC.porMes],r[RC.quem]],
+        h:[esc(r[RC.cli]),esc(r[RC.ativo]),brl(r[RC.liq])+(r[RC.rep]?'<div class="det">'+brl(r[RC.hon])+' recebido</div>':''),num(r[RC.meses]),num(r[RC.prazos]),num(r[RC.aud]),num(r[RC.outras]),r[RC.porEnt]?brl(r[RC.porEnt]):'—',r[RC.porMes]?brl(r[RC.porMes]):'—','<span class="det">'+esc(r[RC.quem])+'</span>']}; }),{vazio:'O rendimento ainda não rodou.'})+'</div>';
+}
 function equipe(){
   var vh=(D.valorHora||[]).filter(function(v){return v[V.h]>0 && !/^sem respons/i.test(v[V.pessoa]);});
   var L=tsPeriodo(), atras=L.filter(function(l){return l[T.atraso]==='sim';}), corr=L.filter(function(l){return /corrigir/.test(l[T.cat]);});
@@ -305,7 +322,7 @@ function equipe(){
       '<div class="p-l"><span>Repasses recebidos</span><b>'+brl(v[V.recebido])+(v[V.recebidoH]?' · '+brl(v[V.recebidoH])+'/h':'')+'</b></div>'+
       '<div class="p-l"><span>Concluídos com atraso</span><b>'+pct(v[V.atraso])+' de '+num(v[V.itens])+'</b></div></div>'; }).join('');
   var barras=vh.slice().sort(function(a,b){return b[V.geradoH]-a[V.geradoH];}).map(function(v){return {k:v[V.pessoa],v:v[V.geradoH]};});
-  return '<div class="aviso"><b>Como ler.</b> As horas vêm do EasyJur: cada prazo, tarefa ou audiência concluída conta para o responsável. '+
+  return rendimentoAdv()+'<div class="aviso"><b>Como ler as horas abaixo.</b> As horas vêm do EasyJur: cada prazo, tarefa ou audiência concluída conta para o responsável. '+
       'O tempo é medido pelas edições na pasta do cliente no Drive, pela duração da agenda ou, quando não há registro, pela aba "Tempo padrão" da planilha. '+
       '<b>Valor gerado por hora</b> é o que os clientes pagaram dividido pelas horas de trabalho neles, desde o início do caso, repartido pelas horas de cada um. '+
       '<b>Recebido por hora</b> é o repasse que a pessoa recebeu dividido pelas horas dela.'+
@@ -336,7 +353,7 @@ function clientes(){
   '</div><div class="filtros" style="margin-top:14px"><input type="search" id="busca" placeholder="Buscar cliente pelo nome" value="'+esc((document.getElementById('busca')||{}).value||'')+'"></div>'+
   '<div class="card"><h2>Rentabilidade por cliente</h2><p class="nota">Quanto trabalho cada cliente dá e quanto paga, desde o início dos registros no EasyJur: horas, prazos e manifestações, movimentações do processo, conversas no WhatsApp (contadas desde 27/11/2026) e há quanto tempo o caso anda. Clique numa linha para abrir o cliente; clique no título da coluna para ordenar.</p>'+
     tabela('rentab',[{t:'cliente'},{t:'honorários',num:1},{t:'horas',num:1},{t:'valor por hora',num:1},{t:'prazos',num:1},{t:'movimentações',num:1},{t:'conversas',num:1},{t:'R$ por prazo',num:1},{t:'há (dias)',num:1},{t:'quem trabalhou'}], Rr.map(function(r){
-      return {cli:r[R.cli], v:[r[R.cli],r[R.hon],r[R.h],r[R.vh],r[R.prazos],r[R.mov],r[R.conv],r[R.porPrazo],r[R.dias],r[R.quem]], h:[esc(r[R.cli]),brl(r[R.hon]),num(r[R.h])+' h',r[R.vh]?brl(r[R.vh]):'—',num(r[R.prazos]||0),num(r[R.mov]||0)+(r[R.mov12]?'<div class="det">'+num(r[R.mov12])+' em 12 meses</div>':''),num(r[R.conv]||0)+(r[R.msgEsc]?'<div class="det">'+num(r[R.msgEsc])+' respostas nossas</div>':''),r[R.porPrazo]?brl(r[R.porPrazo]):'—',r[R.dias]?num(r[R.dias]):'—','<span class="det">'+esc(r[R.quem])+'</span>']}; }))+'</div>';
+      return {cli:r[R.cli], v:[r[R.cli],r[R.hon],r[R.h],r[R.vh],r[R.prazos],r[R.mov],r[R.conv],r[R.porPrazo],r[R.dias],r[R.quem]], h:[esc(r[R.cli]),brl(r[R.hon]),num(r[R.h])+' h',r[R.vh]?brl(r[R.vh]):'—',num(r[R.prazos]||0),num(r[R.mov]||0)+(r[R.mov12]?'<div class="det">'+num(r[R.mov12])+' em 12 meses</div>':''),num(r[R.conv]||0)+(r[R.msgEsc]?'<div class="det">'+num(r[R.msgEsc])+' respostas nossas</div>':''),r[R.porPrazo]?brl(r[R.porPrazo]):'—',r[R.dias]?num(r[R.dias]):'—','<span class="det">'+esc(r[R.quem])+'</span>']}; }))+'</div>'+rendimentoCaso();
 }
 
 function clienteDetalhe(nome){

@@ -109,10 +109,19 @@ function dados(ficha) {
       Number(l[13]) || 0, Number(l[14]) || 0, Number(l[15]) || 0, Number(l[16]) || 0, Number(l[17]) || 0, Number(l[18]) || 0,
       Number(l[19]) || 0, Number(l[20]) || 0];
   });
+  // Rendimento por entrega (04/12): por advogado e por caso, sem medir tempo
+  var rendAdv = sAba(pl, 'Rendimento por advogado').map(function (l) {
+    return [l[0]].concat(l.slice(1, 13).map(function (v) { return Number(v) || 0; }));
+  });
+  var rendCaso = sAba(pl, 'Rendimento por caso').map(function (l) {
+    return [l[0], String(l[1]), String(l[2]), Number(l[3]) || 0, Number(l[4]) || 0, Number(l[5]) || 0, Number(l[6]) || 0,
+      sTexto(l[7]), Number(l[8]) || 0, Number(l[9]) || 0, Number(l[10]) || 0, Number(l[11]) || 0, Number(l[12]) || 0,
+      Number(l[13]) || 0, String(l[14] || ''), sTexto(l[15])];
+  });
   var pastas = sAba(pl, 'Pastas dos clientes');
   return JSON.stringify({
     arquivos: arquivos, prazos: prazos, parados: parados, conversas: conversas, equipe: equipe,
-    timesheet: timesheet, valorHora: valorHora, rentab: rentab,
+    timesheet: timesheet, valorHora: valorHora, rentab: rentab, rendAdv: rendAdv, rendCaso: rendCaso,
     pastasAchadas: pastas.filter(function (l) { return l[2]; }).length, pastasTotal: pastas.length,
     deOutros: sAba(pl, 'Arquivos de outras contas').length,
     clientesAtivos: sAba(pl, '_clientes_easyjur').length, atualizado: gravado,

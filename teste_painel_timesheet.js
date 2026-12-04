@@ -103,4 +103,16 @@ assert.strictEqual(ctx.pAcharPasta2('Joana Lima', pastas), null);
 assert.ok(ctx.pMesmaPessoa('Lucas Martins Seoane Rodrigues', 'LUCAS RODRIGUES'));
 assert.ok(ctx.pMesmaPessoa('Danielle Martins Esteves Moreira', 'DANIELLE MARTINS ESTEVES'));
 assert.ok(!ctx.pMesmaPessoa('Lucas Rodrigues', 'Lucas Souza'));
-console.log('ok — timesheet e valor da hora');
+// rendimento por entrega (sem tempo)
+tabela('_equipe_easyjur', [{ id: 7, nome: 'Ana Inventada Lima' }]);
+ctx.pRendimento();
+const ra = escritas['Rendimento por advogado'].find(l => l[0] === 'Ana Inventada Lima');
+const rcs = escritas['Rendimento por caso'].find(l => l[1] === '900');
+assert.ok(ra && rcs, 'abas de rendimento');
+assert.ok(ra[1] >= 1 && ra[2] >= 1, 'prazo e audiência da Ana em 12 meses');
+assert.ok(ra[7] > 0 && ra[7] <= 3000, 'honorários atribuídos dentro do que o cliente pagou');
+const somaAtrib = escritas['Rendimento por advogado'].reduce((s, l) => s + l[7], 0);
+assert.ok(Math.abs(somaAtrib - 3000) <= 3 || somaAtrib < 3000, 'rateio não passa do recebido');
+assert.strictEqual(rcs[2], 'sim'); assert.strictEqual(rcs[3], 3000);
+if (process.env.MOSTRAR) console.log(JSON.stringify(escritas['Rendimento por advogado']), JSON.stringify(rcs));
+console.log('ok — timesheet e valor da hora e rendimento');
