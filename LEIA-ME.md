@@ -273,6 +273,18 @@ telefone (com o primeiro nome igual) ou pelo nome completo, uma só. Só os camp
 curto vira o completo e a pessoa ganha o tipo "cliente". E-mail só entra se tiver o nome ou um sobrenome do cliente.
 Sem cadastro achado, tenta por 7 dias. Sem IA; o log não leva nome, CPF nem telefone.
 
+## Análise da documentação na agenda (`analise_documentacao.py`, desde 04/12/2026)
+
+Usa a mesma leitura do ZapSign do `ficha_cliente`. Contrato assinado depois de `NO_AR` (04/12, 18h de Belém): a IA
+(modelo e base da `lista_documentos`) monta a lista básica de documentos pela tese, conferida com os nomes dos
+arquivos de Docs de Prova, e cria no EasyJur uma TAREFA "Analisar documentação - <cliente>" no dia útil seguinte à
+assinatura, para quem atendeu (último ATENDIMENTO; sem ele, o advogado da área), com briefing, tese, análise prévia,
+lista pedida, o que falta, dúvidas e próximos passos. O advogado recebe só um aviso breve no WhatsApp; com o
+Secretário com IA no ar, a lista básica vira plano dele e só vai ao cliente com o "pode mandar". No trabalhista o
+aviso sugere a reunião complementar. A lista básica fica em `estado/lista_basica.json` (60 dias): a lista da reunião
+passa a ser complementar (não repete a básica) e é comentada na mesma agenda. Só roda no VPS. Desligar: segredo
+`ANALISE_DOCUMENTACAO=0`. Teste: `python teste_analise_documentacao.py`.
+
 ## Secretaria sem IA (`secretaria.py`)
 
 Roda dentro do mesmo plantão, a cada 2 minutos, e substitui duas rotinas com IA:

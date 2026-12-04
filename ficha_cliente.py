@@ -285,6 +285,7 @@ def rodada(agora, contagem, d):
     except Exception as erro:
         d.log(f"ficha do cliente: ZapSign não lido ({type(erro).__name__})")
         return
+    _estado["docs"], _estado["docs_em"] = docs, agora.isoformat()   # analise_documentacao usa a mesma leitura
     for x in docs:
         tok = x["token"]
         if tok in e["feitos"] or (e["espera"].get(tok) and agora.isoformat() < e["espera"][tok]["proxima"]):

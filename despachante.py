@@ -2557,6 +2557,13 @@ def main():
         ficha_cliente.rodada(datetime.now(timezone.utc), contagem, sys.modules[__name__])
     except Exception as erro:
         log(f"ficha do cliente falhou: {type(erro).__name__}")
+    try:  # contrato assinado: "Analisar documentação" na agenda do EasyJur no dia útil seguinte (Dr. Lucas, 04/12)
+        import analise_documentacao
+        analise_documentacao.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__])
+    except OrcamentoEasyJur as erro:
+        _avisar_orcamento(zaia, erro)
+    except Exception as erro:
+        log(f"análise da documentação falhou: {type(erro).__name__}")
     try:  # arquivos do cliente para Processos › Área › Nome › Docs de Prova, com a decisão do advogado (12/11)
         import pasta_cliente
         pasta_cliente.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__])
