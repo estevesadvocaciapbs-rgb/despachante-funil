@@ -33,6 +33,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 
 import encaminhar_midia
+import aprendizado
 import financeiro_ia as fin
 
 BRT = timezone(timedelta(hours=-3))
@@ -1749,15 +1750,73 @@ def chave_plano(canal, adv):
     return canal if canal in ("grupo", "automacao") else adv
 
 
-def _conversar(s, cliente, adv, msgs, novas, e, agora, canal, contexto_pronto):
-    chave = chave_plano(canal, adv)
+def _sistema(e):
     sistema = INSTRUCOES
     if e["licoes"]:
         sistema += "\nLIÇÕES APRENDIDAS COM CORREÇÕES DOS ADVOGADOS (siga sempre):\n" + "\n".join(
             f"{i}. {l}" for i, l in enumerate(e["licoes"], 1))
+    return sistema
+
+
+def _guardar_novo(e, chave, novo_plano, fin, contexto_txt, novas, agora):
+    """Guarda o plano e alimenta o aprendizado: correção de plano anterior vai ao diário; lançamento proposto pelo
+    modelo caro ganha o aluno-sombra (modelo barato) na volta seguinte (04/12)."""
+    velho = e["planos"].get(chave)
+    corrigido = bool(velho) and velho.get("id") != novo_plano.get("id")
+    if corrigido:
+        area = aprendizado.area_do_plano(velho)
+        aprendizado.registrar(e, agora, "corrigido", area, "\n".join(texto_msg(m) for m in novas or []),
+                              "plano anterior: " + render_plano(velho, velho.get("pedido_de") or "lucas")
+                              .split("\n\n👉")[0])
+        if area == "financeiro":
+            aprendizado.problema_financeiro(e, agora)
+    aprendizado.marcar_plano(novo_plano, fin, MODELO_FIN if fin else MODELO, contexto_txt, True, corrigido)
+    guardar_plano(e, chave, novo_plano)
+    if fin and not corrigido and aprendizado.area_do_plano(novo_plano) == "financeiro":
+        aprendizado.agendar_sombra(e, chave, novo_plano)
+    else:
+        novo_plano.pop("_sombra", None)
+
+
+def conversa_sombra(s, cliente, adv, canal, contexto_txt, e, agora):
+    """Aluno-sombra: o modelo barato faz o mesmo pedido, só lendo; devolve as ações que proporia (ou None)."""
+    _estado["canal"], _estado["sombra"] = canal, True
+    try:
+        mensagens = [{"role": "user", "content": contexto_txt}]
+        acoes = None
+        for _ in range(MAX_PASSOS):
+            resp = _chamar_modelo(cliente, False, max_tokens=16000,
+                                  system=[{"type": "text", "text": _sistema(e), "cache_control": {"type": "ephemeral"}}],
+                                  tools=FERRAMENTAS, messages=mensagens)
+            _registrar_uso(e, resp.usage)
+            usos = [b for b in resp.content if getattr(b, "type", "") == "tool_use"]
+            if resp.stop_reason != "tool_use" or not usos:
+                return acoes
+            mensagens.append({"role": "assistant", "content": resp.content})
+            resultados = []
+            for u in usos:
+                try:
+                    saida = executar_ferramenta(s, adv, u.name, dict(u.input or {}), e, agora)
+                    if u.name == "propor_plano":
+                        acoes, saida = saida["acoes"], "plano guardado; o programa vai mostrar a lista e pedir o sim"
+                    resultados.append({"type": "tool_result", "tool_use_id": u.id,
+                                       "content": saida if isinstance(saida, str) else
+                                       json.dumps(saida, ensure_ascii=False, default=str)[:12000]})
+                except Exception as erro:
+                    resultados.append({"type": "tool_result", "tool_use_id": u.id, "is_error": True,
+                                       "content": f"erro: {str(erro)[:300]}"})
+            mensagens.append({"role": "user", "content": resultados})
+        return acoes
+    finally:
+        _estado["canal"], _estado["sombra"] = None, False
+
+
+def _conversar(s, cliente, adv, msgs, novas, e, agora, canal, contexto_pronto):
+    chave = chave_plano(canal, adv)
+    sistema = _sistema(e)
     mensagens = [{"role": "user", "content": contexto_pronto or contexto(adv, msgs, novas, e, agora)}]
     novo_plano = None
-    fin = conversa_financeira(canal, novas, e["planos"].get(chave))
+    fin = conversa_financeira(canal, novas, e["planos"].get(chave)) and not aprendizado.financeiro_barato(e)
     for _ in range(MAX_PASSOS):
         resp = _chamar_modelo(
             cliente, fin, max_tokens=16000,
@@ -1770,7 +1829,7 @@ def _conversar(s, cliente, adv, msgs, novas, e, agora, canal, contexto_pronto):
         texto = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text").strip()
         if resp.stop_reason != "tool_use" or not usos:
             if novo_plano is not None:
-                guardar_plano(e, chave, novo_plano)
+                _guardar_novo(e, chave, novo_plano, fin, mensagens[0]["content"], novas, agora)
                 return f"{MARCA} {texto or 'Deixa eu ver se entendi:'}\n\n{render_plano(novo_plano, adv)}"
             return f"{MARCA} {texto}" if texto else None
         mensagens.append({"role": "assistant", "content": resp.content})
@@ -1787,11 +1846,16 @@ def _conversar(s, cliente, adv, msgs, novas, e, agora, canal, contexto_pronto):
                                    "content": saida if isinstance(saida, str) else json.dumps(saida, ensure_ascii=False,
                                                                                               default=str)[:12000]})
             except Exception as erro:
+                if u.name == "propor_plano":  # o programa barrou: vira aprendizado na revisão da noite
+                    tipos = {a.get("tipo") for a in (u.input or {}).get("acoes") or [] if isinstance(a, dict)}
+                    aprendizado.registrar(e, agora, "erro_validacao",
+                                          "financeiro" if "lancamento" in tipos else "geral",
+                                          "\n".join(texto_msg(m) for m in novas or []), str(erro))
                 resultados.append({"type": "tool_result", "tool_use_id": u.id, "is_error": True,
                                    "content": f"erro: {str(erro)[:300]}"})
         mensagens.append({"role": "user", "content": resultados})
     if novo_plano is not None:
-        guardar_plano(e, chave, novo_plano)
+        _guardar_novo(e, chave, novo_plano, fin, mensagens[0]["content"], novas, agora)
         return f"{MARCA} Deixa eu ver se entendi:\n\n{render_plano(novo_plano, adv)}"
     return f"{MARCA} Esse pedido ficou complicado para mim. Pode me dizer em partes?"
 
@@ -1804,6 +1868,8 @@ def executar_ferramenta(s, adv, nome, a, e, agora):
             fin.anotar_ids(saida)  # só número que veio do EasyJur vale num lançamento
         return saida
     if nome in INTERNAS:
+        if _estado.get("sombra"):
+            return "ok (modo teste: nada foi feito)"
         return INTERNAS[nome](s, adv, a, e, agora)
     if nome == "propor_plano":
         fin._estado["agora"] = agora
@@ -1813,9 +1879,13 @@ def executar_ferramenta(s, adv, nome, a, e, agora):
                 validar_acao(s, acao, adv, acoes)
             except Exception as erro:
                 raise ValueError(f"ação {i}: {erro}") from None
+        if _estado.get("sombra"):
+            return {"acoes": acoes}
         e["seq"] += 1
         return {"id": e["seq"], "criado": iso(agora), "acoes": acoes, "pedido_de": adv, "canal": canal}
     if nome == "cancelar_plano":
+        if _estado.get("sombra"):
+            return "plano descartado"
         e["planos"].pop(chave_plano(canal, adv), None)
         return "plano descartado"
     raise ValueError(f"ferramenta desconhecida: {nome}")
@@ -1875,13 +1945,23 @@ def atender(s, cliente, adv, msgs, novas, e, agora):
     lembrar_contatos(plano)
     if plano and so_sim(texto_novo):
         e["planos"].pop(adv, None)
+        aprendizado.resultado_aprovado(e, plano, agora)
         return executar_plano(s, adv, plano, e, agora)
     if plano and so_nao(texto_novo):
         e["planos"].pop(adv, None)
+        recusado(e, plano, agora)
         return f"{MARCA} Combinado, não fiz nada."
     if not plano and so_sim(texto_novo) and len(texto_novo) <= 12:
         return None  # "ok", "beleza" solto, sem nada esperando: não precisa resposta
     return conversar(s, cliente, adv, msgs, novas, e, agora)
+
+
+def recusado(e, plano, agora):
+    area = aprendizado.area_do_plano(plano)
+    aprendizado.registrar(e, agora, "recusado", area, "",
+                          render_plano(plano, plano.get("pedido_de") or "lucas").split("\n\n👉")[0])
+    if area == "financeiro":
+        aprendizado.problema_financeiro(e, agora)
 
 
 def verificar_recados(s, e, agora):
@@ -1929,11 +2009,17 @@ def relatorio_diario(s, e, agora):
     x = e["uso"].get(dia)
     if not x or not (x.get("pedidos") or x.get("erros")):
         e["licoes_novas"] = []
+        if e.get("relatorio_extra"):  # mudança de modelo ou regra nova da revisão sai mesmo em dia parado
+            s.enviar_interno(LUCAS_TEL, "\n".join([f"🧭 *Secretário com IA — {a:%d/%m}*"] + e.pop("relatorio_extra")))
         return
     mes = sum(custo(v) for k, v in e["uso"].items() if k[:7] == dia[:7])
     linhas = [f"🧭 *Secretário com IA — {a:%d/%m}*",
               f"Pedidos atendidos: {x.get('pedidos', 0)} · erros: {x.get('erros', 0)}",
               f"Custo hoje: US$ {custo(x):.3f} · no mês: US$ {mes:.2f} ({MODELO}; financeiro {MODELO_FIN})"]
+    linhas += e.pop("relatorio_extra", [])
+    placar = aprendizado.placar_texto(e)
+    if placar:
+        linhas.append(placar)
     if e["licoes_novas"]:
         linhas.append("📚 *Lições novas* (já valem):")
         linhas += [f"• {l}" for l in e["licoes_novas"][:10]]
@@ -1987,6 +2073,8 @@ def rodada(s, cliente, e, agora):
         except Exception as erro:
             n = _estado["falhas"][tel] = _estado["falhas"].get(tel, 0) + 1
             _log(f"{adv}: falhou ({type(erro).__name__}: {str(erro)[:120]}), tentativa {n}")
+            if n == 1:
+                aprendizado.registrar(e, agora, "falha", "geral", "", f"{type(erro).__name__}: {str(erro)[:200]}")
             dia = agora.astimezone(BRT).strftime("%Y-%m-%d")
             e["uso"].setdefault(dia, {"in": 0, "out": 0, "cache_r": 0, "cache_w": 0, "pedidos": 0, "erros": 0})
             e["uso"][dia]["erros"] += 1
@@ -2031,6 +2119,19 @@ def rodada(s, cliente, e, agora):
                                             f"({type(erro).__name__}: {str(erro)[:150]})")
             except Exception:
                 pass
+    try:  # aluno-sombra: o modelo barato tenta o lançamento que o caro acabou de propor (só lê)
+        aprendizado.rodar_sombras(s, cliente, e, agora)
+    except Exception as erro:
+        _log(f"aluno-sombra falhou: {type(erro).__name__}")
+    a = agora.astimezone(BRT)
+    if a.hour >= 19 and e.get("revisao") != a.strftime("%Y-%m-%d"):
+        try:  # revisão da noite: o diário do dia vira lição nova; o código decide o modelo do financeiro
+            extra = aprendizado.revisar(s, cliente, e, agora)
+        except Exception as erro:
+            _log(f"revisão do dia falhou: {type(erro).__name__}: {str(erro)[:120]}")
+            extra = []
+        troca = aprendizado.decidir_modelo(e, agora)
+        e.setdefault("relatorio_extra", []).extend(extra + ([troca] if troca else []))
     for f in (verificar_recados, verificar_vigias, verificar_planos, fin.acompanhar, relatorio_diario):
         try:
             f(s, e, agora)

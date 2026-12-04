@@ -731,6 +731,9 @@ def acompanhar(s, e, agora):
             continue
         if not ab["avisado"] and _horas_do_robo(criado, agora) > AVISO_SEM_ROBO:
             ab["avisado"] = True
+            import aprendizado
+            aprendizado.registrar(e, agora, "robo_nao_confirmou", "financeiro", "", "; ".join(ab["resumo"])[:500])
+            aprendizado.problema_financeiro(e, agora)
             texto = (f"{sec.MARCA} ⏳ O lançamento que você aprovou ainda não entrou no EasyJur ("
                      + "; ".join(ab["resumo"])[:300] + "). O robô segue tentando; se houver erro, o Dr. Lucas é avisado.")
             if tel:
@@ -853,9 +856,11 @@ def atender_grupo(s, cliente, quem, msgs, novas, e, agora):
         plano = None
     if plano and sec.so_sim(texto):
         e["planos"].pop("grupo", None)
+        sec.aprendizado.resultado_aprovado(e, plano, agora)
         return sec.executar_plano(s, plano.get("pedido_de") or quem, plano, e, agora, aprovado_por=quem)
     if plano and sec.so_nao(texto):
         e["planos"].pop("grupo", None)
+        sec.recusado(e, plano, agora)
         return f"{sec.MARCA} Combinado, não lancei nada."
     if not plano and sec.so_sim(texto) and len(texto) <= 12:
         return None
