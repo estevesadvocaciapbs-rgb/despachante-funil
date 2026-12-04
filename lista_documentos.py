@@ -90,6 +90,9 @@ interna da equipe, ligação que caiu, assunto que não pede documento.
 - tese_principal: a chave (o que vem em "chave:" no título) da tese da BASE em que o caso mais se encaixa; \
 teses_secundarias: outras chaves que também se aplicam (no máximo 3). Use as TESES JÁ APONTADAS, se vierem, como \
 ponto de partida, mas corrija se a reunião mostrar outra coisa. Sem tese que se encaixe: "" e [].
+- LISTA BÁSICA JÁ PEDIDA: se vier, ela saiu depois do contrato, pela tese. Monte então só a lista COMPLEMENTAR: \
+nunca repita um documento dela (nem com outro nome); inclua só o que a reunião mostrou que ainda falta além dela. Se \
+nada faltar, documentos vazio.
 - para_o_advogado: até 35 palavras com o que o advogado deve saber antes de enviar: prova importante que o cliente \
 disse não ter (e a alternativa), risco que a base mostra para esse tipo de caso, dúvida da transcrição; ou "".
 """
@@ -325,6 +328,14 @@ def contato_do_cliente(zaia, nome, d, ej_fn=None):
 
 
 # ---------------------------------------------------------------- IA
+def _basica_texto(r):
+    itens = (r.get("lista_basica") or {}).get("itens") or []
+    if not itens:
+        return ""
+    return ("LISTA BÁSICA JÁ PEDIDA (depois do contrato, pela tese; não repita):\n"
+            + "\n".join(f"- {mascarar(x.get('documento') or '')}" for x in itens[:20]) + "\n\n")
+
+
 def montar(r, cliente=None):
     """Chama o Claude e devolve o dict do ESQUEMA."""
     if cliente is None:
@@ -338,6 +349,7 @@ def montar(r, cliente=None):
              f"{'TESES JÁ APONTADAS (fechador ou roteiro): ' + previas + chr(10) if previas else ''}"
              f"{'O cliente ainda é lead (contrato talvez não assinado).' if r.get('lead') else ''}\n"
              f"ARQUIVOS QUE O CLIENTE JÁ ENTREGOU:\n{entregues}\n\n"
+             f"{_basica_texto(r)}"
              f"TRANSCRIÇÃO DA REUNIÃO:\n{mascarar(r.get('texto') or '')[:LIMITE_TEXTO]}")
     resp = cliente.messages.create(
         model=MODELO,
@@ -373,32 +385,24 @@ def _item_cliente(i, x):
     return f"{i}) {doc}" + (f" ({det.rstrip('.')})" if det else "")
 
 
-def texto_cliente(nome, documentos):
-    if any(x.get("prioridade") == "recomendavel" for x in documentos):
-        prim = [x for x in documentos if x.get("prioridade") != "recomendavel"]
-        extra = [x for x in documentos if x.get("prioridade") == "recomendavel"]
-        itens = [_item_cliente(i, x) for i, x in enumerate(prim, 1)]
-        if extra:
-            itens.append("Se tiver, também ajudam:" if prim else "")
-            itens += [_item_cliente(i, x) for i, x in enumerate(extra, len(prim) + 1)]
-        itens = [i for i in itens if i]
-        pn = primeiro_nome(nome)
-        return (f"Olá{', ' + pn if pn else ''}! Como conversamos na reunião, para darmos andamento ao seu caso "
-                "precisamos destes documentos:\n" + "\n".join(itens) +
-                "\nPode mandar por aqui mesmo, em foto ou PDF, aos poucos se preferir. Qualquer dúvida, é só responder "
-                "esta mensagem.")
-    itens = []
-    for i, x in enumerate(documentos, 1):
-        det = " ".join(mascarar(x.get("detalhe") or "").split())
-        if re.search(r"\[(?:CPF|telefone|e-mail)\]", det):
-            det = ""  # detalhe com dado pessoal não vai ao cliente
-        if det[:1].isupper() and not det[1:2].isupper():
-            det = det[0].lower() + det[1:]
-        doc = " ".join(mascarar(x["documento"]).split()).rstrip(".")
-        itens.append(f"{i}) {doc}" + (f" ({det.rstrip('.')})" if det else ""))
+ABERTURA_REUNIAO = "Como conversamos na reunião, para darmos andamento ao seu caso precisamos destes documentos:"
+ABERTURA_BASICA = "Para começarmos o seu caso, precisamos destes documentos:"
+ABERTURA_COMPLEMENTAR = ("Como conversamos na reunião, além dos documentos que já pedimos, precisamos também "
+                         "destes:")
+
+
+def texto_cliente(nome, documentos, abertura=ABERTURA_REUNIAO):
+    prim = [x for x in documentos if x.get("prioridade") != "recomendavel"]
+    extra = [x for x in documentos if x.get("prioridade") == "recomendavel"]
+    if not extra:
+        prim = list(documentos)
+    itens = [_item_cliente(i, x) for i, x in enumerate(prim, 1)]
+    if extra:
+        if prim:
+            itens.append("Se tiver, também ajudam:")
+        itens += [_item_cliente(i, x) for i, x in enumerate(extra, len(prim) + 1)]
     pn = primeiro_nome(nome)
-    return (f"Olá{', ' + pn if pn else ''}! Como conversamos na reunião, para darmos andamento ao seu caso "
-            "precisamos destes documentos:\n" + "\n".join(itens) +
+    return (f"Olá{', ' + pn if pn else ''}! {abertura}\n" + "\n".join(itens) +
             "\nPode mandar por aqui mesmo, em foto ou PDF, aos poucos se preferir. Qualquer dúvida, é só responder "
             "esta mensagem.")
 
@@ -470,7 +474,12 @@ def mensagem_natural(r, res, contato, gravou, adv, marca="🧭"):
         linhas.append(frase + (f" (e também: {'; '.join(outras)})" if outras else "") + ".")
     if r.get("lead"):
         linhas.append("_Ainda é lead: talvez o contrato não esteja assinado._")
-    prim = [x for x in res["documentos"] if x.get("prioridade") != "recomendavel"]
+    comp = bool(r.get("lista_basica"))
+    if comp:
+        linhas.append("A lista básica foi montada depois do contrato; esta é a *lista complementar*, só com o que a "
+                      "reunião mostrou que ainda falta" + (" (anotei também na agenda de análise da documentação)."
+                                                          if r.get("_comentou") else "."))
+    prim =[x for x in res["documentos"] if x.get("prioridade") != "recomendavel"]
     extra = [x for x in res["documentos"] if x.get("prioridade") == "recomendavel"]
 
     def item(i, x):
@@ -483,7 +492,7 @@ def mensagem_natural(r, res, contato, gravou, adv, marca="🧭"):
     obs = " ".join(mascarar(res.get("para_o_advogado") or "").split())
     if obs:
         linhas += ["", f"⚠️ {obs}"]
-    texto = texto_cliente(nome, res["documentos"])
+    texto = texto_cliente(nome, res["documentos"], ABERTURA_COMPLEMENTAR if comp else ABERTURA_REUNIAO)
     if contato:
         linhas += ["", f"Deixei pronta a mensagem para *{primeiro_nome(nome)}*, assinada {trat}:",
                    f"_{texto}_", "",
@@ -495,20 +504,24 @@ def mensagem_natural(r, res, contato, gravou, adv, marca="🧭"):
     return "\n".join(linhas)
 
 
-def texto_nota(texto, adv, agora):
+def texto_nota(texto, adv, agora, origem="lista da reunião"):
     itens = "\n".join(l for l in texto.splitlines() if re.match(r"^\s*\d{1,2}\)", l) or l.endswith("ajudam:"))
-    return (f"{NOTA} em {agora.astimezone(BRT):%d/%m/%Y} (lista da reunião, aprovada por {adv['nome']}). "
+    return (f"{NOTA} em {agora.astimezone(BRT):%d/%m/%Y} ({origem}, aprovada por {adv['nome']}). "
             f"São estes os documentos que o cliente precisa mandar:\n{itens or texto}")[:4900]
 
 
 def plano_da_lista(r, res, contato, adv, agora):
-    texto = texto_cliente(titulo(r.get("cliente")), res["documentos"])
+    comp = bool(r.get("lista_basica"))
+    texto = texto_cliente(titulo(r.get("cliente")), res["documentos"],
+                          ABERTURA_COMPLEMENTAR if comp else ABERTURA_REUNIAO)
     return {"criado": agora.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
             "vale_ate": (agora + PLANO_VALE).astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
             "origem": "lista_documentos", "cliente": titulo(r.get("cliente")),
             "contatos": {contato["id"]: {"tel": contato["tel"], "nome": contato["nome"]}},
             "acoes": [{"tipo": "mensagem_cliente", "contato_id": contato["id"], "texto": texto},
-                      {"tipo": "nota", "contato_id": contato["id"], "texto": texto_nota(texto, adv, agora)}]}
+                      {"tipo": "nota", "contato_id": contato["id"],
+                       "texto": texto_nota(texto, adv, agora, "lista complementar da reunião, soma-se à lista básica"
+                                           if comp else "lista da reunião")}]}
 
 
 def entregar_natural(zaia, sec, r, res, adv, gravou, d, contato, agora):
@@ -571,6 +584,29 @@ def mensagem_sem_lista(r, gravou):
             "Li a transcrição e não vi documentos a pedir ao cliente. Se faltar algo, peça pelo painel da Za.Ia.")
 
 
+def comentar_agenda(ej_fn, r, res, adv, d):
+    """Lista complementar também na agenda "Analisar documentação" do contrato (comentário; não dispara e-mail)."""
+    linhas = [f"LISTA COMPLEMENTAR proposta pela IA depois da reunião de {quando_texto(r)} (só vai ao cliente com o OK "
+              f"de {adv['nome']} no WhatsApp):"]
+    for i, x in enumerate(res["documentos"], 1):
+        prova = " ".join(mascarar(x.get("para_provar") or "").split()).rstrip(".")
+        linhas.append(f"{i}) {' '.join(mascarar(x['documento']).split()).rstrip('.')}"
+                      + (" (recomendável)" if x.get("prioridade") == "recomendavel" else "")
+                      + (f". Prova: {prova}" if prova else ""))
+    obs = " ".join(mascarar(res.get("para_o_advogado") or "").split())
+    if obs:
+        linhas.append(f"Observação da IA: {obs}")
+    try:
+        ej_fn().chamar("create_comentario_agenda", id_agenda=int(r["lista_basica"]["agenda"]),
+                       comentario="\n".join(linhas)[:4000])
+        return True
+    except Exception as erro:
+        if type(erro).__name__ == "OrcamentoEasyJur":
+            raise
+        _log(d, f"comentário na agenda falhou ({type(erro).__name__})")
+        return False
+
+
 # ---------------------------------------------------------------- registro (sem texto) e numeração
 def _feitas():
     p = os.path.join(PASTA, "feitas")
@@ -627,6 +663,12 @@ def processar(zaia, r, d, ej_fn=None, cliente_ia=None, agora=None):
     agora = agora or datetime.now(timezone.utc)
     contato = r.get("_contato") if "_contato" in r else contato_do_cliente(zaia, r.get("cliente"), d, ej_fn)
     r["_contato"] = contato
+    if contato and "lista_basica" not in r:
+        try:
+            import analise_documentacao
+            r["lista_basica"] = analise_documentacao.ler_basica(contato["tel"])
+        except Exception:
+            r["lista_basica"] = None
     if not r.get("_res"):
         salvo = ler_teses(contato["tel"]) if contato else None
         if r.get("lead") or not r.get("area"):
@@ -643,6 +685,9 @@ def processar(zaia, r, d, ej_fn=None, cliente_ia=None, agora=None):
                          "lista_documentos", agora)
         except OSError as erro:
             _log(d, f"teses não gravadas ({type(erro).__name__})")
+    if (res.get("e_reuniao_de_caso") and res["documentos"] and (r.get("lista_basica") or {}).get("agenda")
+            and ej_fn is not None and not d.DRY_RUN and not r.get("_comentou")):
+        r["_comentou"] = comentar_agenda(ej_fn, r, res, adv, d)
     sec = secretario_no_ar()
     if sec and res.get("e_reuniao_de_caso") and res["documentos"]:
         r["_res"] = res  # se ele estiver com outro plano, a lista espera sem chamar a IA de novo
