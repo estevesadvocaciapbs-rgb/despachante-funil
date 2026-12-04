@@ -5,10 +5,12 @@ from datetime import date, datetime, timezone
 
 for _v in ("SUPABASE_URL", "PLANTAO_LOCAL", "FASE_PROCESSUAL"):
     os.environ.pop(_v, None)
+import fase_processual as f  # noqa: E402
+
+assert f.modo() == "simulacao", "o padrão sem FASE_PROCESSUAL deve ser simulação"
+os.environ["FASE_PROCESSUAL"] = "1"   # daqui em diante, testes do modo que grava
 os.environ["ESTADO_DIR"] = tempfile.mkdtemp()
 os.environ["MATINAL"] = "0"   # aqui só o relatório; a mensagem única da manhã tem o teste_matinal.py
-
-import fase_processual as f  # noqa: E402
 
 HOJE = date(2026, 12, 3)
 AGORA = datetime(2026, 12, 3, 10, 30, tzinfo=timezone.utc)   # quinta, 7h30 em Belém

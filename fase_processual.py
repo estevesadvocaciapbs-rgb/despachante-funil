@@ -18,8 +18,8 @@ o mais antigo de cada processo, até achar um que decida alguma coisa.
 
 Gasto: no máximo MAX_CHAMADAS chamadas ao EasyJur por rodada e para antes se a folga da hora do plantão ficar pequena.
 O que sobrar fica para o dia seguinte (o estado guarda os andamentos já vistos).
-Desligar: FASE_PROCESSUAL=0 (ou o arquivo estado/fase_processual_desligada). FASE_PROCESSUAL=simulacao lê e relata
-sem gravar nada no EasyJur. Repositório PÚBLICO: log só com contagens; nenhum texto de andamento é guardado.
+Padrão: SIMULAÇÃO (lê e relata sem gravar nada no EasyJur). Gravar de verdade: FASE_PROCESSUAL=1.
+Desligar: FASE_PROCESSUAL=0 (ou o arquivo estado/fase_processual_desligada). Repositório PÚBLICO: log só com contagens; nenhum texto de andamento é guardado.
 """
 import json
 import os
@@ -157,13 +157,14 @@ def pasta_estado():
 
 def modo():
     """'0' (desligado), 'simulacao' ou '1'."""
-    m = (os.environ.get("FASE_PROCESSUAL") or "1").strip().lower()
+    # Começa em simulação (pedido do Dr. Lucas, 03/12/2026): só grava no EasyJur com FASE_PROCESSUAL=1.
+    m = (os.environ.get("FASE_PROCESSUAL") or "simulacao").strip().lower()
     if m in ("0", "nao", "não", "off", "desligado"):
         return "0"
     p = pasta_estado()
     if p and os.path.exists(os.path.join(p, "fase_processual_desligada")):
         return "0"
-    return "simulacao" if m.startswith("simula") else "1"
+    return "1" if m in ("1", "sim", "on", "ligado", "gravar") else "simulacao"
 
 
 def _arquivo():
