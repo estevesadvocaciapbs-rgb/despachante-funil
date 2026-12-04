@@ -1,7 +1,12 @@
 """Controladoria, itens 4, 5 e 6 (pedido do Dr. Lucas em 27/11/2026, feitos em 03/12). Sem IA.
 
-4. Confirmação de protocolo: prazo (agenda PRAZO) concluído no EasyJur sem arquivo novo na pasta do cliente no
-   Drive nem no GED (do processo ou do próprio prazo) vira aviso ao responsável, UMA vez só por prazo.
+4. Confirmação de protocolo: prazo (agenda PRAZO) concluído no EasyJur vira aviso ao responsável, UMA vez só por
+   prazo, quando nada confirma o protocolo. Confirma (pedido do Dr. Lucas, 04/12: petição simples quase nunca vai ao
+   Drive): (a) MOVIMENTAÇÃO do processo no EasyJur, que é onde chegam o push do PJe e as publicações: andamento com
+   "peti" ou "juntad" no texto (Juntada de petição, de manifestação, de recurso...) desde o cadastro do prazo, ou
+   QUALQUER andamento depois do dia da conclusão; (b) arquivo novo na pasta do cliente no Drive; (c) arquivo novo
+   no GED (do processo ou do próprio prazo). Prazo sem processo vinculado: usa o número de processo da descrição
+   ou os processos ativos do cliente (até 3).
    "Arquivo novo" = criado ou editado desde o cadastro do prazo, em qualquer subpasta da pasta do cliente, fora de
    "Docs de Prova" (lá ficam os documentos que o cliente manda). Quem olha o Drive é a ponte do Google Agenda
    (ação "arquivos_desde", versão 3; desde a versão 4 a pasta é achada também pela busca tolerante do Painel,
@@ -207,6 +212,45 @@ def ged_tem_arquivo(ej, modulo, id_modulo, desde):
     return any((_quando_arquivo(a) or desde) >= desde for a in arqs)
 
 
+RE_CNJ = re.compile(r"\b\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}\b")
+MOV_PROTOCOLO = ("peti", "juntad")   # busca do EasyJur no texto do andamento, sem acento e sem maiúsculas
+
+
+def processos_do_prazo(ej, item):
+    """Ids dos processos a conferir: o vinculado; senão o número na descrição; senão os ativos do cliente (até 3)."""
+    if int(item.get("processo") or 0):
+        return [int(item["processo"])]
+    ids = []
+    for num in RE_CNJ.findall(str(item.get("descricao") or ""))[:2]:
+        r = (ej.chamar("list_processos", numero=num, buscar_processos=3, page_size=2) or {}).get("data") or []
+        ids += [p.get("id_processo") or p.get("id") for p in r]
+    if not ids and int(item.get("cliente") or 0):
+        r = (ej.chamar("list_processos", id_cliente=int(item["cliente"]), status="1", page_size=3) or {}).get("data") or []
+        ids += [p.get("id_processo") or p.get("id") for p in r]
+    return [int(i) for i in dict.fromkeys(ids) if i][:3]
+
+
+def movimentacao_confirma(ej, item, desde, conclusao):
+    """True se o processo andou de um jeito que confirma o protocolo (ver o item 4 do topo)."""
+    try:
+        procs = processos_do_prazo(ej, item)
+        ate = (conclusao + timedelta(days=90)).isoformat()
+        for pid in procs:
+            for termo in MOV_PROTOCOLO:
+                r = ej.chamar("list_andamentos", id_processo=pid, conteudo=termo, data_inicio=desde.isoformat(),
+                              data_fim=ate, page_size=1) or {}
+                if r.get("data"):
+                    return True
+            depois = (conclusao + timedelta(days=1)).isoformat()
+            r = ej.chamar("list_andamentos", id_processo=pid, data_inicio=depois, data_fim=ate, page_size=1) or {}
+            if r.get("data"):
+                return True
+    except Exception as erro:
+        if type(erro).__name__ == "OrcamentoEasyJur":
+            raise
+    return False
+
+
 def drive_padrao(nome, desde):
     import agenda_google
     return agenda_google.arquivos_desde(nome, desde)
@@ -218,6 +262,8 @@ def conferir_protocolo(ej, item, drive):
     conclusao = _data(item.get("data_conclusao")) or date.today()
     desde = _data(item.get("data_cadastro")) or conclusao - timedelta(days=30)
     desde = max(desde, conclusao - timedelta(days=60))
+    if movimentacao_confirma(ej, item, desde, conclusao):
+        return "ok"
     nome = _texto(item.get("nome_cliente"))
     resp = None
     if nome:
@@ -258,7 +304,8 @@ def linha_prot(item, situacao):
     obs = (" Também não achei a pasta do cliente no Drive." if situacao == "sem_pasta" else "")
     return (f"• *{cliente}*: {acao}" + (f" (processo {proc})" if proc else "")
             + ("" if acao.endswith("…") and not proc else ".")
-            + f" Foi concluído no EasyJur em {concl:%d/%m}, mas não achei peça nova na pasta do cliente nem no GED."
+            + f" Foi concluído no EasyJur em {concl:%d/%m}, mas não achei juntada de petição nem outra movimentação no"
+            + " processo, nem peça nova na pasta do cliente ou no GED."
             + obs)
 
 
@@ -290,7 +337,8 @@ def mensagem_dia(adv_id, hoje, pubs, escalonadas, prots, nomes):
         blocos.append("🔺 *Paradas há mais de 48 h* (a responsável já foi avisada)\n" + "\n".join(partes))
     if prots:
         blocos.append("📁 *Protocolo a confirmar*\n" + _lista([linha_prot(i, s) for i, s in prots])
-                      + "\n_Se já protocolou, é só salvar a peça na pasta do cliente no Drive."
+                      + "\n_Se já protocolou, a juntada aparece sozinha no processo assim que o tribunal registrar"
+                      + " (ou salve a peça na pasta do cliente no Drive)."
                       + (" Se o prazo foi concluído por engano, me diga que eu reabro." if natural else "")
                       + " Este aviso vem uma vez só._")
     if not blocos:

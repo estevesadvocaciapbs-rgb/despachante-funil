@@ -83,6 +83,19 @@ class FakeEJ:
             return {"data": [dict(prazo(30, FER, None, fatal="2026-11-30"), status="A")], "meta": {"total_pages": 1}}
         if ferr == "list_agenda":
             return {"data": [dict(prazo(31, None, None, fatal="2026-12-07"), status="A")], "meta": {"total_pages": 1}}
+        if ferr == "list_andamentos":
+            # processo 518: tem "Juntada a petição de Manifestação"; 519: só um despacho depois da conclusão
+            if x["id_processo"] == 518 and x.get("conteudo") == "peti":
+                return {"data": [{"id": 1, "data": "2026-11-27"}]}
+            if x["id_processo"] == 519 and not x.get("conteudo") and x["data_inicio"] == "2026-12-03":
+                return {"data": [{"id": 2, "data": "2026-12-03"}]}
+            return {"data": []}
+        if ferr == "list_processos":
+            if x.get("id_cliente") == 77:
+                return {"data": [{"id_processo": 518}]}
+            if x.get("numero") == "0000519-00.2026.5.08.0001":
+                return {"data": [{"id_processo": 519}]}
+            return {"data": []}
         if ferr == "list_ged":
             if x["modulo"] == "agenda" and x["id_modulo"] == 14:
                 return {"data": [{"id": 1, "created_at": "2026-12-02 10:00:00"}]}
@@ -134,6 +147,17 @@ assert ca.conferir_protocolo(ej, CONCLUIDOS[1], drive) == "sem_peca"
 assert ca.conferir_protocolo(ej, CONCLUIDOS[2], drive) == "sem_pasta"
 assert ca.conferir_protocolo(ej, CONCLUIDOS[3], drive) == "ok"            # GED do prazo
 assert ca.conferir_protocolo(ej, CONCLUIDOS[5], drive) == "sem_pasta"     # sem cliente
+# movimentação do processo confirma o protocolo sem Drive nem GED (pedido do Dr. Lucas, 04/12)
+p = prazo(18, DANI, "2026-12-02")                                          # processo 518: juntada de petição
+assert ca.conferir_protocolo(ej, p, drive) == "ok"
+p = dict(prazo(19, DANI, "2026-12-02", proc=0), cliente=77)                # sem processo: acha pelo cliente
+p["processo"] = 0
+assert ca.conferir_protocolo(ej, p, drive) == "ok"
+p = dict(prazo(20, DANI, "2026-12-02"), processo=0, descricao="Peticionar no 0000519-00.2026.5.08.0001")
+assert ca.conferir_protocolo(ej, p, drive) == "ok"                         # despacho depois da conclusão
+p = prazo(21, DANI, "2026-12-02")                                          # processo 521 parado: aviso
+assert ca.conferir_protocolo(ej, p, drive) == "sem_peca"
+assert any(c == "list_andamentos" for c in ej.chamadas)
 
 
 def drive_velha(nome, desde):
