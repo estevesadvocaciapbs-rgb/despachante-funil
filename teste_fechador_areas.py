@@ -525,5 +525,15 @@ fonte = inspect.getsource(d.ofertar)
 ok(fonte.index("avisar_criminal(") < fonte.index("fechador.cuida("),
    "o aviso criminal à Dra. Fernanda tem de vir antes do fechador")
 
+# consulta por área (Dr. Lucas, 04/12): sem custo só no trabalhista e no previdenciário; nunca "gratuita" nem valor
+for _a in ("trabalhista", "previdenciario"):
+    ok("primeira reunião não tem custo" in f.termos_reuniao(_a) and "passa a ser paga" in f.termos_reuniao(_a),
+       f"{_a}: sem a reunião sem custo e a regra da falta")
+for _a in ("civel", "tributario", "familia", "criminal"):
+    ok("pode ser cobrada" in f.termos_reuniao(_a) and "não tem custo" not in f.termos_reuniao(_a),
+       f"{_a}: prometeu reunião sem custo")
+for _a in ("trabalhista", "previdenciario", "civel", "tributario", "familia", "criminal"):
+    ok(not any(x in f.termos_reuniao(_a).lower() for x in ("gratuit", "r$", "reais", "—")), f"{_a}: termo proibido")
+
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)

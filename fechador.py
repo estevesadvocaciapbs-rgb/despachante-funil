@@ -108,10 +108,21 @@ BASICAS = ("situacao", "admissao", "funcao", "provas")
 # Política de falta (Dr. Lucas, reunião de 04/12): a próxima reunião é paga se o cliente faltar sem avisar com pelo
 # menos 2 h de antecedência. Sem valor no texto (o valor é interno) e sem "normalmente os advogados cobram" (comparação
 # de preço, Provimento 205/2021).
+# Por área (Dr. Lucas, 04/12): trabalhista e previdenciário dizem "a primeira reunião não tem custo" (nunca "consulta
+# gratuita") e levam a regra da falta; cível, tributário, família e criminal avisam que, a depender do caso, a consulta
+# pode ser cobrada, sem prometer gratuidade e sem valor. A FAQ claude-faq-19 da Za.Ia segue a mesma regra.
 TERMOS_REUNIAO = ("A reunião reserva um horário da agenda de um dos nossos advogados só para o seu caso, e esta "
                   "primeira reunião não tem custo para você. Só um combinado importante. Se não puder vir, me avise "
                   "com pelo menos 2 horas de antecedência que eu remarco. Se faltar sem avisar, a próxima reunião "
                   "passa a ser paga.")
+TERMOS_REUNIAO_PODE_COBRAR = ("A reunião reserva um horário da agenda de um dos nossos advogados só para o seu caso. "
+                              "A depender do caso, a consulta pode ser cobrada. Se não puder vir, me avise com pelo "
+                              "menos 2 horas de antecedência que eu remarco.")
+AREAS_SEM_CUSTO = ("trabalhista", "previdenciario")
+
+
+def termos_reuniao(area):
+    return TERMOS_REUNIAO if (area or "trabalhista") in AREAS_SEM_CUSTO else TERMOS_REUNIAO_PODE_COBRAR
 RE_ESCOLHE_ZAP = re.compile(r"^\s*(1|um|opcao 1)\b|por aqui|whats|zap|aqui mesmo|pelo chat|por mensagem|por escrito")
 RE_ESCOLHE_REUNIAO = re.compile(r"^\s*(2|dois|opcao 2)\b|reuni|marcar|agendar|video|ligac|pessoalmente|"
                                 r"falar com (a|o)? ?(advogad|doutor|dra)")
@@ -865,9 +876,9 @@ def reuniao(L, motivo, pela_advogada=False, abertura="Claro"):
     """Toda reunião sai com a regra da falta antes dos horários (no-show alto, pedido do Dr. Lucas em 28/11)."""
     if pela_advogada:
         L.annie(f"{L.nome + ', ' + L.adv_a() if L.nome else L.adv_a(True)} quer conversar com você antes de seguir, para "
-                f"entender melhor alguns pontos. {TERMOS_REUNIAO} Já {REUNIAO}.")
+                f"entender melhor alguns pontos. {termos_reuniao(L.area)} Já {REUNIAO}.")
     else:
-        L.annie(f"{abertura}{', ' + L.nome if L.nome else ''}! {TERMOS_REUNIAO} Vou ver quais advogados estão "
+        L.annie(f"{abertura}{', ' + L.nome if L.nome else ''}! {termos_reuniao(L.area)} Vou ver quais advogados estão "
                 f"disponíveis e já {REUNIAO}.")
     L.etiqueta(False)
     _estado.setdefault("reuniao", set()).add(L.tel)
