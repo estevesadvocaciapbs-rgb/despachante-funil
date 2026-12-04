@@ -104,6 +104,7 @@ function doPost(e) {
     if (p.acao === 'resgatar') return saida(resgatar(p));              // versão 8 (04/12): resgate de Mídias
     if (p.acao === 'ver_midia') return saida(verMidia(p));
     if (p.acao === 'limpar_escritorio') return saida(limparEscritorio(p));   // versão 10 (04/12)
+    if (p.acao === 'espelhar') return saida(espelhar(p));            // versão 13 (04/12): agenda do advogado
     if (p.acao === 'teste') return saida({ ok: true, calendario: CALENDARIO, versao: VERSAO });
     return saida({ ok: false, erro: 'ação desconhecida' });
   } catch (err) {
@@ -176,6 +177,66 @@ function criar(p) {
   return { ok: true, id: criado.id, link: link, ja_existia: false, aberta: abrirSala(link) };
 }
 
+/**
+ * Versão 13 (04/12/2026, aprovado pelo Dr. Lucas): compromisso que o Secretário grava no EasyJur também aparece no
+ * Google Agenda do advogado que pediu (agenda_advogado.py). {calendario, marca, op: criar|mover|cancelar,
+ * modo: auto|direto|convite, titulo, inicio, fim, local, descricao}.
+ * direto = grava na agenda do advogado (ela precisa estar compartilhada com esta conta com "Fazer alterações nos
+ * eventos"); convite = grava na agenda do escritório com o advogado convidado; auto = direto e, sem permissão, convite.
+ * A marca (ej<nº da agenda do EasyJur>) fica nas propriedades privadas do evento: não duplica e acha para mover/cancelar.
+ */
+function espelhar(p) {
+  var alvo = String(p.calendario || '').trim().toLowerCase();
+  var marca = String(p.marca || '').trim();
+  if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(alvo)) return { ok: false, erro: 'agenda inválida' };
+  if (!/^[a-z0-9_-]{2,60}$/i.test(marca)) return { ok: false, erro: 'marca inválida' };
+  var modo = ['direto', 'convite'].indexOf(p.modo) >= 0 ? p.modo : 'auto';
+  var op = p.op || 'criar';
+  var achado = acharEspelho(alvo, marca);
+  if (op === 'cancelar') {
+    if (!achado) return { ok: true, feito: 'nada' };
+    Calendar.Events.remove(achado.cal, achado.ev.id, { sendUpdates: achado.cal === alvo ? 'none' : 'all' });
+    return { ok: true, feito: 'cancelado', modo: achado.cal === alvo ? 'direto' : 'convite' };
+  }
+  var quando = { start: { dateTime: p.inicio, timeZone: FUSO }, end: { dateTime: p.fim, timeZone: FUSO } };
+  if (op === 'mover') {
+    if (!achado) return { ok: true, feito: 'nada' };
+    Calendar.Events.patch(quando, achado.cal, achado.ev.id, { sendUpdates: achado.cal === alvo ? 'none' : 'all' });
+    return { ok: true, feito: 'movido', modo: achado.cal === alvo ? 'direto' : 'convite' };
+  }
+  if (achado) return { ok: true, feito: 'ja_existia', id: achado.ev.id, modo: achado.cal === alvo ? 'direto' : 'convite' };
+  var evento = {
+    summary: String(p.titulo || 'Compromisso').slice(0, 200), description: String(p.descricao || '').slice(0, 2000),
+    location: String(p.local || '').slice(0, 300), start: quando.start, end: quando.end,
+    extendedProperties: { private: { espelho: marca, origem: 'secretario' } }
+  };
+  if (modo !== 'convite') {
+    try {
+      var direto = Calendar.Events.insert(evento, alvo, { sendUpdates: 'none' });
+      return { ok: true, feito: 'criado', modo: 'direto', id: direto.id };
+    } catch (err) {
+      if (modo === 'direto') return { ok: false, erro: 'sem permissão na agenda do advogado: ' + String(err).slice(0, 150) };
+    }
+  }
+  evento.attendees = [{ email: alvo }];
+  evento.guestsCanModify = true;
+  var convite = Calendar.Events.insert(evento, CALENDARIO, { sendUpdates: 'all' });
+  return { ok: true, feito: 'criado', modo: 'convite', id: convite.id };
+}
+
+/** Evento com a marca: primeiro na agenda do advogado (se esta conta enxerga), depois na do escritório. */
+function acharEspelho(alvo, marca) {
+  var lugares = [alvo, CALENDARIO];
+  for (var i = 0; i < lugares.length; i++) {
+    try {
+      var itens = Calendar.Events.list(lugares[i], { privateExtendedProperty: 'espelho=' + marca, maxResults: 5 }).items || [];
+      itens = itens.filter(function (ev) { return ev.status !== 'cancelled'; });
+      if (itens.length) return { cal: lugares[i], ev: itens[0] };
+    } catch (err) { /* agenda não compartilhada com esta conta: procura na próxima */ }
+  }
+  return null;
+}
+
 /** Cria a sala pela API do Meet já ABERTA. Devolve a sala ({meetingUri, meetingCode, config}) ou null. */
 function criarSalaAberta() {
   try {
@@ -208,7 +269,7 @@ function criarSalaAberta() {
  * e prova encaminhada por lead que ainda não era cliente se perdia). Mídia de GRUPO (pasta com o número do grupo,
  * 18 dígitos, não telefone) não interessa: vai para a lixeira na limpeza seguinte, de qualquer idade.
  */
-var VERSAO = 12;
+var VERSAO = 13;
 var PASTA_MIDIAS = '1x8EkMbdFFHt8Bl4uF-QRHxi8t9jfbYH8';
 var DIAS_MIDIAS = 30;
 var DIAS_DOCS = 30;

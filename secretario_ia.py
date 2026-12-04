@@ -1048,7 +1048,7 @@ def executar_acao(s, acao, adv, plano_id, ordem):
                                             ini, fim, ficha.get("desc", ""))
             if g and g.get("link"):
                 ficha["local"] = g["link"]
-        frase = agenda_robo.executar(s.ej_cliente(), f"IA{plano_id}", ficha)
+        frase = agenda_robo.executar(s.ej_cliente(), f"IA{plano_id}", ficha, solicitante=adv, zaia=s.zaia)
         return f"EasyJur: {frase}" + (f" · Meet: {ficha['local']}" if acao.get("online") and ficha.get("local") else "")
     if t == "contrato_zapsign":
         import escolha_honorarios

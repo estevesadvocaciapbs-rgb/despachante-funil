@@ -958,8 +958,12 @@ class Execucao:
                            data_fim=dia.isoformat(), hora_inicio=ini, hora_fim=fim or mais_uma_hora(ini),
                            descricao=assunto + " (criado pelo WhatsApp)") or {}
         novo = (r.get("data") or {}).get("id") if isinstance(r, dict) else None
-        extra = (" ℹ️ Gravei só no EasyJur; para o Google Agenda, peça ao assistente em texto livre."
-                 if "google" in norm(linha) else "")
+        import agenda_advogado
+        google = agenda_advogado.depois_da_ficha(
+            {"op": "AGENDA", "tipo": tipo, "data": dia, "hora": ini, "fim": fim or mais_uma_hora(ini), "desc": assunto},
+            f"agenda nº {novo}" if novo else "", self.adv.get("chave"), self.zaia) if novo else ""
+        extra = google or (" ℹ️ Gravei só no EasyJur; para o Google Agenda, peça ao assistente em texto livre."
+                           if "google" in norm(linha) else "")
         self.linhas.append(f"📅 Agendado: {DIAS_SEMANA[dia.weekday()]} {ddmm(dia)} {ini.replace(':', 'h')} — "
                            f"{assunto} ({tipo.lower()}, id {novo}){extra}")
 

@@ -23,6 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 BRT = timezone(timedelta(hours=-3))
 GRUPOS = ["claude-grupo-1", "claude-grupo-17"]
 PRIVADOS = ["5594992048054", "5594991742534", "5524992432455"]
+PRIVADO_DE = {"5594992048054": "danielle", "5594991742534": "fernanda", "5524992432455": "lucas"}
 ADVOGADOS = {344269, 344268, 378457, 354290, 372515}
 TIPOS = {"ATENDIMENTO", "REUNIAO", "AUDIENCIA", "PERICIA", "TAREFA", "COMPROMISSO", "PRAZO", "VIAGEM", "DILIGENCIA"}
 INTERVALO = timedelta(minutes=2)
@@ -193,8 +194,15 @@ def _conflito(ej, adv, dia, hora, fim, menos=None):
     return None
 
 
-def executar(ej, chave, f):
-    """Grava uma ficha; devolve a frase do 🧾. Erro: exceção (a rodada tenta de novo e avisa na 3ª)."""
+def executar(ej, chave, f, solicitante=None, zaia=None, log=print):
+    """Grava uma ficha; devolve a frase do 🧾. Erro: exceção (a rodada tenta de novo e avisa na 3ª).
+    Depois do EasyJur, copia no Google Agenda do advogado que pediu (agenda_advogado, chave AGENDA_ADVOGADO)."""
+    frase = _gravar(ej, chave, f)
+    import agenda_advogado
+    return frase + agenda_advogado.depois_da_ficha(f, frase, solicitante, zaia, log)
+
+
+def _gravar(ej, chave, f):
     marca = f"[{chave} #{f['ordem']}]"
     if f["op"] == "AGENDA":
         for i in _itens_do_dia(ej, f["advogado"], f["data"]):
@@ -286,7 +294,7 @@ def rodada(zaia, easyjur_fn, agora=None, log=print, conversas_lidas=None, dry_ru
                 continue
             try:
                 ej = easyjur_fn()
-                frases = [executar(ej, chave, f) for f in fichas]
+                frases = [executar(ej, chave, f, PRIVADO_DE.get(canal), zaia, log) for f in fichas]
             except Exception as erro:
                 n = _estado["falhas"][chave] = _estado["falhas"].get(chave, 0) + 1
                 log(f"secretário: {chave.split()[0]} falhou ({type(erro).__name__}), tentativa {n}")
