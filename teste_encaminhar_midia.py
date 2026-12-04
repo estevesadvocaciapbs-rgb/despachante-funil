@@ -147,5 +147,38 @@ ok(em.nome_arquivo(m, {"mime": "application/pdf", "nome": "x"}) == "rg frente.pd
 m2 = dict(m, tipo="image", conteudo="")
 ok(em.nome_arquivo(m2, {"mime": "image/jpeg", "nome": "x"}) == "image-ana-0312-1340.jpg", "nome da imagem errado")
 
+# 11. cartão de contato: aparece como cartao-N, vai a outra pessoa só pelo plano ("sim"), com texto + .vcf
+VC = ("BEGIN:VCARD\nVERSION:3.0\nN:Mentorada;Beltrana;;;\nFN:Beltrana Mentorada\n"
+      "TEL;type=CELL;type=VOICE;waid=556599990000:+55 65 9999-0000\nEND:VCARD")
+linha = s.texto_msg({"id": "claude-mensagem-700", "contentType": "VCARD", "content": VC})
+ok("contato_id cartao-700" in linha and "556599990000" not in linha, f"cartão mal mostrado: {linha}")
+DEST_ID, DEST_TEL = "claude-contato-950", "5511988887777"
+s._estado["contatos"][DEST_ID] = {"tel": DEST_TEL, "nome": "Sicrana Suporte"}
+acao = {"tipo": "encaminhar_cartao", "cartao_id": "cartao-700", "contato_id": DEST_ID,
+        "texto": "Ela quer testar o painel."}
+s.validar_acao(S, acao, "lucas")
+desc = s.descrever(acao, "lucas")
+ok("Sicrana Suporte" in desc and "Beltrana Mentorada" in desc and "final 0000" in desc and "testar o painel" in desc,
+   f"descrição do plano errada: {desc}")
+for ruim, motivo in (({"cartao_id": CLI_ID}, "aceitou contato comum como cartão"),
+                     ({"cartao_id": "cartao-999"}, "aceitou cartão inventado"),
+                     ({"contato_id": "cartao-700"}, "aceitou mandar o cartão à própria pessoa")):
+    try:
+        s.validar_acao(S, dict(acao, **ruim), "lucas")
+        ok(False, motivo)
+    except ValueError:
+        pass
+n = len(z.feito)
+r = s.executar_acao(S, acao, "lucas", 1, 1)
+env = [(f, a) for f, a in z.feito[n:] if f.startswith("enviar")]
+ok([f for f, _ in env] == ["enviar_mensagem", "enviar_midia"], f"envios do cartão errados: {env}")
+ok(all(a["numero"] == DEST_TEL and a["assinatura"] == "usuario" for _, a in env), "cartão foi a outro número")
+ok(env[0][1]["texto"].startswith("*Dr. Lucas*:\nEla quer testar o painel.") and "+55 (65) 9999-0000" in env[0][1]["texto"],
+   f"texto do cartão errado: {env[0][1]['texto']!r}")
+vcf = base64.b64decode(env[1][1]["arquivoBase64"]).decode()
+ok(env[1][1]["mimetype"] == "text/vcard" and env[1][1]["nomeArquivo"] == "Beltrana Mentorada.vcf"
+   and "FN:Beltrana Mentorada" in vcf and "waid=556599990000" in vcf, f"arquivo .vcf errado: {env[1][1]}")
+ok("mandado a Sicrana" in r, f"resposta errada: {r}")
+
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)

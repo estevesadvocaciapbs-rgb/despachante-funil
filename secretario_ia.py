@@ -22,6 +22,7 @@ Autocorreção: quando o advogado corrige o secretário, ele grava uma "lição"
 nas instruções dali em diante. Relatório diário às 19h ao Dr. Lucas: pedidos, erros, lições novas e custo.
 """
 
+import base64
 import hashlib
 import json
 import os
@@ -503,7 +504,10 @@ def f_remover_licao(s, adv, a, e, agora):
 
 # ------------------------------------------------------------------ plano (só com o "sim")
 TIPOS_ACAO = ("mensagem_cliente", "compromisso", "tarefa", "etiqueta", "nota", "lancamento", "salvar_contato",
-              "contrato_zapsign", "atualizar_processo", "prazo", "publicacao", "cadastrar_pessoa")
+              "contrato_zapsign", "atualizar_processo", "prazo", "publicacao", "cadastrar_pessoa", "encaminhar_cartao")
+# encaminhar_cartao (04/12, pedido do Dr. Lucas): o cartão de contato que chegou numa conversa vai a outra pessoa. A API
+# da Za.Ia não manda cartão nativo do WhatsApp (testado: .vcf chega como documento), então vão o arquivo .vcf (no
+# celular, tocar nele abre "adicionar contato") e uma linha com nome e telefone. Sai só com o "sim" (vai a terceiro).
 # cadastrar_pessoa (04/12, queixa da Dra. Fernanda): "cadastra no EasyJur" cria a PESSOA no EasyJur (create_pessoa).
 # Antes não havia essa ação e o pedido caía em salvar_contato/tarefa, que são da Za.Ia.
 PAPEIS_PESSOA = ("cliente", "lead", "fornecedor", "parte_adversa", "advogado_adverso", "correspondente", "outros")
@@ -953,6 +957,13 @@ def validar_acao(s, acao, adv, acoes=()):
         p = (s.ej("get_processo", processo_id=int(acao["processo_id"])) or {}).get("data") or {}
         if not p:
             raise ValueError("processo não encontrado no EasyJur")
+    elif t == "encaminhar_cartao":
+        c = contato_info(s, acao.get("cartao_id") or "")
+        if not c.get("cartao"):
+            raise ValueError("cartao_id tem de ser um cartão de contato (contato_id cartao-N que apareceu na conversa)")
+        d = contato_info(s, acao["contato_id"])
+        if d["tel"] == c["tel"]:
+            raise ValueError("o destino é a própria pessoa do cartão")
     elif t in ("etiqueta", "nota"):
         contato_info(s, acao["contato_id"])
         if t == "etiqueta" and not acao.get("etiqueta"):
@@ -1037,6 +1048,12 @@ def descrever(acao, adv):
             quando = f" em {_quando(acao['quando']).astimezone(BRT):%d/%m às %H:%M}"
         por = "você" if assina(acao, adv) == adv else ADVS[assina(acao, adv)]["nome"]
         return f"Mandar a *{nome}*{quando}, assinado por {por}:\n   _\"{acao['texto'].strip()}\"_"
+    if t == "encaminhar_cartao":
+        c = _estado["contatos"].get(acao["cartao_id"], {})
+        por = "você" if assina(acao, adv) == adv else ADVS[assina(acao, adv)]["nome"]
+        extra = f", com a mensagem:\n   _\"{acao['texto'].strip()}\"_" if (acao.get("texto") or "").strip() else ""
+        return (f"Mandar a *{nome}* o cartão de contato de *{c.get('nome') or 'sem nome'}* (final {c.get('tel', '')[-4:]}), "
+                f"assinado por {por}{extra}")
     if t == "compromisso":
         op = acao.get("op") or "novo"
         quem = ADVS.get(acao.get("advogado") or adv, {}).get("nome") or (acao.get("advogado") or "").title()
@@ -1141,6 +1158,8 @@ def executar_acao(s, acao, adv, plano_id, ordem):
             return (f"⚠️ não saiu agora para {c['nome'] or acao.get('nome') or 'o cliente'}: " +
                     ("está na lista Não contatar" if r.get("bloqueado") else "fora do horário/teto, sai sozinha depois"))
         return f"mensagem a {c['nome'] or acao.get('nome') or 'cliente'} na fila de envio"
+    if t == "encaminhar_cartao":
+        return encaminhar_cartao(s, acao, adv)
     if t == "compromisso":
         import agenda_robo
         ficha = agenda_robo.ler_ficha(1, linha_ficha(acao, adv))
@@ -1210,6 +1229,37 @@ def executar_acao(s, acao, adv, plano_id, ordem):
         return f"etiqueta {'retirada' if acao.get('acao') == 'tirar' else 'colocada'}"
     s.zaia.chamar("salvar_nota_contato", contatoId=acao["contato_id"], conteudo=acao["texto"][:4900], visivelIa=True)
     return "nota salva no contato"
+
+
+def tel_legivel(tel):
+    t = re.sub(r"\D", "", tel or "")
+    if t.startswith("55") and len(t) in (12, 13):
+        return f"+55 ({t[2:4]}) {t[4:-4]}-{t[-4:]}"
+    return "+" + t
+
+
+def vcard(nome, tel):
+    """vCard limpo (só nome e telefone), refeito a partir do cartão recebido."""
+    nome = re.sub(r"[\r\n;]", " ", nome or "Contato").strip() or "Contato"
+    return (f"BEGIN:VCARD\r\nVERSION:3.0\r\nN:;{nome};;;\r\nFN:{nome}\r\n"
+            f"TEL;type=CELL;waid={tel}:{tel_legivel(tel)}\r\nEND:VCARD\r\n").encode("utf-8")
+
+
+def encaminhar_cartao(s, acao, adv):
+    c, d = contato_info(s, acao["cartao_id"]), contato_info(s, acao["contato_id"])
+    nome_c, nome_d = c.get("nome") or "Contato", d.get("nome") or acao.get("nome") or "contato"
+    texto = f"{ADVS[assina(acao, adv)]['assinatura']}\n"
+    if (acao.get("texto") or "").strip():
+        texto += acao["texto"].strip() + "\n\n"
+    texto += f"📇 Contato: *{nome_c}*, {tel_legivel(c['tel'])}"
+    r = s.zaia.chamar("enviar_mensagem", numero=d["tel"], texto=texto, assinatura="usuario") or {}
+    if isinstance(r, dict) and (r.get("bloqueado") or r.get("adiado")):
+        return (f"⚠️ não saiu agora para {nome_d}: " +
+                ("está na lista Não contatar" if r.get("bloqueado") else "fora do horário/teto, sai sozinha depois"))
+    arq = re.sub(r"[^\w .-]", "", nome_c).strip()[:60] or "contato"
+    s.zaia.chamar("enviar_midia", numero=d["tel"], arquivoBase64=base64.b64encode(vcard(nome_c, c["tel"])).decode(),
+                  mimetype="text/vcard", nomeArquivo=f"{arq}.vcf", assinatura="usuario")
+    return f"cartão de {nome_c} mandado a {nome_d} (texto + arquivo .vcf)"
 
 
 def atualizar_processo(s, acao, adv):
@@ -1346,7 +1396,10 @@ COMO VOCÊ TRABALHA
   "[cartão de contato] Nome · final 1234 · contato_id cartao-N". Esse contato_id serve para mensagem_cliente e para
   salvar_contato (salvar na Za.Ia; use o nome do cartão, ou um nome mais completo se a conversa mostrar). Para falar com
   alguém de um cartão, proponha salvar_contato e mensagem_cliente no mesmo plano. Nunca diga que não vê o número: ele
-  existe, só não é mostrado a você.
+  existe, só não é mostrado a você. Para MANDAR o cartão a outra pessoa ("envia esse contato para a Fulana"), ache quem
+  recebe com buscar_contato e proponha encaminhar_cartao (cartao_id = o cartao-N, contato_id = quem recebe) e, se ele
+  pediu para dizer algo junto, ponha no campo texto dessa ação (não faça mensagem_cliente separada). Vai o arquivo do
+  contato e uma linha com nome e telefone. Nunca para grupo.
 - CLIENTE: ache primeiro com buscar_contato (Za.Ia) para ter o contato_id; para processos, ache a pessoa no EasyJur
   (pessoa_easyjur) e use processos_do_cliente. Ao contar como está um processo, diga em linguagem simples: em que fase está,
   o último andamento relevante (com data) e o próximo passo/evento, se houver.
@@ -1498,7 +1551,7 @@ QUEM = {"type": "string", "enum": ["lucas", "danielle", "fernanda", "thalyta", "
 ADV3 = {"type": "string", "enum": ["lucas", "danielle", "fernanda"]}
 ACAO = {"type": "object", "additionalProperties": False, "required": ["tipo"], "properties": {
     "tipo": {"type": "string", "enum": list(TIPOS_ACAO)},
-    "contato_id": S, "texto": S, "quando": S,
+    "contato_id": S, "texto": S, "quando": S, "cartao_id": S,
     "op": {"type": "string", "enum": ["novo", "remarcar", "desmarcar"]},
     "tipo_agenda": {"type": "string", "enum": list(TIPOS_AGENDA)},
     "advogado": QUEM, "advogado2": QUEM, "data": S, "hora": S, "fim": S,
@@ -1567,6 +1620,7 @@ FERRAMENTAS = [
                 "fim?, cliente_pessoa_id ou cliente_nome_completo?, processo_id?, local?, descricao, online?, agenda_id? ou "
                 "data_antiga+hora_antiga para remarcar/desmarcar); tarefa(responsavel, titulo, descricao?, prazo?, "
                 "contato_id?) [kanban da Za.Ia]; etiqueta(contato_id, etiqueta, acao); nota(contato_id, texto); salvar_contato(contato_id do cartão, nome?, etiqueta?) [Za.Ia]; "
+                "encaminhar_cartao(cartao_id = o cartao-N, contato_id = quem recebe, texto?, advogado?); "
                 "cadastrar_pessoa(nome completo, fisica_juridica?, papel?, contato_id?, email?, observacoes?) [EasyJur]; "
                 "contrato_zapsign(contrato_id, honorarios_iniciais, honorarios_exito, objeto, fases, areas?); "
                 "atualizar_processo(processo_id, fase?, arquivar?, encerramento?, nota?); "
