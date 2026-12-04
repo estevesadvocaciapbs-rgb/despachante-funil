@@ -105,6 +105,7 @@ function doPost(e) {
     if (p.acao === 'ver_midia') return saida(verMidia(p));
     if (p.acao === 'limpar_escritorio') return saida(limparEscritorio(p));   // versão 10 (04/12)
     if (p.acao === 'espelhar') return saida(espelhar(p));            // versão 13 (04/12): agenda do advogado
+    if (p.acao === 'midia_da_mensagem') return saida(midiaDaMensagem(p));   // versão 14 (04/12): encaminhar mídia
     if (p.acao === 'teste') return saida({ ok: true, calendario: CALENDARIO, versao: VERSAO });
     return saida({ ok: false, erro: 'ação desconhecida' });
   } catch (err) {
@@ -269,7 +270,7 @@ function criarSalaAberta() {
  * e prova encaminhada por lead que ainda não era cliente se perdia). Mídia de GRUPO (pasta com o número do grupo,
  * 18 dígitos, não telefone) não interessa: vai para a lixeira na limpeza seguinte, de qualquer idade.
  */
-var VERSAO = 13;
+var VERSAO = 14;
 var PASTA_MIDIAS = '1x8EkMbdFFHt8Bl4uF-QRHxi8t9jfbYH8';
 var DIAS_MIDIAS = 30;
 var DIAS_DOCS = 30;
@@ -867,4 +868,80 @@ function limparEscritorio(p) {
     saiu.push({ id: id, nome: a.getName(), criado: a.getDateCreated().toISOString() });
   });
   return { ok: true, vistos: arquivos.length, escritorio: saiu, simulado: p.simular === true };
+}
+
+/**
+ * Versão 14 (04/12/2026), pedido do Dr. Lucas: o Secretário encaminha ao advogado o áudio, a foto ou o documento de
+ * uma conversa de cliente. A API da Za.Ia não deixa baixar a mídia (o link dela pede o login do painel), mas a
+ * integração do Google Drive da Za.Ia guarda TODA mídia em "Mídias - Whatsapp" › telefone (ou ela já foi movida para
+ * a pasta do cliente em Processos). midia_da_mensagem {tel, t (hora ISO da mensagem na Za.Ia), tipo audio|image|
+ * video|document} acha o arquivo pela hora: o nome que a Za.Ia dá ("Audio_<telefone>_<milissegundos>.ogg") traz a hora
+ * exata; sem ela, vale a hora de criação no Drive. Devolve o arquivo em base64 até 5 MB (limite de envio da Za.Ia).
+ * Só LÊ: nunca move, renomeia nem apaga.
+ */
+var LIMITE_MIDIA = 5 * 1024 * 1024;
+
+function tipoDoMime(m) {
+  if (/^audio\//.test(m)) return 'audio';
+  if (/^image\//.test(m)) return 'image';
+  if (/^video\//.test(m)) return 'video';
+  return 'document';
+}
+
+function arquivoEmProcessos(a) {
+  var pais = a.getParents();
+  while (pais.hasNext()) {
+    var pasta = pais.next();
+    if (dentroDeProcessos(pasta)) return true;
+    var cima = pasta.getParents();   // Docs de Prova › subpasta: a pasta do cliente fica mais acima
+    while (cima.hasNext()) { if (dentroDeProcessos(cima.next())) return true; }
+  }
+  return false;
+}
+
+function midiaDaMensagem(p) {
+  var tel = soDigitos(p.tel), t = new Date(p.t).getTime();
+  if (tel.length < 10 || tel.length > 13 || isNaN(t)) return { ok: false, erro: 'telefone ou hora inválidos' };
+  var vistos = {}, cands = [];
+  var olhar = function (a) {
+    var id = a.getId();
+    if (vistos[id] || a.isTrashed()) return;
+    vistos[id] = 1;
+    if (p.tipo && tipoDoMime(a.getMimeType()) !== p.tipo) return;
+    var carimbo = (a.getName().match(/_(\d{13})\./) || [])[1], dif;
+    if (carimbo) {
+      dif = Math.abs(Number(carimbo) - t);
+      if (dif > 120e3) return;
+    } else {
+      var c = a.getDateCreated().getTime() - t;
+      if (c < -60e3 || c > 15 * 60e3) return;
+      dif = Math.abs(c) + 1;
+    }
+    cands.push({ a: a, dif: dif });
+  };
+  var varrer = function (pasta, nivel) {
+    var arqs = pasta.getFiles();
+    while (arqs.hasNext()) olhar(arqs.next());
+    if (nivel >= 4) return;
+    var subs = pasta.getFolders();
+    while (subs.hasNext()) varrer(subs.next(), nivel + 1);
+  };
+  var midias = DriveApp.getFolderById(PASTA_MIDIAS).getFoldersByName(tel);
+  while (midias.hasNext()) varrer(midias.next(), 1);
+  if (!cands.length) {
+    pastaDoTelefone({ tel: tel }).pastas.forEach(function (c) { varrer(DriveApp.getFolderById(c.id), 1); });
+  }
+  if (!cands.length) {   // movido para pasta sem o telefone na descrição: o nome dado pela Za.Ia traz o telefone
+    var it = DriveApp.searchFiles('title contains "' + tel + '" and trashed = false');
+    for (var n = 0; it.hasNext() && n < 300; n++) {
+      var a = it.next();
+      if (deMidias(a) || arquivoEmProcessos(a)) olhar(a);
+    }
+  }
+  if (!cands.length) return { ok: true, achou: false };
+  cands.sort(function (x, y) { return x.dif - y.dif; });
+  var arq = cands[0].a, tamanho = arq.getSize();
+  if (tamanho > LIMITE_MIDIA) return { ok: true, achou: true, grande: true, tamanho: tamanho, nome: arq.getName() };
+  return { ok: true, achou: true, nome: arq.getName(), mime: arq.getMimeType(), tamanho: tamanho,
+           base64: Utilities.base64Encode(arq.getBlob().getBytes()) };
 }

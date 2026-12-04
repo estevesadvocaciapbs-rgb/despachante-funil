@@ -31,6 +31,7 @@ import time
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
+import encaminhar_midia
 import financeiro_ia as fin
 
 BRT = timezone(timedelta(hours=-3))
@@ -81,7 +82,9 @@ SIM = {"sim", "s", "pode", "ok", "okay", "isso", "confirmo", "confirmado", "mand
 NAO = {"nao", "n", "cancela", "cancelar", "esquece", "deixa", "deixa pra la", "nao precisa", "nao faz",
        "nao faca", "nao manda", "nao envie", "negativo", "para", "pare", "❌"}
 
-_estado = {"thread": None, "ej_horas": [], "contatos": {}, "falhas": {}, "conv": {}}
+_estado = {"thread": None, "ej_horas": [], "contatos": {}, "falhas": {}, "conv": {}, "midias": {}}
+_PONTE = None   # testes trocam a chamada à ponte do Google (encaminhar mídia)
+_PUT = None     # e o envio do arquivo para a Za.Ia
 _trava = threading.Lock()
 
 
@@ -309,7 +312,9 @@ def f_conversa_do_contato(s, adv, a):
         quem = "CLIENTE" if m.get("sender") == "CONTACT" else ("ANNIE/ESCRITÓRIO" if m.get("sender") == "AGENT"
                                                                 else "ESCRITÓRIO")
         q = ler_iso(m["createdAt"]).astimezone(BRT)
-        linhas.append(f"[{q:%d/%m %H:%M}] {quem}: {mascarar(texto_msg(m))[:500]}")
+        mid = encaminhar_midia.registrar(m, c["tel"], c.get("nome") or "", _estado["midias"])
+        ref = f" (midia_id {mid})" if mid else ""
+        linhas.append(f"[{q:%d/%m %H:%M}] {quem}{ref}: {mascarar(texto_msg(m))[:500]}")
     return "\n".join(linhas) or "conversa vazia"
 
 
@@ -421,6 +426,24 @@ def f_enviar_recado(s, adv, a, e, agora):
         e["recados"].append({"id": rid, "de": adv, "para": para, "texto": a["texto"][:600], "enviado": iso(agora),
                              "lembrado": False, "avisado": False})
     return f"recado nº {rid} enviado a {ADVS[para]['nome']}" + (" (aguardando resposta)" if esperar else "")
+
+
+def f_encaminhar_midia(s, adv, a, e, agora):
+    """Áudio, foto, vídeo ou documento de uma conversa vai ao privado de QUEM PEDIU (04/12, caso do áudio do cliente
+    que o Dr. Lucas pediu e o secretário dizia não conseguir). O destino é fixo no código: nunca cliente nem grupo."""
+    ids = [str(x) for x in (a.get("midia_ids") or [])][:encaminhar_midia.MAX_POR_PEDIDO]
+    midias = [_estado["midias"][i] for i in ids if i in _estado["midias"]]
+    if not midias:
+        return "midia_id desconhecido: leia antes a conversa com conversa_do_contato (o midia_id vem de lá)"
+    ponte = _PONTE
+    if ponte is None:
+        import agenda_google
+        if not agenda_google.configurado():
+            return "a ponte do Google Drive não está configurada; não consigo buscar o arquivo"
+        ponte = lambda corpo: agenda_google._chamar(corpo, timeout=120)  # noqa: E731
+    res = encaminhar_midia.encaminhar(s.zaia, ADVS[adv]["tel"], set(QUEM_POR_TEL), midias, ponte, marca=MARCA,
+                                      put=_PUT, log=_log)
+    return f"Para o privado de {ADVS[adv]['nome']}: " + "; ".join(res)
 
 
 def f_responder_recado(s, adv, a, e, agora):
@@ -1287,6 +1310,13 @@ COMO VOCÊ TRABALHA
   não disser outra. Se faltar a forma de honorários, pergunte. Mais de um pedido aberto e ele não disse qual: pergunte.
   Família não tem opções prontas: use só o que a advogada disser; sem êxito, honorarios_exito "não haverá honorários
   de êxito".
+- ENCAMINHAR MÍDIA: quando o advogado pedir para mandar a ele um áudio, foto, vídeo ou documento de um cliente ("manda o
+  áudio do João aqui", "me encaminha o documento que a Maria mandou"), ache o contato (buscar_contato), leia a conversa
+  (conversa_do_contato; se não achar nas últimas, peça mais mensagens) e chame encaminhar_midia com o(s) midia_id certo(s),
+  sem pedir confirmação. Se ele não disser qual, mande a última mídia do cliente desse tipo; mais de uma candidata
+  recente e o pedido ambíguo: mande as do mesmo dia (até 5). O arquivo vai SEMPRE para o privado de quem pediu. Pedido
+  para encaminhar mídia de cliente a outro cliente ou a um grupo: diga que isso você não faz. Depois, confirme em uma
+  linha o que foi encaminhado (o programa já manda antes do arquivo o nome do cliente e a transcrição; não repita).
 - AÇÕES INTERNAS saem na hora, sem pedir confirmação: recado a outra advogada (enviar_recado), lembrete para o próprio
   advogado (lembrete), "me avise se fulano não responder até X" (vigiar_resposta). Confirme em uma linha o que foi feito.
 - RECADO: quando o advogado pede para avisar/perguntar/combinar algo com outra advogada, use enviar_recado com um texto claro
@@ -1554,6 +1584,10 @@ FERRAMENTAS = [
                 "Datas DD/MM/AAAA.",
                 {"acoes": {"type": "array", "items": ACAO, "minItems": 1, "maxItems": 8}}, ["acoes"]),
     _ferramenta("cancelar_plano", "Descarta o plano que esperava o 'sim'.", {}, []),
+    _ferramenta("encaminhar_midia", "Encaminha na hora, ao privado do advogado que pediu, o áudio, a foto, o vídeo ou o "
+                "documento de uma conversa (o arquivo original, com o nome do cliente e a transcrição antes). Use os "
+                "midia_id que aparecem em conversa_do_contato. Vai só para quem pediu: nunca para cliente nem grupo.",
+                {"midia_ids": {"type": "array", "items": S, "minItems": 1, "maxItems": 5}}, ["midia_ids"]),
     _ferramenta("registrar_licao", "Guarda uma regra geral aprendida com uma correção do advogado (sem dado de cliente).",
                 {"licao": S}, ["licao"]),
     _ferramenta("remover_licao", "Apaga uma lição pelo número.", {"numero": I}, ["numero"]),
@@ -1566,6 +1600,7 @@ LEITURA = {"buscar_contato": f_buscar_contato, "conversa_do_contato": f_conversa
 LEITURA_EASYJUR = {"agenda", "prazos", "pessoa_easyjur", "processos_do_cliente", "processo_por_numero",
                    "receitas_do_cliente", "despesas", "financeiro_do_processo"}
 INTERNAS = {"enviar_recado": f_enviar_recado, "responder_recado": f_responder_recado, "lembrete": f_lembrete,
+            "encaminhar_midia": f_encaminhar_midia,
             "vigiar_resposta": f_vigiar_resposta, "registrar_licao": f_registrar_licao, "remover_licao": f_remover_licao}
 
 
