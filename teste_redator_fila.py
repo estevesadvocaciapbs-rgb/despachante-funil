@@ -1,4 +1,4 @@
-"""Testes do gatilho do Redator trabalhista, lado do despachante (dados fictícios; 04/12/2026, D74)."""
+"""Testes do gatilho do Redator trabalhista, lado do despachante (dados fictícios; 04/12/2026, D80)."""
 import json
 import os
 import tempfile
