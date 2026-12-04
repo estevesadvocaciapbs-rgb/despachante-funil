@@ -148,22 +148,11 @@ def em_teste_do_fechador(m, quem):
     return bool(fechador and d and hasattr(d, "ler_iso") and fechador.no_teste(m.get("createdAt"), d))
 
 
-RE_RESPOSTA_REDATOR = re.compile(r"^\W*RT\s*(?:n[º°o.]?\s*)?\d{1,6}\b", re.I)
-
-
-def resposta_ao_redator(texto):
-    """Resposta da Dra. Danielle ao briefing do Redator trabalhista ("RT 123 ok", "RT 123: tirar dano moral").
-    Quem lê é a rotina do Redator na nuvem (D85, 04/12/2026); o secretário não age sobre ela."""
-    return bool(RE_RESPOSTA_REDATOR.match(texto or ""))
-
-
 def pedido_no_privado(m, quem):
     if m.get("sender") != "CONTACT":
         return False
     if em_teste_do_fechador(m, quem):
         return False  # resposta do Dr. Lucas no teste do fechador, não pedido ao Secretário
-    if resposta_ao_redator(m.get("content")):
-        return False  # resposta ao briefing do Redator: é da rotina na nuvem (D85)
     tipo = m.get("contentType")
     if tipo in ("IMAGE", "DOCUMENT", "PTT", "AUDIO"):
         return True  # comprovante, documento ou áudio transcrito: precisa de IA

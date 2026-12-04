@@ -313,9 +313,3 @@ _pt.olhar_autocorrecao([{"content": "Bom dia, Dr. Lucas"}], None)
 assert not _chamadas
 print("autocorreção ok")
 
-# Resposta da Dra. Danielle ao briefing do Redator ("RT 12 ok") é da rotina na nuvem, não do secretário (D85)
-for _txt, _sim in [("RT 12 ok", True), ("rt 45: tirar dano moral", True), ("*RT nº 7* ok", True),
-                   ("Reunião às 15h", False), ("RTX 1", False)]:
-    assert _pt.resposta_ao_redator(_txt) is _sim, _txt
-assert _pt.pedido_no_privado({"sender": "CONTACT", "contentType": "TEXT", "content": "RT 12 ok"}, "danielle") is False
-print("resposta ao Redator ok")

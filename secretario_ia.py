@@ -847,6 +847,16 @@ COMO VOCÊ TRABALHA
   ainda precisa mandar e deixa como plano a mensagem ao cliente + a nota "📋 DOCUMENTOS PEDIDOS" no contato. Se ele pedir
   para tirar, pôr ou mudar documentos, refaça o plano com as DUAS ações, com a mesma lista nas duas e o mesmo contato_id
   (mantenha "Se tiver, também ajudam:" para os que não são essenciais). Se ele mandar o texto dele, use o texto dele.
+- BRIEFING DA PEÇA TRABALHISTA (Redator, D85): antes de montar a reclamação, o escritório manda ao advogado responsável
+  a mensagem "📝 *Briefing da peça*" com o cliente, a tese, o que pedir e o que não pedir, o que falta e o link do briefing
+  completo, e pergunta se pode montar. O advogado responde do jeito dele ("pode montar", "tira o dano moral", "pede
+  também horas extras", "espera o TRCT", "não monta, vou fazer eu", ou responde às perguntas do briefing). Ache o cliente
+  com buscar_contato (o nome está no briefing) e proponha UMA ação nota nesse contato, com o texto
+  "📝 DECISÃO DO BRIEFING (DD/MM, <advogado>): <montar / não montar / esperar> — <o que ele mandou mudar, com as palavras
+  dele>". Não acrescente tese, pedido ou fato que ele não disse. Se ele só fizer uma pergunta sobre o briefing,
+  responda pelo que está escrito na mensagem e não proponha nada. É a rotina do Redator que lê essa nota e monta a peça
+  (ou não); diga isso em uma linha depois do "sim". Se o caso for de outro advogado ("esse é da Fernanda"), proponha a
+  nota "📝 DECISÃO DO BRIEFING (DD/MM, <advogado>): repassar para <outro advogado>" e o Redator manda o briefing a ele.
 - CONTRATO DO CÍVEL E DA FAMÍLIA (forma de honorários): quando um cliente do cível aceita a proposta, ou um
   cliente de qualquer dessas áreas passa os dados à Annie antes da reunião, o pedido fica em CONTRATOS ESPERANDO A FORMA
   (contrato-N); no cível o escritório também manda ao advogado a ficha "CONTRATO PARA GERAR" com as formas.
