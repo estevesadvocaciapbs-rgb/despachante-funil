@@ -2518,6 +2518,12 @@ def main():
         hesitacao.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__])
     except Exception as erro:
         log(f"aviso de lead em dúvida falhou: {type(erro).__name__}")
+    try:  # Annie repetindo o passo: conclui a tarefa repetida, pausa a IA no contato, cancela agendada repetida (03/12)
+        import annie_repete
+        annie_repete.rodada(zaia, conversas, tarefas, pendentes, datetime.now(timezone.utc), contagem,
+                            sys.modules[__name__])
+    except Exception as erro:
+        log(f"vigia da Annie repetindo falhou: {type(erro).__name__}")
     try:  # tarefa sem o raciocínio da IA e briefing repetido juntado na primeira (04/11)
         import tarefas_limpas
         tarefas_limpas.rodada(zaia, tarefas, contagem, log, DRY_RUN)
