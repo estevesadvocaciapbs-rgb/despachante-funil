@@ -260,6 +260,19 @@ def freio_zaia(ferramenta, agora=None, dormir=None):
     return espera
 
 
+
+def data_hora_utc(texto):
+    """'2026-12-07T08:15:00-03:00' -> '2026-12-07T11:15:00.000Z'. A Za.Ia passou a recusar o fuso -03:00 no
+    agendar_mensagem em 04/12/2026 ('Invalid datetime'): toda a mensagem única e as partes agendadas saíram soltas.
+    Sem fuso, entende como horário de Belém. Texto que não é data segue como veio."""
+    try:
+        dt = datetime.fromisoformat(texto.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return texto
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone(timedelta(hours=-3)))
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
 class MCP:
     def __init__(self, url, token, nome):
         token = re.sub(r"^\s*(bearer\s+)?", "", token or "", flags=re.I).strip().strip('"\'')
@@ -327,6 +340,8 @@ class MCP:
 
     def chamar_cru(self, ferramenta, **args):
         args = {k: v for k, v in args.items() if v is not None}
+        if isinstance(args.get("dataHora"), str):  # a Za.Ia só aceita horário em UTC ("Z"); "-03:00" é recusado (04/12)
+            args["dataHora"] = data_hora_utc(args["dataHora"])
         for k in ("mensagem", "texto"):
             if ferramenta.startswith(("agendar_mensagem", "enviar_mensagem")) and isinstance(args.get(k), str):
                 args[k] = sem_nome_vazio(dia_da_semana_certo(args[k]))
@@ -2644,6 +2659,11 @@ def main():
             matinal.juntar(zaia, datetime.now(timezone.utc), contagem)
         except Exception as erro:
             log(f"mensagem única (manhã ou fim do dia) falhou: {type(erro).__name__}")
+        try:  # rede de segurança das pendências (04/12): sem relatório no privado até 18h45, vai a versão simples
+            import pendencias_rede
+            pendencias_rede.rodada(zaia, datetime.now(timezone.utc), contagem)
+        except Exception as erro:
+            log(f"rede das pendências falhou: {type(erro).__name__}")
         try:  # pauta da reunião de sexta: pedido na quinta 17h, reunião no EasyJur, pauta às 8h de sexta (29/10)
             import pauta
             pauta.rodada(zaia, easyjur_fn, lidas, datetime.now(timezone.utc), log)
