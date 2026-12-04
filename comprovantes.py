@@ -124,6 +124,13 @@ def rodada(zaia, agora, contagem, d, acordar_financeiro=None):
         if marca(m) in ja:
             _estado["avisados"].add(m["id"])
             continue
+        valor = re.search(r"R\$\s*([\d.]+,\d{2})", m.get("content") or "")
+        if valor:  # mesmo pagamento já avisado pelo e-mail do Asaas (ou outro aviso): não repete (03/12)
+            import asaas_pagos
+            if asaas_pagos.mesmo_pagamento(grupo, nome, valor.group(1), agora):
+                _log("comprovante do mesmo pagamento já avisado no grupo (mesmo valor e nome): não repete")
+                _estado["avisados"].add(m["id"])
+                continue
         hora = d.ler_iso(m["createdAt"]).astimezone(d.BRT)
         fala = next((t for t in perto if t.strip() and not t.startswith("[")), "")
         texto = (f"{TITULO} — {nome} ({tel})*\n"

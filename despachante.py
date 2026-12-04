@@ -2479,6 +2479,14 @@ def main():
                             None if DRY_RUN else porteiro.avisar_financeiro)
     except Exception as erro:
         log(f"comprovantes falhou: {type(erro).__name__}: {erro}")
+    try:  # cobrança paga no Asaas (e-mail "para mim"): mesmo aviso 🧾 do comprovante, sem duplicar (03/12)
+        import agenda_google
+        import asaas_pagos
+        import porteiro
+        asaas_pagos.rodada(zaia, agenda_google.emails_asaas, datetime.now(timezone.utc), contagem,
+                           sys.modules[__name__], None if DRY_RUN else porteiro.avisar_financeiro)
+    except Exception as erro:
+        log(f"asaas falhou: {type(erro).__name__}: {erro}")
     try:  # lead que chegou pelo anúncio (mensagem pronta ou "vi o anúncio"): etiqueta Tráfego Pago (13/11)
         import origem_trafego
         origem_trafego.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__], DRY_RUN)

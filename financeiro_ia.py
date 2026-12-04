@@ -760,7 +760,10 @@ def contexto_grupo(msgs, novas, quem, e, agora, aviso=False):
               "CANAL: grupo de WhatsApp \"Financeiro Escritório\" (os três advogados). Aqui você só trata financeiro "
               "e só propõe ações do tipo lancamento. Qualquer um dos três aprova com 'sim'.",
               ("NOVIDADE: aviso automático de COMPROVANTE DE CLIENTE (não é pedido de advogado): confira o cadastro e "
-               "as receitas em aberto e proponha a baixa ou a receita." if aviso
+               "as receitas em aberto e proponha a baixa ou a receita. O mesmo pagamento pode chegar duas vezes (e-mail do "
+               "Asaas e foto do comprovante no WhatsApp): se a conversa do grupo já tiver aviso, ficha ou baixa do mesmo "
+               "cliente com o mesmo valor, ou se a parcela já estiver PAGA no EasyJur, não proponha nada de novo; "
+               "responda só que é o mesmo pagamento e cite a ficha ou a receita." if aviso
                else f"Quem escreveu: {sec.ADVS[quem]['nome']} (chave '{quem}')."), ""]
     plano = e["planos"].get("grupo")
     if plano:

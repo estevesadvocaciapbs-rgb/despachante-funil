@@ -92,3 +92,11 @@ def distribuicoes(dias=5):
     if not (url and os.environ.get("GOOGLE_AGENDA_CHAVE")):
         return None
     return _chamar({"acao": "distribuicoes", "dias": dias}, timeout=120, url=url).get("mensagens", [])
+
+def emails_asaas(dias=3):
+    """E-mails do Asaas (cobrança paga) no Gmail do escritório, pela mesma Ponte Gmail (ação 'asaas', 03/12).
+    [{'id','quando','assunto','texto'}] ou None sem ponte. Ponte antiga (sem a ação) levanta RuntimeError."""
+    url = os.environ.get("GOOGLE_GMAIL_URL")
+    if not (url and os.environ.get("GOOGLE_AGENDA_CHAVE")):
+        return None
+    return _chamar({"acao": "asaas", "dias": dias}, timeout=120, url=url).get("mensagens", [])
