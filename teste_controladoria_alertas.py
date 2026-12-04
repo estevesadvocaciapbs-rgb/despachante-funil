@@ -94,10 +94,12 @@ class FakeEJ:
         if ferr == "list_agenda":
             return {"data": [dict(prazo(31, None, None, fatal="2026-12-07"), status="A")], "meta": {"total_pages": 1}}
         if ferr == "list_andamentos":
-            # processo 518: tem "Juntada a petição de Manifestação"; 519: só um despacho depois da conclusão
+            # processo 518: tem "Juntada a petição de Manifestação"; 519: "Juntado(a) o(a) recurso";
+            # 521: só um despacho depois da conclusão (não confirma: a busca sem termo nem é feita)
+            assert x.get("conteudo"), "andamento sem termo de envio não confirma protocolo"
             if x["id_processo"] == 518 and x.get("conteudo") == "peti":
                 return {"data": [{"id": 1, "data": "2026-11-27"}]}
-            if x["id_processo"] == 519 and not x.get("conteudo") and x["data_inicio"] == "2026-12-03":
+            if x["id_processo"] == 519 and x.get("conteudo") == "juntad":
                 return {"data": [{"id": 2, "data": "2026-12-03"}]}
             return {"data": []}
         if ferr == "list_processos":
@@ -164,8 +166,8 @@ p = dict(prazo(19, DANI, "2026-12-02", proc=0), cliente=77)                # sem
 p["processo"] = 0
 assert ca.conferir_protocolo(ej, p, drive) == "ok"
 p = dict(prazo(20, DANI, "2026-12-02"), processo=0, descricao="Peticionar no 0000519-00.2026.5.08.0001")
-assert ca.conferir_protocolo(ej, p, drive) == "ok"                         # despacho depois da conclusão
-p = prazo(21, DANI, "2026-12-02")                                          # processo 521 parado: aviso
+assert ca.conferir_protocolo(ej, p, drive) == "ok"                         # juntada achada pelo número
+p = prazo(21, DANI, "2026-12-02")                                          # 521: só despacho, aviso
 assert ca.conferir_protocolo(ej, p, drive) == "sem_peca"
 assert any(c == "list_andamentos" for c in ej.chamadas)
 

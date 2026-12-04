@@ -3,8 +3,9 @@
 4. Confirmação de protocolo: prazo (agenda PRAZO) concluído no EasyJur vira aviso ao responsável, UMA vez só por
    prazo, quando nada confirma o protocolo. Confirma (pedido do Dr. Lucas, 04/12: petição simples quase nunca vai ao
    Drive): (a) MOVIMENTAÇÃO do processo no EasyJur, que é onde chegam o push do PJe e as publicações: andamento com
-   "peti" ou "juntad" no texto (Juntada de petição, de manifestação, de recurso...) desde o cadastro do prazo, ou
-   QUALQUER andamento depois do dia da conclusão; (b) arquivo novo na pasta do cliente no Drive; (c) arquivo novo
+   "peti", "juntad" ou "protocol" no texto (Juntada de petição, de manifestação, de recurso, petição protocolada...)
+   desde o cadastro do prazo. Despacho, decisão, publicação ou certidão NÃO confirmam (Dr. Lucas, 04/12: podem não
+   ter nada a ver com o cumprimento do prazo); (b) arquivo novo na pasta do cliente no Drive; (c) arquivo novo
    no GED (do processo ou do próprio prazo). Prazo sem processo vinculado: usa o número de processo da descrição
    ou os processos ativos do cliente (até 3).
    "Arquivo novo" = criado ou editado desde o cadastro do prazo, em qualquer subpasta da pasta do cliente, fora de
@@ -367,7 +368,8 @@ def ged_tem_arquivo(ej, modulo, id_modulo, desde):
 
 
 RE_CNJ = re.compile(r"\b\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}\b")
-MOV_PROTOCOLO = ("peti", "juntad")   # busca do EasyJur no texto do andamento, sem acento e sem maiúsculas
+# só o que confirma ENVIO de peça; busca do EasyJur no texto do andamento, sem acento e sem maiúsculas
+MOV_PROTOCOLO = ("peti", "juntad", "protocol")
 
 
 def processos_do_prazo(ej, item):
@@ -395,10 +397,6 @@ def movimentacao_confirma(ej, item, desde, conclusao):
                               data_fim=ate, page_size=1) or {}
                 if r.get("data"):
                     return True
-            depois = (conclusao + timedelta(days=1)).isoformat()
-            r = ej.chamar("list_andamentos", id_processo=pid, data_inicio=depois, data_fim=ate, page_size=1) or {}
-            if r.get("data"):
-                return True
     except Exception as erro:
         if type(erro).__name__ == "OrcamentoEasyJur":
             raise
@@ -458,7 +456,7 @@ def linha_prot(item, situacao):
     obs = (" Também não achei a pasta do cliente no Drive." if situacao == "sem_pasta" else "")
     return (f"• *{cliente}*: {acao}" + (f" (processo {proc})" if proc else "")
             + ("" if acao.endswith("…") and not proc else ".")
-            + f" Foi concluído no EasyJur em {concl:%d/%m}, mas não achei juntada de petição nem outra movimentação no"
+            + f" Foi concluído no EasyJur em {concl:%d/%m}, mas não achei juntada nem protocolo de petição no"
             + " processo, nem peça nova na pasta do cliente ou no GED."
             + obs)
 
