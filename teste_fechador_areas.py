@@ -453,7 +453,7 @@ ok(f.RECAP in ultima() and "a Dra. Fernanda analisa" in ultima(), "recapitulaç�
 lead_diz("isso")
 rodada(2)
 par = w.grupo[-1]["content"] if w.grupo else ""
-ok("Família · divorcio" in par and "Fernanda" in par and "Qualquer advogado" in par, "parecer família: " + par)
+ok("Família · divorcio" in par and "Fernanda" in par and "qualquer advogado" in par, "parecer família: " + par)
 w.grupo.append({"sender": "USER", "content": "OK 5678", "createdAt": iso(w.agora + timedelta(seconds=30))})
 rodada(1, privados={})
 ok(ultima().startswith("*Dra. Fernanda Mesquita*:") and "Dra. Fernanda combina com você" in ultima(),

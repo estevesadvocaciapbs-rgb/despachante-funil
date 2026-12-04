@@ -541,10 +541,73 @@ def ficha(c, area="trabalhista"):
             f"outro advogado={v('outro_advogado')} | urgência={v('urgencia')}")
 
 
+CAMPOS_TRAB_FICHA = ["carteira", "admissao", "situacao", "saida", "funcao", "salario", "empresa", "cidade", "raio_x",
+                     "provas", "testemunhas", "objetivo", "outro_advogado", "urgencia"]
+ROTULOS = {"carteira": "Carteira assinada", "admissao": "Admissão", "situacao": "Situação", "saida": "Saída",
+           "funcao": "Função", "salario": "Salário", "raio_x": "Raio-X", "outro_advogado": "Outro advogado",
+           "urgencia": "Urgência", "tipo_caso": "Tipo do caso", "parte_contraria": "Parte contrária",
+           "data_fato": "Data do fato", "tentou_resolver": "Tentou resolver", "reconhece": "Reconhece a cobrança",
+           "recebeu_dinheiro": "Recebeu dinheiro", "outras_negativacoes": "Outras negativações", "extra": "Observação",
+           "tipo_beneficio": "Benefício", "situacao_inss": "Situação no INSS", "data_evento": "Data do fato",
+           "decisao_inss": "Decisão do INSS", "contribuicao": "Contribuição", "renda_casa": "Renda da casa",
+           "cadunico": "CadÚnico", "orgao": "Órgão", "ja_fez": "Já fez", "ano_diagnostico": "Ano do diagnóstico",
+           "doenca_no_rol": "Doença no rol"}
+VALORES = {"nao": "não", "sim": "sim", "nao_sabe": "não sabe"}
+
+
+def ficha_legivel(c, area="trabalhista", pular=()):
+    """Ficha do caso em lista, para ler no WhatsApp (pedido do Dr. Lucas, 04/12): sem "campo=valor | ...", sem campo
+    vazio e sem corte no meio da palavra."""
+    chaves = CAMPOS_TRAB_FICHA if area == "trabalhista" else [k for k in cfg(area)["campos"] if k not in FA.CONTRATO]
+    linhas = []
+    for k in chaves:
+        v = str(c.get(k) or "").strip()
+        if k in pular or v in ("", "-") or (k == "urgencia" and v in ("nao", "nao_sabe")):
+            continue
+        v = VALORES.get(v, v.replace("_", " ") if re.fullmatch(r"[a-z_]+", v) else v)
+        if len(v) > 160:
+            v = v[:160].rsplit(" ", 1)[0].rstrip(",.;:") + "…"
+        linhas.append(f"• {ROTULOS.get(k, k.replace('_', ' ').capitalize())}: {v}")
+    return "\n".join(linhas)
+
+
+def jeito_de_decidir(nome, so_decide=None, pos_assinatura=False):
+    """Como o advogado decide, em conversa normal (pedido de 04/12: sem código no fim da mensagem)."""
+    n = (nome or "cliente").split()[0]
+    quem = f"Só o {so_decide} decide" if so_decide else "Para decidir, qualquer advogado"
+    if pos_assinatura:
+        return (f"👉 {quem} responde aqui no grupo, do seu jeito, com o nome do cliente. Por exemplo: "
+                f"*{n}, pode seguir* ou *{n}, não vamos seguir* (aí a Annie avisa o cliente que o escritório "
+                "não vai seguir, sem custo, e o contrato é cancelado).")
+    return (f"👉 {quem} responde aqui no grupo, do seu jeito, com o nome do cliente. Por exemplo: "
+            f"*{n}, pode fechar* (mando a proposta pelo chat), *{n}, marca reunião* (ofereço horários) ou "
+            f"*{n}, não vamos pegar* (mando o encerramento cordial).")
+
+
+def decisao_natural(txt, nome, d):
+    """OK, REUNIAO ou NAO escritos em linguagem comum, com o primeiro nome do cliente. Pergunta não vale."""
+    sa = re.sub(r"\s+", " ", d.sem_acento(txt or "").lower()).strip()
+    partes = [p for p in d.sem_acento(nome or "").lower().split() if len(p) > 2]
+    if not partes or not re.search(rf"\b{re.escape(partes[0])}\b", sa) or sa.endswith("?"):
+        return None
+    sa = re.sub(r"\b(sem|nao precisa( de)?|nao precisa marcar|dispensa( a)?)\s+(marcar\s+)?reuniao", " ", sa)
+    if re.search(r"\bnao\s+(vamos|vou|vai|pega|pegar|pegue|aceita|aceitar|segue|seguir|fecha|fechar|da|compensa|vale|"
+                 r"atende|atender)\b|\b(recus|descart|declin|encerra)", sa):
+        return "NAO"
+    if re.search(r"\breuni", sa):
+        return "REUNIAO"
+    if re.search(r"\b(pode (fechar|seguir|mandar|pegar)|(vamos|vou|pode) (fechar|seguir|pegar)|fecha|fechado|"
+                 r"manda (a )?proposta|aprovad[oa]|aprovo|aceito|segue com|seguimos)\b", sa):
+        return "OK"
+    if len(sa.split()) <= 5 and re.search(r"\b(ok|sim|bora)\b", sa):
+        return "OK"
+    return None
+
+
 RE_ORDEM = re.compile(r"\b(OK|REUNI[AÃ]O|N[AÃ]O)\s*V?\s*(\d{4})\b", re.I)
 
 
-def decisao_do_advogado(privados, cod, desde, d, so=None):
+def decisao_do_advogado(privados, cod, desde, d, so=None, nome=None):
     """OK, REUNIAO ou NAO respondido por um advogado (no privado ou no grupo Firma 2026) depois do parecer.
     so="LUCAS" (tributário): só vale a resposta do Dr. Lucas, no privado dele ou no grupo com o nome dele."""
     quem = getattr(d, so) if so else None
@@ -560,6 +623,10 @@ def decisao_do_advogado(privados, cod, desde, d, so=None):
             for acao, num in RE_ORDEM.findall(texto(m)):
                 if num == cod:
                     return d.sem_acento(acao).upper()
+            if nome and chave == "grupo":  # 04/12: decisão em frase normal, no grupo, com o nome do cliente
+                acao = decisao_natural(texto(m), nome, d)
+                if acao:
+                    return acao
     return None
 
 
@@ -894,18 +961,19 @@ def parecer(L, privados):
     if p.get("documentos_faltam"):
         linhas.append(f"*Falta para ajuizar:* {p['documentos_faltam']}")
     linhas += avisos
-    linhas.append(f"*Ficha:* {ficha(r, L.area)}")
+    fl = ficha_legivel(r, L.area, pular=("impacto",))
+    if fl:
+        linhas.append(f"*Ficha do caso:*\n{fl}")
     if r.get("impacto"):
         linhas.append(f"*Impacto, nas palavras do lead:* {r['impacto'][:200]}")
     if p.get("recomendacao"):
         linhas.append(f"*Recomendação:* {p['recomendacao']}")
     if (r.get("resumo_para_cliente") or "").strip():
         linhas.insert(2, f"*Recapitulação (confirmada pelo lead):* {r['resumo_para_cliente'].strip()}")
-    linhas.append((f"👉 Só o {L.adv['curto']} decide (aqui ou no privado): " if L.c.get("so_decide") else
-                   "👉 Qualquer advogado responde aqui: ") + f"*OK {cod}* (mando a proposta pelo chat, assinada "
-                  f"{'pela' if L.c['pron'] == 'Ela' else 'pelo'} {L.adv['curto']}), *REUNIAO {cod}* (ofereço horários) ou *NAO {cod}* (mando o "
-                  "encerramento cordial).")
-    L.grupo("\n".join(linhas))  # decisão do Dr. Lucas (01/12): o parecer vai ao grupo Firma 2026, não ao privado
+    linhas.append(jeito_de_decidir(L.lead.get("nome"), L.adv["curto"] if L.c.get("so_decide") else None)
+                  .replace("(mando a proposta pelo chat)", f"(mando a proposta pelo chat, assinada "
+                           f"{'pela' if L.c['pron'] == 'Ela' else 'pelo'} {L.adv['curto']})"))
+    L.grupo("\n\n".join(linhas))  # decisão do Dr. Lucas (01/12): o parecer vai ao grupo Firma 2026, não ao privado
     L.annie(f"Obrigada{', ' + L.nome if L.nome else ''}! {ENTREGUE} {L.adv_a()}. {L.c['pron']} analisa e te responde por "
             "aqui mesmo.")
     L.evento(f"parecer enviado ao grupo Firma 2026 (nota {p['nota']})")
@@ -931,7 +999,10 @@ def aguardando(L, privados):
     m_ent = ultima_com(L.msgs, ENTREGUE)
     desde = L.d.ler_iso(m_ent["createdAt"])
     cod = codigo(L.tel)
-    acao = decisao_do_advogado(privados, cod, desde, L.d, L.c.get("so_decide"))
+    acao = decisao_do_advogado(privados, cod, desde, L.d, L.c.get("so_decide"), nome=L.lead.get("nome"))
+    if acao:  # 04/12: devolve no grupo o que entendeu, para corrigir na hora se leu errado
+        L.grupo(f"✅ Entendi a decisão sobre {L.lead.get('nome', '')}: " + {"OK": "fechar. Mando a proposta pelo chat.",
+                "REUNIAO": "marcar reunião. Ofereço os horários.", "NAO": "não pegar. Mando o encerramento cordial."}[acao])
     if acao == "OK":
         propor(L)
     elif acao == "REUNIAO":
@@ -940,11 +1011,12 @@ def aguardando(L, privados):
         descartar(L)
     elif L.agora - desde >= PRAZO_ADVOGADO and L.agora.astimezone(L.d.BRT).hour in range(8, 19) \
             and not ultima_com(L.msgs, LEMBRA_ADV) and L.agora.astimezone(L.d.BRT).weekday() < 5:
-        L.grupo(f"⏰ *{cod} esperando decisão há 2 horas — {L.lead.get('nome', '')} ({L.tel})*\n"
+        n = (L.lead.get("nome") or "cliente").split()[0]
+        L.grupo(f"⏰ *{L.lead.get('nome', '')} ({L.tel}) esperando decisão há 2 horas*\n\n"
                 f"O parecer está acima, aqui no grupo. "
-                f"{('Só o ' + L.adv['curto'] + ' responde') if L.c.get('so_decide') else 'Qualquer advogado responde'} "
-                f"*OK {cod}*, *REUNIAO {cod}* ou "
-                f"*NAO {cod}*.")
+                f"{('Só o ' + L.adv['curto'] + ' decide') if L.c.get('so_decide') else 'Qualquer advogado decide'}, "
+                f"respondendo do seu jeito com o nome do cliente: *{n}, pode fechar*, *{n}, marca reunião* ou "
+                f"*{n}, não vamos pegar*.")
         L.annie(f"{L.nome + ', o seu' if L.nome else 'O seu'} {LEMBRA_ADV} {L.adv_a()}. {L.c['pron']} te responde por aqui "
                 "em breve.")
         L.evento("lembrete no grupo (2 horas sem decisão)")
@@ -1092,8 +1164,10 @@ def texto_motivo(L, p, r, avisos, quando):
     if p.get("ponto_fragil"):
         linhas.append(f"*Frágil:* {p['ponto_fragil']}")
     linhas += avisos
-    linhas.append(f"*Ficha:* {ficha(r, L.area)}")
-    return "\n".join(linhas)
+    fl = ficha_legivel(r, L.area)
+    if fl:
+        linhas.append(f"*Ficha do caso:*\n{fl}")
+    return "\n\n".join(linhas)
 
 
 def propor(L, p=None):
@@ -1226,16 +1300,16 @@ def pos_assinatura(L, grupo, privados):
     p = analisar(L)
     if pela_annie:
         motivo = texto_motivo(L, p, r, filtros(r, L.tese, L.agora, L.area), "contrato assinado, proposta do analista")
-        motivo += "\n" + detalhes_do_caso(L, r)
-        motivo += (f"\n👉 Quem for analisar (qualquer advogado), responda aqui *OK {cod}* (segue) ou *NAO {cod}* "
-                   "(a Annie avisa o cliente que o escritório não vai seguir, sem custo, e o contrato é cancelado).")
+        motivo += "\n\n" + detalhes_do_caso(L, r)
+        motivo += "\n\n" + jeito_de_decidir(L.lead.get("nome"), L.adv["curto"] if L.c.get("so_decide") else None,
+                                            pos_assinatura=True)
         L.annie(f"{L.nome + ', recebi' if L.nome else 'Recebi'} o seu contrato assinado, obrigada pela confiança! "
                 f"Agora {ANALISE}. Se ele entender que não vale a pena seguir com a ação, o escritório te avisa por "
                 "aqui e você não tem custo nenhum. Pode ser que ele te peça algum documento por aqui.")
     else:
         motivo = texto_motivo(L, p, r, filtros(r, L.tese, L.agora, L.area),
                               f"contrato assinado com o OK de um advogado ao parecer V{cod}")
-        motivo += "\n" + detalhes_do_caso(L, r) + "\nSe alguém discordar, avise aqui."
+        motivo += "\n\n" + detalhes_do_caso(L, r) + "\n\nSe alguém discordar, avise aqui."
     L.grupo(motivo)
     if (L.agora < MOTIVO_AO_LUCAS_ATE) and not L.teste:
         L.privado(L.d.LUCAS, motivo)
@@ -1246,7 +1320,8 @@ def pos_assinatura(L, grupo, privados):
 def analise(L, privados):
     """Depois da assinatura: OK segue; NAO descarta com aviso cordial e pede o cancelamento do contrato."""
     m_an = ultima_com(L.msgs, ANALISE)
-    acao = decisao_do_advogado(privados, codigo(L.tel), L.d.ler_iso(m_an["createdAt"]), L.d, L.c.get("so_decide"))
+    acao = decisao_do_advogado(privados, codigo(L.tel), L.d.ler_iso(m_an["createdAt"]), L.d, L.c.get("so_decide"),
+                               nome=L.lead.get("nome"))
     if acao == "OK":
         L.annie(f"{L.nome + ', o' if L.nome else 'O'} advogado já analisou o seu caso e a gente vai seguir com a "
                 f"ação. {SEGUE}.")

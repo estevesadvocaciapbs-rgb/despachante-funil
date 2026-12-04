@@ -182,8 +182,17 @@ ok(f.etapa(conv.de(TEL)[1]) == "recap", "etapa não é recap")
 lead_diz("sim, está certo")
 rodada(2)
 par = w.grupo[-1]["content"] if w.grupo else ""
-ok(f.MARCA_PARECER + COD in par and f"OK {COD}" in par and "nota 6/10" in par and "Recapitulação" in par
-   and "Qualquer advogado" in par, "parecer no grupo errado: " + par)
+ok(f.MARCA_PARECER + COD in par and "Maria, pode fechar" in par and "nota 6/10" in par and "Recapitulação" in par
+   and "qualquer advogado" in par and f"OK {COD}" not in par and "\n\n*Ficha do caso:*\n• " in par and "=" not in par
+   and " | " not in par, "parecer no grupo errado: " + par)
+# 04/12: decisão em frase normal, com o nome do cliente (sem código)
+ok(f.decisao_natural("Maria, pode fechar", "Maria Teste", d) == "OK"
+   and f.decisao_natural("marca reunião com a Maria", "Maria Teste", d) == "REUNIAO"
+   and f.decisao_natural("Não vamos pegar o caso da Maria", "Maria Teste", d) == "NAO"
+   and f.decisao_natural("pode fechar a Maria, sem reunião", "Maria Teste", d) == "OK"
+   and f.decisao_natural("a Maria mandou o documento?", "Maria Teste", d) is None
+   and f.decisao_natural("pode fechar", "Maria Teste", d) is None
+   and f.decisao_natural("João, pode fechar", "Maria Teste", d) is None, "decisão em frase normal")
 ok(not w.conv.get(d.DANIELLE["tel"]), "parecer ainda foi ao privado da Dra. Danielle")
 ok(f.ENTREGUE in ultima(), "lead não soube que foi à advogada")
 ok(f.etapa(conv.de(TEL)[1]) == "parecer", "etapa não é parecer")
@@ -456,10 +465,10 @@ ok(len(w.env) == n, "mexeu antes da assinatura")
 assina()
 ok(f.ANALISE in ultima() and "não tem custo nenhum" in ultima(), "aviso pós-assinatura errado: " + ultima())
 motivo = [g["content"] for g in w.grupo if f.MARCA_MOTIVO + COD in g["content"]]
-ok(motivo and "assinado" in motivo[-1] and f"OK {COD}" in motivo[-1] and f"NAO {COD}" in motivo[-1],
+ok(motivo and "assinado" in motivo[-1] and "Maria, pode seguir" in motivo[-1] and "Maria, não vamos seguir" in motivo[-1],
    f"motivo no grupo: {motivo}")
 ok(f.etapa(conv.de(TEL)[1]) == "analise", "etapa não é analise")
-ok("Quem for analisar" in motivo[-1] and "*Cliente:* Maria Teste da Silva" in motivo[-1]
+ok("qualquer advogado responde" in motivo[-1] and "*Cliente:* Maria Teste da Silva" in motivo[-1]
    and "*Área:* Trabalhista" in motivo[-1] and "*Briefing da Annie:*" in motivo[-1] and "FGTS sem depósito" in motivo[-1]
    and "nota 8/10" in motivo[-1], "motivo pós-assinatura sem nome, área, briefing ou nota: " + motivo[-1])
 ok(not any("PDF" in g["content"] or "anexo" in g["content"] for g in w.grupo), "falou de PDF no grupo")
