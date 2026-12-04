@@ -2557,6 +2557,11 @@ def main():
         ficha_cliente.rodada(datetime.now(timezone.utc), contagem, sys.modules[__name__])
     except Exception as erro:
         log(f"ficha do cliente falhou: {type(erro).__name__}")
+    try:  # Redator trabalhista (D74, 04/12): rascunho pronto no PC -> aviso à Dra. Danielle com o link da pasta
+        import redator_fila
+        redator_fila.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__])
+    except Exception as erro:
+        log(f"redator: aviso falhou: {type(erro).__name__}")
     try:  # arquivos do cliente para Processos › Área › Nome › Docs de Prova, com a decisão do advogado (12/11)
         import pasta_cliente
         pasta_cliente.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__])

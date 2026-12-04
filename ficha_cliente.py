@@ -268,7 +268,22 @@ def _ligar(docs, e, agora, d, zs):
         e["ligados"].append(tok)
         if r == "ligado":
             d.log("pasta do cliente: telefone do contrato assinado ligado à pasta do cliente")
+        if r in ("ligado", "ja"):
+            _ao_redator(tok, dados["tels"], criado or agora, d)
     e["ligados"] = e["ligados"][-400:]
+
+
+def _ao_redator(tok, tels, quando, d):
+    """Contrato assinado de cliente trabalhista: entra na fila do Redator (agente 3, D74). Falha não para nada."""
+    try:
+        import pasta_cliente as pc
+        import redator_fila
+        pastas = pc.ler_estado()["pastas"]
+        pasta = next((pastas[t] for t in tels if pastas.get(t)), None)
+        if redator_fila.enfileirar(tok, pasta, quando):
+            d.log("redator: contrato trabalhista assinado entrou na fila do rascunho")
+    except Exception as erro:
+        d.log(f"redator: contrato não entrou na fila ({type(erro).__name__})")
 
 
 def rodada(agora, contagem, d):
