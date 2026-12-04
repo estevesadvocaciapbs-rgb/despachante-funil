@@ -684,7 +684,7 @@ def iniciar(L):
     """Começa pelas perguntas básicas que ainda faltam (até 4) e só depois oferece WhatsApp ou reunião (pedidos do
     Dr. Lucas em 28/11: muita gente não quer responder tanta pergunta, e o advogado tem de chegar sabendo do caso)."""
     L.etiqueta(True)
-    _estado["iniciados"].add(L.tel)
+    _estado["iniciados"].add(chave_caso(L.lead))
     gravar_teses_do_caso(L)
     r = L.ler("início do atendimento")
     prox = faltando(r, L.msgs, r.get("situacao", ""), L.tese, L.agora, L.d, so=basicas_da(L), area=L.area)
@@ -1624,10 +1624,71 @@ def texto_do_teste(resto):
 RE_DECISAO_LINHA = re.compile(r"^\s*\*?(ok|reuniao|nao)\s*v?\s*\d{4}\*?\.?\s*$")
 
 
+def chave_caso(lead):
+    return f"{lead['tel']}|{lead['quando'].isoformat() if hasattr(lead.get('quando'), 'isoformat') else ''}"
+
+
+def do_caso(msgs, lead, d):
+    """Cliente com um 2º caso (pedido do Dr. Lucas, 04/12): se a conversa já teve um atendimento do fechador antes
+    deste briefing, a etapa e as perguntas contam só a partir do briefing novo; senão nada muda."""
+    corte = lead["quando"] - timedelta(minutes=5)
+    antes = [m for m in msgs if d.ler_iso(m["createdAt"]) < corte]
+    if etapa(antes) is None:
+        return msgs
+    return [m for m in msgs if d.ler_iso(m["createdAt"]) >= corte]
+
+
+FILA_ARQ = "fechador_fila.json"
+ESPERA_PROXIMO = timedelta(hours=24)
+
+
+def _fila_arq():
+    pasta = os.environ.get("ESTADO_DIR") or (os.path.expanduser("~/despachante/estado")
+                                             if os.environ.get("PLANTAO_LOCAL") == "vps" else "")
+    return os.path.join(pasta, FILA_ARQ) if pasta else ""
+
+
+def proximos_casos(zaia, conversas, grupo, agora, d):
+    """Fila de casos do mesmo cliente (pedido do Dr. Lucas, 04/12: "um de cada vez"). O arquivo de estado do VPS
+    (fora do repositório, porque tem telefone) guarda [{tel, contatoId, titulo, descricao, apos}]. Quando o caso
+    atual termina (motivo do fechamento no grupo, ou etapa final sem mensagem nova do escritório há 24 h), a tarefa
+    de briefing do próximo caso é criada na Za.Ia e o fechador o pega na rodada seguinte, como um lead novo."""
+    arq = _fila_arq()
+    if not arq or not os.path.exists(arq):
+        return
+    with open(arq, encoding="utf-8") as f:
+        fila = json.load(f)
+    fica = []
+    for item in fila:
+        try:
+            apos = d.ler_iso(item["apos"])
+            _conv, msgs = conversas.de(item["tel"])
+            caso = [m for m in msgs if d.ler_iso(m["createdAt"]) >= apos]
+            motivo = any(MARCA_MOTIVO in texto(m) and f"({item['tel']})" in texto(m)
+                         and d.ler_iso(m["createdAt"]) >= apos for m in (grupo or {}).get("mensagens", []))
+            ultimo = max((d.ler_iso(m["createdAt"]) for m in caso if do_escritorio(m)), default=apos)
+            if motivo or (etapa(caso) == "fim" and agora - ultimo >= ESPERA_PROXIMO):
+                zaia.chamar("criar_tarefa", titulo=item["titulo"][:200], descricao=item["descricao"],
+                            colunaId="claude-coluna-1", contatoId=item["contatoId"])
+                _log("fila de casos: próximo caso do cliente entregue ao fechador")
+                continue
+        except Exception as erro:
+            _log(f"fila de casos: {type(erro).__name__}")
+        fica.append(item)
+    if len(fica) != len(fila):
+        with open(arq + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(fica, f, ensure_ascii=False)
+        os.replace(arq + ".tmp", arq)
+
+
 def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cliente=None):
     if not ativo():
         return
     agora = agora.astimezone(timezone.utc)
+    try:
+        proximos_casos(zaia, conversas, grupo, agora, d)
+    except Exception as erro:
+        _log(f"fila de casos não lida: {type(erro).__name__}")
     meus = [l for l in leads if cuida(l, d) and agora - l["quando"] <= JANELA]
     try:
         teste = lead_de_teste(conversas, agora, d, grupo)
@@ -1656,6 +1717,8 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
         conv, msgs = conversas.de(tel)
         if lead.get("teste"):
             msgs = msgs_do_teste(msgs, lead.get("inicio", lead["quando"]), d)
+        else:
+            msgs = do_caso(msgs, lead, d)
         if not conv or (not msgs and not lead.get("teste")):
             continue
         L = Lead(zaia, d, lead, conv, msgs, agora, cliente)
@@ -1663,7 +1726,7 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
         try:
             if e is None:
                 pronto = L.teste and (not L.completo or L.agora - L.lead["quando"] >= ESPERA_ANNIE)
-                if tel not in _estado["iniciados"] and (pronto or (not L.teste and pode_iniciar(L, grupo, d))):
+                if chave_caso(lead) not in _estado["iniciados"] and (pronto or (not L.teste and pode_iniciar(L, grupo, d))):
                     iniciar(L)
                     contagem["fechador"] = contagem.get("fechador", 0) + 1
             elif e == "fim":

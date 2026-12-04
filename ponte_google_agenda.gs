@@ -59,6 +59,7 @@ function doPost(e) {
     if (p.acao === 'pasta_do_telefone') return saida(pastaDoTelefone(p));
     if (p.acao === 'resgatar') return saida(resgatar(p));              // versão 8 (04/12): resgate de Mídias
     if (p.acao === 'ver_midia') return saida(verMidia(p));
+    if (p.acao === 'limpar_escritorio') return saida(limparEscritorio(p));   // versão 10 (04/12)
     if (p.acao === 'teste') return saida({ ok: true, calendario: CALENDARIO, versao: VERSAO });
     return saida({ ok: false, erro: 'ação desconhecida' });
   } catch (err) {
@@ -163,7 +164,7 @@ function criarSalaAberta() {
  * e prova encaminhada por lead que ainda não era cliente se perdia). Mídia de GRUPO (pasta com o número do grupo,
  * 18 dígitos, não telefone) não interessa: vai para a lixeira na limpeza seguinte, de qualquer idade.
  */
-var VERSAO = 9;
+var VERSAO = 10;
 var PASTA_MIDIAS = '1x8EkMbdFFHt8Bl4uF-QRHxi8t9jfbYH8';
 var DIAS_MIDIAS = 30;
 var DIAS_DOCS = 30;
@@ -716,4 +717,38 @@ function verMidia(p) {
   var b = a.getBlob();
   if (!/^image\//.test(b.getContentType()) || b.getBytes().length > 3 * 1024 * 1024) return { ok: false, erro: 'não é imagem pequena' };
   return { ok: true, nome: a.getName(), tipo: b.getContentType(), base64: Utilities.base64Encode(b.getBytes()) };
+}
+
+
+/**
+ * Versão 10 (04/12/2026), pedido do Dr. Lucas: limpa das pastas ANTIGAS o que o escritório mandou ao cliente pela
+ * Za.Ia (comprovante de Pix, foto, documento) e foi parar em Docs de Prova antes da regra da v9. O despachante manda a
+ * hora das mídias do cliente (docs_cli) e do escritório (docs_esc); o arquivo de Docs de Prova casado com mídia do
+ * escritório (até 2 min) vai para a lixeira. simular=true só lista. Áudio não entra (antes da v7 nenhum era movido).
+ */
+function limparEscritorio(p) {
+  var pasta = DriveApp.getFolderById(p.pasta_id);
+  if (!dentroDeProcessos(pasta)) return { ok: false, erro: 'fora de Processos' };
+  var arquivos = [], porId = {};
+  var varrer = function (f) {
+    var arqs = f.getFiles();
+    while (arqs.hasNext()) {
+      var a = arqs.next();
+      if (/^audio\//.test(a.getMimeType())) continue;
+      porId[a.getId()] = a;
+      arquivos.push({ id: a.getId(), t: a.getDateCreated().getTime() });
+    }
+    var subs = f.getFolders();
+    while (subs.hasNext()) varrer(subs.next());
+  };
+  var docs = pasta.getFoldersByName(DOCS);
+  while (docs.hasNext()) varrer(docs.next());
+  var quem = casar(arquivos, [[p.docs_cli, 'cliente'], [p.docs_esc, 'escritorio']], 120e3), saiu = [];
+  Object.keys(quem).forEach(function (id) {
+    if (quem[id] !== 'escritorio') return;
+    var a = porId[id];
+    if (p.simular !== true) a.setTrashed(true);
+    saiu.push({ id: id, nome: a.getName(), criado: a.getDateCreated().toISOString() });
+  });
+  return { ok: true, vistos: arquivos.length, escritorio: saiu, simulado: p.simular === true };
 }

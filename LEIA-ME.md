@@ -207,6 +207,13 @@ separando cliente (CONTACT) e escritório (USER/AGENT). O que o escritório mand
 é casado com a mensagem pela hora (até 2 min) e vai para a lixeira em vez da pasta; áudio do escritório fica em Mídias
 e sai em 30 dias. `resgatar` tira da lixeira e move de Mídias ou de uma pasta de cliente para outra (ou para uma pasta
 nova ao lado, `nova_pasta`), sempre dentro de Processos; `ver_midia` devolve a imagem para conferência.
+`limpar_escritorio` (v10) faz o mesmo casamento nas pastas antigas: o que o escritório mandou e estava em Docs de Prova
+vai para a lixeira (`simular` só lista).
+
+Fechador com 2º caso do mesmo cliente (04/12): se a conversa já teve um atendimento do fechador antes do briefing novo,
+a etapa conta só a partir dele. Fila de casos no estado do VPS (`fechador_fila.json`, fora do repositório): o próximo
+caso vira tarefa de briefing na Za.Ia quando o atual termina (motivo do fechamento no grupo, ou etapa final sem mensagem
+nova do escritório há 24 h).
 
 A Za.Ia salva toda mídia do WhatsApp em "Mídias - Whatsapp" › telefone. A limpeza das 21h manda para a lixeira só o
 áudio com mais de 30 dias (7 até 04/12) e tudo o que veio de grupo. Desde 03/12 (ponte v5) foto, PDF e vídeo nunca são apagados: documento de cliente não pode
