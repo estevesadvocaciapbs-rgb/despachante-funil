@@ -19,6 +19,9 @@ Qualquer outra mensagem é ignorada (fica para as rotinas com IA). Cada comando
 mensagem do comando>", e o programa procura essa marca antes de agir.
 
 Privacidade: o log nunca leva nome, telefone nem texto de conversa.
+
+Base de decisões (03/12/2026): cada reação a um item do resumo (OK, OK n <workflow>, PRAZO, TAREFA, LIDA,
+MANTER) vira uma linha em controladoria_decisoes.py (ramo "sinal", só códigos e datas). As respostas não mudam.
 """
 
 import html
@@ -185,6 +188,8 @@ RE_REF = re.compile(r"🔖\s*([PAE])-([0-9A-Za-z.,\- ]+)")
 RE_PROC = re.compile(r"\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}")
 # "⚙️ Workflow sugerido: RECURSO ORDINARIO - 8 dias uteis (161638)" (rotina das 7h30, desde 28/11)
 RE_WF = re.compile(r"\u2699\ufe0f?\s*\*?Workflow sugerido:?\*?\s*(.*?)\s*\((\d{4,7})\)")
+# "\u2139\ufe0f s\u00f3 ci\u00eancia" / "\u26a0\ufe0f sem workflow \u2014 lan\u00e7ar com PRAZO manual" (sobre o texto j\u00e1 sem acento e em min\u00fasculas)
+RE_SUGESTAO_SEM = re.compile(r"^\W*(?:ℹ\W*)?(?:(so ciencia)|sem workflow\b)")
 
 
 def itens_do_resumo(texto):
@@ -200,6 +205,9 @@ def itens_do_resumo(texto):
         w = RE_WF.search(linha)
         if w and atual and itens[atual]["workflow"] is None:
             itens[atual]["workflow"] = (int(w.group(2)), w.group(1).strip(" *_"))
+        sg = RE_SUGESTAO_SEM.search(norm(linha))
+        if sg and atual and "sugestao" not in itens[atual]:  # para a base de decisões (controladoria_decisoes.py)
+            itens[atual]["sugestao"] = "so_ciencia" if sg.group(1) else "sem_workflow"
         r = RE_REF.search(linha)
         if r and atual and itens[atual]["ref"] is None:
             itens[atual]["ref"] = (r.group(1), r.group(2).strip().rstrip("."))
@@ -522,10 +530,32 @@ class Execucao:
         self.ej_fn, self.adv, self.hoje, self.itens, self.linhas = ej_fn, adv, hoje, itens, []
         self.zaia, self.rascunhos, self.enviados = zaia, rascunhos or {}, enviados or set()
         self.resumo_em, self.cmd = resumo_em, "LIDA"
+        self.decisoes, self.agora = [], None  # base de decisões da controladoria (03/12): uma linha por reação
 
     @property
     def ej(self):
         return self.ej_fn()
+
+    def decisao(self, num, it, reacao, **extra):
+        """Anota a reação da advogada ao item (só códigos e datas). Nunca atrapalha o comando."""
+        try:
+            import controladoria_decisoes as cd
+            self.decisoes.append(cd.registro(self.adv, num, it, reacao, self.agora or datetime.now(timezone.utc),
+                                             self.resumo_em, **extra))
+        except Exception as erro:
+            _log(f"decisão não anotada: {type(erro).__name__}")
+
+    def datas_do_workflow(self, wf_id, data_pub):
+        """Datas que o EasyJur daria pelo workflow (sem criar nada), para comparar com o PRAZO manual."""
+        if not wf_id or not data_pub:
+            return None, None
+        try:
+            r = (self.ej.chamar("calcular_datas_workflow", workflow_id=int(wf_id), referencia=data_pub) or {})
+            d = r.get("data") if isinstance(r.get("data"), dict) else r
+            return (_data_iso(d.get("data_fatal") or d.get("data_fim")),
+                    _data_iso(d.get("data_interna") or d.get("data")))
+        except Exception:
+            return None, None
 
     def exemplo(self, nums):
         """Como responder certo, com os números que existem no resumo (mostrado quando algo dá errado)."""
@@ -636,9 +666,12 @@ class Execucao:
             it = self.item(num)
             if not it:
                 continue
+            reacao = "so_ciencia" if it.get("sugestao") == "so_ciencia" else "lida"
             try:  # um item com erro não impede os outros da mesma linha
                 self.marcar_lida(num, it)
+                self.decisao(num, it, reacao)
             except Exception as erro:
+                self.decisao(num, it, reacao, resultado="erro")
                 if type(erro).__name__ == "OrcamentoEasyJur":
                     raise
                 self.linhas.append(f"⚠️ Não consegui marcar o item {num} como lida: {motivo_erro(erro)}")
@@ -647,6 +680,7 @@ class Execucao:
         for num in itens_citados(resto):
             it = self.item(num)
             if it:
+                self.decisao(num, it, "manter")
                 tipo, ref = it["ref"]
                 self.linhas.append(f"📌 Mantido: item {num} — {it['processo'] or ref} 🔖 {tipo}-{ref}")
 
@@ -662,9 +696,16 @@ class Execucao:
             it = self.item(num)
             if not it:
                 continue
+            escolhido = int(extra.group(1)) if extra else None
+            sugerido = (it.get("workflow") or (None,))[0]
+            troca = {"reacao": "trocou", "escolhido": escolhido} if escolhido and escolhido != sugerido \
+                else {"reacao": "aceitou"}
             try:
-                self.cadastrar_sugerido(num, it, int(extra.group(1)) if extra else None)
+                info = self.cadastrar_sugerido(num, it, escolhido) or {}
+                if info.get("resultado") not in (None, "nao_publicacao", "sem_workflow"):  # sem ação, sem decisão
+                    self.decisao(num, it, **troca, **info)
             except Exception as erro:
+                self.decisao(num, it, **troca, resultado="erro")
                 if type(erro).__name__ == "OrcamentoEasyJur":
                     raise
                 self.linhas.append(f"⚠️ Não consegui cadastrar o prazo do item {num}: {motivo_erro(erro)}. "
@@ -680,22 +721,22 @@ class Execucao:
         if tipo != "P":
             self.linhas.append(f"❓ O {rotulo} não é publicação do EasyJur, então não há data de publicação para "
                                f"o cálculo. Lance com: {manual}")
-            return
+            return {"resultado": "nao_publicacao"}
         if not wf_id:
             self.linhas.append(f"❓ O {rotulo} veio sem workflow sugerido. Lance com: {manual} "
                                f"(ou OK {num} e o número do workflow, ex.: OK {num} 161638)")
-            return
+            return {"resultado": "sem_workflow"}
         ja = self.prazo_aberto_da_publicacao(ref)
         if ja:
             a = ja[0]
             self.linhas.append(f"ℹ️ O {rotulo} já tem prazo no EasyJur (fatal {_ddmm_iso(a.get('data_fim'))}, "
                                f"interno {_ddmm_iso(a.get('data'))}, id {a.get('id')}). Não cadastrei de novo.")
-            return
+            return {"resultado": "ja_tinha"}
         proc_id, pub, proc = self.processo_do_item(it)
         data_pub = str((pub or {}).get("dataPublicacao") or "")[:10]
         if not data_pub:
             self.linhas.append(f"⚠️ Não achei a data de publicação do {rotulo} no EasyJur. Lance com: {manual}")
-            return
+            return {"resultado": "sem_data_publicacao", "id_processo": proc_id}
         wf_nome = wf_nome or self.nome_workflow(wf_id)
         acao = _acao_do_workflow(wf_nome) or f"Prazo do workflow {wf_id}"
         descricao = descricao_prazo(acao, proc, pub, f"Origem: OK pelo WhatsApp ({self.adv['nome']}, item {num} "
@@ -720,6 +761,7 @@ class Execucao:
         self.linhas.append(f"✅ Prazo cadastrado: {rotulo} — fatal {_ddmm_iso(fatal)}, interno {_ddmm_iso(interno)} "
                            f"({wf_nome or 'workflow ' + str(wf_id)}){aviso} (id {novo})\n"
                            f"_Data errada? Responda PRAZO {num} fatal DD/MM interno DD/MM e eu corrijo este mesmo prazo._")
+        return {"resultado": "cadastrado", "id_processo": proc_id, "fatal_easyjur": fatal, "interno_easyjur": interno}
 
     def prazo_ou_tarefa(self, cmd, linha):
         m = re.match(r"^\s*\w+\s+([AaMm]?\d{1,3})[\s,]+(.*)$", linha)
@@ -745,6 +787,10 @@ class Execucao:
                      if "OK pelo WhatsApp" in (a.get("descricao") or "")]
             if do_ok:
                 interno = interno_escolhido or dias_uteis_antes(self.ej, fatal, 2, self.hoje)
+                fatal_ej, interno_ej = _data_iso(do_ok[0].get("data_fim")), _data_iso(do_ok[0].get("data"))
+                self.decisao(num, it, "divergencia", resultado="corrigido", fatal=fatal, interno=interno,
+                             fatal_easyjur=fatal_ej, interno_easyjur=interno_ej,
+                             dif_fatal_dias=(fatal - fatal_ej).days if fatal_ej else None)
                 self.ej.chamar("update_agenda", agenda_id=do_ok[0]["id"], data=interno.isoformat(),
                                data_fim=fatal.isoformat())
                 self.linhas.append(f"✅ Prazo corrigido: item {num} — {it['processo'] or ref} — fatal {ddmm(fatal)}, "
@@ -779,8 +825,14 @@ class Execucao:
                     f"{ddmm(fatal)} interno DD/MM_")
             self.linhas.append(f"✅ Prazo criado: item {num} — {it['processo'] or ref} — fatal {ddmm(fatal)}, "
                                f"interno {ddmm(interno)}{aviso} (id {novo}){dica}")
+            data_pub = str((pub or {}).get("dataPublicacao") or "")[:10] if tipo == "P" else ""
+            fatal_ej, interno_ej = self.datas_do_workflow((it.get("workflow") or (None,))[0], data_pub)
+            self.decisao(num, it, "prazo_manual", resultado="criado", id_processo=proc_id, fatal=fatal,
+                         interno=interno, fatal_easyjur=fatal_ej, interno_easyjur=interno_ej,
+                         dif_fatal_dias=(fatal - fatal_ej).days if fatal_ej else None)
         else:
             self.linhas.append(f"✅ Tarefa criada: item {num} — {ddmm(fatal)}{aviso} (id {novo})")
+            self.decisao(num, it, "tarefa", resultado="criado", id_processo=proc_id)
 
     def agendar(self, linha):
         dia = data_br(linha, self.hoje)
@@ -928,6 +980,7 @@ def comandos_do_resumo(zaia, ej_fn, adv, msgs, agora, contagem, so_cliente=False
         rascunhos, enviados = rascunhos_vigentes(msgs, m["createdAt"])
         _feitos.add(m["id"])
         exe = Execucao(ej_fn, adv, hoje, itens, zaia, rascunhos, enviados, resumo_em)
+        exe.agora = agora
         for linha, (cmd, resto) in linhas:
             exe.cmd = cmd.replace("_TEXTO", "")
             try:
@@ -959,6 +1012,13 @@ def comandos_do_resumo(zaia, ej_fn, adv, msgs, agora, contagem, so_cliente=False
                 if type(erro).__name__ == "OrcamentoEasyJur":
                     raise
                 exe.linhas.append(f"⚠️ Não consegui executar \"{linha.strip()[:40]}\": {motivo_erro(erro)}")
+        if exe.decisoes:  # base de decisões da controladoria (gravada no ramo sinal pelo controladoria_decisoes)
+            try:
+                import controladoria_decisoes
+                controladoria_decisoes.anotar(exe.decisoes, _log)
+                contagem["decisoes"] = contagem.get("decisoes", 0) + len(exe.decisoes)
+            except Exception as erro:
+                _log(f"decisões não anotadas: {type(erro).__name__}")
         if exe.linhas:
             zaia.chamar("enviar_mensagem", assinatura="ia", numero=adv["tel"], texto="\n".join(exe.linhas) + f"\n_{marca(m)}_")
             contagem["comandos"] = contagem.get("comandos", 0) + len(linhas)

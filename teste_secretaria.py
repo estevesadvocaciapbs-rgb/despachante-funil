@@ -570,3 +570,87 @@ ag = [c[1] for c in ej4.chamadas if c[0] == "create_agenda"][0]
 assert ag["subtipo"] == 161669 and "workflow 161669" in z4.enviadas[0][1]
 assert "item A1" in z4.enviadas[0][1] and "não é publicação" in z4.enviadas[0][1]
 print("OK — OK não duplica, PRAZO corrige o mesmo prazo, workflow escolhido e andamento")
+
+
+# ---- base de decisões da controladoria (03/12): cada reação vira uma linha, sem dado de cliente
+import json as _json
+import controladoria_decisoes as cd
+
+RESUMO_DEC = ("*Bom dia, Dra. Fernanda!* ☀️\n_Resumo de 16/10/2026_\n\n*📌 Publicações (3)*\n"
+              "1. *0000137-11.2026.5.08.0114* — 2ª Vara do Trabalho\n   Fulano x Empresa\n   Mero expediente\n"
+              "   🔖 P-7925421011\n   ℹ️ só ciência\n"
+              "2. *0814563-68.2026.8.14.0040* — 1ª Vara Cível\n   Beltrana x Banco\n   Prazo de 15 dias\n"
+              "   🔖 P-7925421099\n   ⚙️ Workflow sugerido: CONTESTACAO CIVEL - 15 dias uteis (161625)\n"
+              "3. *0814563-68.2026.8.14.0041* — 1ª Vara Cível\n   Beltrana x Banco\n   Prazo fixado pelo juiz\n"
+              "   🔖 P-7925421077\n   ⚠️ sem workflow — lançar com PRAZO manual\n\n"
+              "*📂 Andamentos (1)*\nA1. *0001261-22.2026.5.08.0130* — Ciclano: juntada de petição\n   🔖 A-111,112\n"
+              "A2. *0809623-10.2026.8.14.0040* — Sicrano: audiência redesignada\n   📨 só no PJe\n"
+              "   🔖 E-0809623-10.2026.8.14.0040\n")
+it = s.itens_do_resumo(RESUMO_DEC)
+assert it["1"]["sugestao"] == "so_ciencia" and it["3"]["sugestao"] == "sem_workflow" and "sugestao" not in it["2"]
+assert it["2"]["workflow"][0] == 161625
+
+
+class EJCalc(EJWorkflow):
+    def chamar(self, f, **a):
+        if f == "calcular_datas_workflow":
+            self.chamadas.append((f, a))
+            return {"data": {"data_interna": "2026-11-05", "data_fatal": "2026-11-06"}}
+        return super().chamar(f, **a)
+
+
+def decidir(texto, ej, i):
+    s._feitos.clear()
+    cd._pendentes.clear()
+    z = FakeZ()
+    s.comandos_do_resumo(z, lambda: ej, FERN, [msg(1, "AGENT", RESUMO_DEC, "2026-10-19T10:36:00.000Z"),
+                                               msg(i, "CONTACT", texto, "2026-10-19T13:00:00.000Z")], AGORA, {})
+    return list(cd._pendentes), z
+
+
+ej = EJCalc()
+regs, z = decidir("OK 2", ej, 80)
+assert len(regs) == 1, regs
+r = regs[0]
+assert r["reacao"] == "aceitou" and r["sugerido"] == 161625 and r["cod_pub"] == "7925421099" and r["adv"] == "fernanda"
+assert r["id_processo"] == 777 and r["fatal_easyjur"] == "2026-11-06" and r["interno_easyjur"] == "2026-11-05"
+assert r["resultado"] == "cadastrado" and r["item"] == "2" and r["tipo"] == "P" and r["resumo"] == "2026-10-19"
+assert r["em"] == "2026-10-19T11:00-03:00" and r["sugerido_nome"] == "CONTESTACAO CIVEL - 15 dias uteis"
+assert "✅ Prazo cadastrado: item 2" in z.enviadas[0][1]  # a resposta à advogada não muda
+regs, _ = decidir("PRAZO 2 fatal 09/11 interno 05/11", ej, 81)
+assert [x["reacao"] for x in regs] == ["divergencia"], regs
+assert regs[0]["fatal"] == "2026-11-09" and regs[0]["fatal_easyjur"] == "2026-11-06" and regs[0]["dif_fatal_dias"] == 3
+regs, _ = decidir("OK 2 161669", EJCalc(), 82)
+assert regs[0]["reacao"] == "trocou" and regs[0]["escolhido"] == 161669 and regs[0]["sugerido"] == 161625
+regs, _ = decidir("OK 2 161625", EJCalc(), 83)
+assert regs[0]["reacao"] == "aceitou" and "escolhido" not in regs[0]
+ejp = EJCalc()
+regs, _ = decidir("PRAZO 2 fatal 10/11 interno 06/11 contestar", ejp, 84)
+assert regs[0]["reacao"] == "prazo_manual" and regs[0]["fatal"] == "2026-11-10" and regs[0]["interno"] == "2026-11-06"
+assert regs[0]["fatal_easyjur"] == "2026-11-06" and regs[0]["dif_fatal_dias"] == 4
+assert ("calcular_datas_workflow", {"workflow_id": 161625, "referencia": "2026-10-16"}) in ejp.chamadas
+ejm = EJCalc()
+regs, _ = decidir("PRAZO 3 fatal 10/11", ejm, 85)
+assert regs[0]["reacao"] == "prazo_manual" and regs[0]["sugerido"] == "sem_workflow" and "fatal_easyjur" not in regs[0]
+assert not any(c[0] == "calcular_datas_workflow" for c in ejm.chamadas)
+regs, _ = decidir("LIDA 1 A1 A2\nMANTER 3\nTAREFA 2 25/10 ligar", EJCalc(), 86)
+por = {x["item"]: x for x in regs}
+assert por["1"]["reacao"] == "so_ciencia" and por["A1"]["reacao"] == "lida" and por["A1"]["andamento"] == "111,112"
+assert por["A2"]["reacao"] == "lida" and por["A2"]["tipo"] == "E" and "cod_pub" not in por["A2"]
+assert por["3"]["reacao"] == "manter" and por["2"]["reacao"] == "tarefa"
+regs, _ = decidir("OK 3", EJCalc(), 87)   # sem workflow: o OK não age, então não vira decisão
+assert regs == [], regs
+regs, _ = decidir("LIDA TODAS", EJCalc(), 88)
+assert len(regs) == 5
+# nenhum dado de cliente: nada de nome, número CNJ, telefone nem texto da publicação
+todos = []
+for t, i in (("OK 2", 90), ("PRAZO 3 fatal 10/11", 91), ("LIDA 1 A1 A2", 92), ("MANTER 3", 93), ("OK 2 161669", 94)):
+    todos += decidir(t, EJCalc(), i)[0]
+bruto = _json.dumps(todos, ensure_ascii=False)
+for proibido in ("Fulano", "FULANO", "Empresa", "Beltrana", "Ciclano", "Sicrano", "0000137", "0814563", "0809623",
+                 "5594", "contrarrazoes", "Vara", "Banco"):
+    assert proibido not in bruto, proibido
+assert all(cd.seguro(x) for x in todos) and not cd.RE_CNJ.search(bruto)
+assert not cd.seguro({"item": "1", "nota": "0000137-11.2026.5.08.0114"})
+cd._pendentes.clear()
+print("OK — decisões da controladoria: aceitou, trocou, prazo manual, divergência, só ciência, lida, manter, tarefa; sem dado de cliente")

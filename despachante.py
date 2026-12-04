@@ -2612,6 +2612,11 @@ def main():
             _avisar_orcamento(zaia, erro)
         except Exception as erro:
             log(f"controladoria (alertas) falhou: {type(erro).__name__}")
+        try:  # base de decisões da controladoria (03/12): grava as reações no ramo sinal; relatório no dia 1, 9h
+            import controladoria_decisoes
+            controladoria_decisoes.rodada(zaia, datetime.now(timezone.utc), contagem)
+        except Exception as erro:
+            log(f"controladoria (decisões) falhou: {type(erro).__name__}")
         try:  # fase processual e arquivamento definitivo pelos andamentos do EasyJur, dias úteis 7h-9h (03/12)
             import fase_processual
             fase_processual.rodada(zaia, easyjur_fn, datetime.now(timezone.utc), contagem, sys.modules[__name__])
