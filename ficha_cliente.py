@@ -291,7 +291,8 @@ def rodada(agora, contagem, d):
         if tok in e["feitos"] or (e["espera"].get(tok) and agora.isoformat() < e["espera"][tok]["proxima"]):
             continue
         try:
-            dados = dados_do_contrato(zs._chamar("GET", f"/docs/{tok}/") or {}, d)
+            doc = zs._chamar("GET", f"/docs/{tok}/") or {}
+            dados = dados_do_contrato(doc, d)
             pessoa, como = achar_pessoa(dados, d) if dados and dados["nome"] else (None, "")
         except Exception as erro:
             d.log(f"ficha do cliente: contrato não conferido ({type(erro).__name__})")
@@ -301,12 +302,18 @@ def rodada(agora, contagem, d):
             continue
         if not pessoa:
             esp = e["espera"].setdefault(tok, {"desde": agora.isoformat()})
+            if not esp.get("avisado"):   # 04/12: sem cadastro 2 h depois, o advogado recebe o plano pronto (com o sim)
+                try:
+                    import contrato_cadastro
+                    esp["avisado"] = contrato_cadastro.avisar_zapsign(tok, dados, doc, _criado(x), agora, d)
+                except Exception as erro:
+                    d.log(f"ficha do cliente: aviso de contrato sem cadastro falhou ({type(erro).__name__})")
             if agora - datetime.fromisoformat(esp["desde"]) > TENTAR_POR:
                 e["espera"].pop(tok, None)
                 e["feitos"].append(tok)
                 d.log("ficha do cliente: contrato assinado sem cadastro achado no EasyJur em 7 dias")
-            else:
-                esp["proxima"] = (agora + timedelta(days=1)).isoformat()
+            else:   # antes do aviso, confere de novo em 2 h; depois dele, uma vez por dia
+                esp["proxima"] = (agora + (timedelta(days=1) if esp.get("avisado") else timedelta(hours=2))).isoformat()
             continue
         try:   # a lista do EasyJur não traz RG, profissão, endereço...: lê a ficha inteira antes de comparar
             import pasta_cliente as pc
