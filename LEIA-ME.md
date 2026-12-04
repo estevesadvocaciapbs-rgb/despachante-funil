@@ -217,6 +217,10 @@ a etapa conta só a partir dele. Fila de casos no estado do VPS (`fechador_fila.
 caso vira tarefa de briefing na Za.Ia quando o atual termina (motivo do fechamento no grupo, ou etapa final sem mensagem
 nova do escritório há 24 h).
 
+Acompanhamento (04/12, `acompanha_caso.py`): cliente marcado em `acompanhar.json` (estado do VPS) tem cada mudança de
+etapa no fechador avisada ao Dr. Lucas no privado (e uma vez se o cliente ficar 24 h sem responder), um caso de cada
+vez na ordem da fila. Cron do VPS de 20 em 20 min, das 8h às 20h.
+
 A Za.Ia salva toda mídia do WhatsApp em "Mídias - Whatsapp" › telefone. A limpeza das 21h manda para a lixeira só o
 áudio com mais de 30 dias (7 até 04/12) e tudo o que veio de grupo. Desde 03/12 (ponte v5) foto, PDF e vídeo nunca são apagados: documento de cliente não pode
 sumir (era tudo em 7 dias até 28/11 e o resto em 30 até 03/12).
