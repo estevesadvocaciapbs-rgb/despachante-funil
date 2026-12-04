@@ -20,7 +20,8 @@ Regras que ficam no CÓDIGO (não no prompt):
 - valor positivo, datas válidas, pagamento não no futuro, forma conhecida, plano de receita da tabela;
 - repasse só na receita (nunca despesa avulsa) e só para Dra. Danielle, Dr. Lucas ou Dra. Fernanda;
 - caso da Dra. Fernanda exige o rateio escrito (regra de 15/11, skill easyjur-assistente);
-- baixa de receita com valor diferente da parcela consultada não passa.
+- baixa de receita com valor diferente da parcela consultada não passa;
+- repasse não se cancela para recriar: mudar valor = ação repasse com o valor novo (o robô edita o existente, 04/12).
 Nada de dado de cliente em log.
 """
 
@@ -279,6 +280,9 @@ def validar(a, plano_acoes=()):
     elif op == "cancelar_despesa":
         if not a.get("despesa_id"):
             raise ValueError("falta a despesa_id (consultada)")
+        if any(x.get("operacao") == "repasse" for x in plano_acoes):  # caso Valterson, 04/12
+            raise ValueError("para mudar o valor de um repasse, proponha só a ação repasse com o valor novo total "
+                             "(o robô corrige o repasse que já existe); não cancele o repasse para recriar")
 
 
 def _pagamento(a):
@@ -306,7 +310,8 @@ def descrever(a):
                  f"(receita nº {a['receita_id']}): {_pagamento(a)}")
     elif op == "repasse":
         alvo = f"receita nº {a['receita_id']}" if a.get("receita_id") else "receita acima"
-        texto = (f"Repassar *{reais(a['valor'])}* a {NOME_ADV[a['advogado']]}, dentro da {alvo} (aba Repasses), "
+        texto = (f"Repasse de *{reais(a['valor'])}* a {NOME_ADV[a['advogado']]}, dentro da {alvo} (se já houver repasse "
+                 f"dele nessa parcela, só o valor é corrigido), "
                  f"{'já pago em ' + _br(a['pago_em']) + ' por ' + FORMAS[a['forma']] if a.get('pago_em') else 'a pagar'}"
                  f" · rateio {a['rateio']}")
     elif op == "despesa_nova":

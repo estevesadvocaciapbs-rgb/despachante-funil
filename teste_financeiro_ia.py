@@ -153,6 +153,7 @@ class Modelo:
     def __init__(self):
         self.roteiro, self.recebido = [], []
         self.messages = self
+        self.beta = SimpleNamespace(messages=self)  # 04/12: financeiro vai ao Sonnet 5.5 pelo beta (fallback)
 
     def create(self, **k):
         self.recebido.append(json.loads(json.dumps(k, default=lambda o: getattr(o, "__dict__", str(o)))))

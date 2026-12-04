@@ -38,6 +38,13 @@ MODELO = os.environ.get("SECRETARIO_MODELO", "claude-haiku-5-5")
 ESFORCO = os.environ.get("SECRETARIO_ESFORCO", "high")
 # US$ por milhão de tokens (Haiku 5.5): entrada, saída, leitura de cache, escrita de cache
 PRECO = {"in": 0.10, "out": 0.50, "cache_r": 0.01, "cache_w": 0.125}
+# Financeiro (04/12, Dr. Lucas: "pode usar um modelo um pouco mais superior"): grupo Financeiro e pedido de
+# lançamento no privado vão para o Sonnet 5.5, que acerta melhor homônimo, repasse e parcela; o resto segue no Haiku.
+MODELO_FIN = os.environ.get("SECRETARIO_MODELO_FIN", "claude-sonnet-5-5")
+ESFORCO_FIN = os.environ.get("SECRETARIO_ESFORCO_FIN", "medium")
+PRECO_FIN = {"fin_in": 2.00, "fin_out": 10.00, "fin_cache_r": 0.10, "fin_cache_w": 2.50}
+RE_FINANCEIRO = re.compile(r"repass|receita|parcela|\bbaixa|pag[oaou]|paguei|\bpix\b|despesa|honor[aá]rio|r\$|"
+                           r"\d+,\d{2}\b|lan[cç]a|alvar[aá]|acordo|boleto|transfer|comprovante|entrada|rateio", re.I)
 INTERVALO_S = 20
 ESPERA_RAJADA = timedelta(seconds=8)       # espera o advogado terminar de mandar (texto + áudio)
 PLANO_VALE = timedelta(hours=2)
@@ -1348,6 +1355,31 @@ COMO VOCÊ TRABALHA
     Diva Brito 30%: registre a receita com o rateio no campo rateio e diga que o repasse deles ainda é pela tela; Aline
     Marques: pergunte o percentual.
   * Acordo, alvará, sentença, RPV, precatório, sucumbência: também vão na aba Financeiro do processo (operacao processo).
+  * CADASTRO CERTO — confira tudo ANTES de propor (regras de 04/12, Dr. Lucas):
+    1. Quem é o cliente: pessoa_easyjur pode trazer HOMÔNIMOS (ex.: dois "Francisco de Assis"). Com mais de um, veja
+       processos_do_cliente de cada um e escolha pela área/processo que o advogado citou (trabalhista, consignado,
+       contra a empresa X). Se ainda houver dúvida, pergunte mostrando a diferença ("o Francisco do processo contra a
+       NOKILO ou o do consignado?"). Nunca escolha no chute.
+    2. Qual parcela: veja receitas_do_cliente (abertas E pagas). A parcela certa é a do mês/vencimento que ele falou; se
+       não falou, a mais antiga em aberto. Diga na proposta o vencimento e o valor da parcela escolhida.
+    3. Já está feito? Se a parcela já está paga, ou o repasse já está pago (despesas com cliente_id e so_repasses=true,
+       situacao P), NÃO proponha de novo: diga o que já consta (valor, data) e pergunte se é outra parcela.
+    4. Repasse de uma parcela = despesa com id_receita_comissao igual ao número da receita. Veja-o com despesas
+       (cliente_id + so_repasses=true) antes de propor qualquer coisa de repasse.
+    5. MUDAR O VALOR DE UM REPASSE (ex.: "o repasse do Lucas na parcela do João é o valor todo, 137"): proponha UMA ação
+       repasse com receita_id da parcela, o advogado e o VALOR NOVO TOTAL. O robô acha o repasse que já existe e corrige o
+       valor (reativa, se estiver cancelado). NUNCA cancele o repasse para recriar e nunca crie um segundo repasse para o
+       mesmo advogado na mesma parcela. O programa recusa cancelar_despesa junto com repasse.
+    6. O EasyJur não aceita, pela aba Repasses, repasse maior que o valor ORIGINAL da parcela (sem juros/multa). Isso o
+       robô resolve sozinho (cria no teto e ajusta a despesa); não é motivo para recusar nem para perguntar.
+    7. PAGAR UM REPASSE (o escritório transferiu a parte do advogado: "dá baixa no repasse do Lucas do Francisco"):
+       baixa_despesa com a despesa_id do repasse achado no passo 4, pago_em e forma. Não crie repasse novo.
+    8. "Lucas" num repasse é o Dr. Lucas (advogado lucas); "Fernanda" e "Danielle", as doutoras. Repasse a pagar se ele
+       não disse que já pagou; pago (pago_em + forma) se disse que transferiu/pagou.
+    9. Data e forma: "hoje"/"ontem" estão no cabeçalho. Pagamento sem data → pergunte a data (nunca suponha). Forma não
+       dita → pergunte (Pix é o mais comum, mas confirme). Mensagem cortada ou incompleta → pergunte o que faltou.
+   10. Uma pergunta só por vez, curta, com o que você já achou ("Achei a parcela de R$ 137,00 de 28/11 da Silvia, em
+       aberto. Ela pagou em que dia?").
   * Despesa do escritório (conta, fornecedor, custas): veja primeiro se já existe no mês (despesas) → baixa_despesa; senão
     despesa_nova com favorecido achado no EasyJur (pessoa_easyjur) e o código do plano de contas. Favorecido que não está
     no EasyJur NÃO trava o lançamento e não se pede ao advogado para cadastrar: favorecido_novo=true + favorecido_nome
@@ -1584,17 +1616,33 @@ def contexto(adv, msgs, novas, e, agora):
     return "\n".join(linhas)
 
 
-def _registrar_uso(e, u):
+def _registrar_uso(e, u, fin=False):
     dia = datetime.now(BRT).strftime("%Y-%m-%d")
     x = e["uso"].setdefault(dia, {"in": 0, "out": 0, "cache_r": 0, "cache_w": 0, "pedidos": 0, "erros": 0})
-    x["in"] += getattr(u, "input_tokens", 0) or 0
-    x["out"] += getattr(u, "output_tokens", 0) or 0
-    x["cache_r"] += getattr(u, "cache_read_input_tokens", 0) or 0
-    x["cache_w"] += getattr(u, "cache_creation_input_tokens", 0) or 0
+    p = "fin_" if fin else ""
+    for k, attr in (("in", "input_tokens"), ("out", "output_tokens"), ("cache_r", "cache_read_input_tokens"),
+                    ("cache_w", "cache_creation_input_tokens")):
+        x[p + k] = x.get(p + k, 0) + (getattr(u, attr, 0) or 0)
 
 
 def custo(x):
-    return sum(x.get(k, 0) * PRECO[k] for k in PRECO) / 1_000_000
+    return (sum(x.get(k, 0) * PRECO[k] for k in PRECO) + sum(x.get(k, 0) * PRECO_FIN[k] for k in PRECO_FIN)) / 1_000_000
+
+
+def conversa_financeira(canal, novas, plano=None):
+    """Grupo Financeiro, lançamento esperando resposta, ou pedido no privado que fala de lançamento (repasse,
+    parcela, Pix, R$...)."""
+    if canal == "grupo" or (plano and e_financeiro(plano)):
+        return True
+    return any(RE_FINANCEIRO.search(texto_msg(m) or "") for m in (novas or []))
+
+
+def _chamar_modelo(cliente, fin, **kw):
+    if not fin:
+        return cliente.messages.create(model=MODELO, output_config={"effort": ESFORCO}, **kw)
+    # Sonnet 5.5 com fallback no servidor: se o filtro de segurança recusar, outro modelo responde
+    return cliente.beta.messages.create(model=MODELO_FIN, output_config={"effort": ESFORCO_FIN},
+                                        betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kw)
 
 
 def conversar(s, cliente, adv, msgs, novas, e, agora, canal="privado", contexto_pronto=None):
@@ -1620,12 +1668,13 @@ def _conversar(s, cliente, adv, msgs, novas, e, agora, canal, contexto_pronto):
             f"{i}. {l}" for i, l in enumerate(e["licoes"], 1))
     mensagens = [{"role": "user", "content": contexto_pronto or contexto(adv, msgs, novas, e, agora)}]
     novo_plano = None
+    fin = conversa_financeira(canal, novas, e["planos"].get(chave))
     for _ in range(MAX_PASSOS):
-        resp = cliente.messages.create(
-            model=MODELO, max_tokens=16000, output_config={"effort": ESFORCO},
+        resp = _chamar_modelo(
+            cliente, fin, max_tokens=16000,
             system=[{"type": "text", "text": sistema, "cache_control": {"type": "ephemeral"}}],
             tools=FERRAMENTAS, messages=mensagens)
-        _registrar_uso(e, resp.usage)
+        _registrar_uso(e, resp.usage, fin)
         if resp.stop_reason == "refusal":
             return f"{MARCA} Não consegui tratar esse pedido. Pode me dizer de outro jeito?"
         usos = [b for b in resp.content if getattr(b, "type", "") == "tool_use"]
@@ -1795,7 +1844,7 @@ def relatorio_diario(s, e, agora):
     mes = sum(custo(v) for k, v in e["uso"].items() if k[:7] == dia[:7])
     linhas = [f"🧭 *Secretário com IA — {a:%d/%m}*",
               f"Pedidos atendidos: {x.get('pedidos', 0)} · erros: {x.get('erros', 0)}",
-              f"Custo hoje: US$ {custo(x):.3f} · no mês: US$ {mes:.2f} ({MODELO}, esforço {ESFORCO})"]
+              f"Custo hoje: US$ {custo(x):.3f} · no mês: US$ {mes:.2f} ({MODELO}; financeiro {MODELO_FIN})"]
     if e["licoes_novas"]:
         linhas.append("📚 *Lições novas* (já valem):")
         linhas += [f"• {l}" for l in e["licoes_novas"][:10]]
