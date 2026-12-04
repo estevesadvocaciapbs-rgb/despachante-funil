@@ -37,7 +37,8 @@ MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "a
          "novembro", "dezembro"]
 REACOES = ("aceitou", "trocou", "prazo_manual", "divergencia", "so_ciencia", "lida", "manter", "tarefa")
 CAMPOS = ("em", "adv", "resumo", "item", "tipo", "cod_pub", "andamento", "id_processo", "sugerido", "sugerido_nome",
-          "reacao", "escolhido", "resultado", "fatal", "interno", "fatal_easyjur", "interno_easyjur", "dif_fatal_dias")
+          "reacao", "escolhido", "resultado", "fatal", "interno", "fatal_easyjur", "interno_easyjur", "dif_fatal_dias",
+          "canal")   # "easyjur" (04/12): tratada direto no EasyJur, sem resposta pelo WhatsApp (controladoria_alertas)
 RE_CNJ = re.compile(r"\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}")
 
 _pendentes = []          # registros ainda não gravados no ramo
@@ -266,14 +267,20 @@ def mensagem(mes, regs):
         if outras:
             partes.append(", ".join(outras))
         linhas.append(f"• *{_rotulo(sug, e['nome'])}*: " + "; ".join(partes) + ".")
+    pelo_ej = len({_chave(r) for r in regs if r.get("canal") == "easyjur"})
+    if pelo_ej:
+        linhas.append(f"_Destas, {_vezes(pelo_ej, 'foi tratada', 'foram tratadas')} direto no EasyJur, sem resposta "
+                      f"pelo WhatsApp._")
     cand = candidatos(por)
     linhas.append("")
+    # Decisão do Dr. Lucas (04/12/2026): a controladoria só lança prazo sozinha para a advogada que pedir
+    # expressamente. Este relatório só INFORMA os candidatos: nada aqui (tempo, volume ou aceite) liga automação.
     if cand:
-        linhas.append("🤖 *Já dá para cadastrar sozinho:* " + "; ".join(
+        linhas.append("🤖 *Prazos com aceite alto:* " + "; ".join(
             f"{_rotulo(s, e['nome']).lower()} ({e['n']} decisões, {round(100 * e['aceitas'] / e['n'])}% aceitas)"
-            for s, e in cand) + ". Se o senhor quiser, é só me dizer.")
+            for s, e in cand) + ". Só informo: o cadastro sozinho só liga para a advogada que pedir expressamente.")
     else:
-        linhas.append(f"🤖 Ainda nenhum prazo pode ser cadastrado sozinho: para isso, precisa de pelo menos "
+        linhas.append(f"🤖 Ainda nenhum prazo com aceite alto: para isso, precisa de pelo menos "
                       f"{MIN_DECISOES} decisões e {round(MIN_ACEITE * 100)}% de aceite.")
     return "\n".join(linhas)
 

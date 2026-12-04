@@ -84,11 +84,15 @@ assert texto.startswith("📊 *Controladoria · decisões de novembro/2026* (11/
 assert "• *Recurso ordinário trabalhista*: 21 vezes, 95% aceito como veio; trocado por manifestação sobre documentos ou laudo (1 vez)." in texto, texto
 assert "• *Manifestação sobre documentos ou laudo*: 4 vezes, 50% aceito como veio; 1 lançado com datas à mão; data corrigida 1 vez (1 com fatal diferente)" in texto, texto
 assert "• *Só ciência*: 1 vez, 100%" in texto and "• *Sem prazo sugerido*: 1 vez, 100%" in texto
-assert "🤖 *Já dá para cadastrar sozinho:* recurso ordinário trabalhista (21 decisões, 95% aceitas)" in texto
+assert "🤖 *Prazos com aceite alto:* recurso ordinário trabalhista (21 decisões, 95% aceitas)" in texto
+assert "só liga para a advogada que pedir expressamente" in texto   # decisão de 04/12: nada liga sozinho
 assert "161638" not in texto and "161669" not in texto   # sem código (04/12)
 assert "0000137" not in texto and "Dra. Danielle 23 · Dra. Fernanda 4" in texto
 assert cd.mensagem("2026-11", []) is None
-assert "Ainda nenhum prazo pode ser cadastrado sozinho" in cd.mensagem("2026-11", regs[21:])
+assert "Ainda nenhum prazo com aceite alto" in cd.mensagem("2026-11", regs[21:])
+# reação vinda do EasyJur (04/12): canal gravado e contado no relatório
+r_ej = dict(regs[0], canal="easyjur", cod_pub="9990001")
+assert cd.seguro(r_ej) and "tratada direto no EasyJur" in cd.mensagem("2026-11", regs + [r_ej])
 print("OK — relatório: aceite, trocas, prazo manual, divergência e candidatos a automático")
 
 

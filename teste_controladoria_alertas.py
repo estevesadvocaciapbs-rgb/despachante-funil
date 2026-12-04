@@ -9,6 +9,8 @@ import controladoria
 import controladoria_alertas as ca
 controladoria.secretario_no_ar = lambda: True   # caminho principal: o Secretário com IA no ar (04/12)
 import secretaria
+import controladoria_decisoes as cd
+cd.ler_mes = lambda mes, ler=None: []   # base de decisões no ramo sinal: sem rede no teste
 
 # quinta-feira 03/12/2026, 15h10 em Belém (18h10 UTC)
 AGORA = datetime(2026, 12, 3, 18, 10, tzinfo=timezone.utc)
@@ -65,6 +67,9 @@ def drive(nome, desde):
 drive.com_arquivo = True
 
 
+AGENDAS = []   # agendas que o teste do tratamento no EasyJur (04/12) preenche
+
+
 class FakeEJ:
     def __init__(self, concluidos=CONCLUIDOS):
         self.chamadas, self.concluidos = [], concluidos
@@ -76,6 +81,11 @@ class FakeEJ:
         if ferr == "list_publicacoes":
             assert "status" not in x and x["data_disponibilizacao_fim"] == x["data_disponibilizacao_fim"]
             return {"data": PUBS, "meta": {"total_pages": 1}}
+        if ferr == "list_agenda" and ("cod_publicacao" in x or "n_processo" in x):   # sinal de tratamento (04/12)
+            return {"data": [a for a in AGENDAS
+                             if ("cod_publicacao" in x and a.get("codigo_publicacao") == x["cod_publicacao"])
+                             or ("n_processo" in x and a.get("_num") == x["n_processo"]
+                                 and a["data_cadastro"] >= x["data_cadastro_inicio"])], "meta": {"total_pages": 1}}
         if ferr == "list_agenda" and x.get("status") == "C":
             ini, fim = x["data_conclusao_inicio"], x["data_conclusao_fim"]
             return {"data": [p for p in self.concluidos if ini <= p["data_conclusao"] <= fim], "meta": {"total_pages": 1}}
@@ -201,7 +211,8 @@ assert "0000001-00" not in luc          # só 2 dias: ainda é só da Dra. Danie
 assert "nº 16" in luc and "Sem cliente vinculado" in luc
 log = saida.getvalue()
 assert SEGREDO not in log and "0000001" not in log and "Réplica" not in log, log
-assert "3 mensagem(ns); publicações paradas 4 (mais de 48 h 2); protocolo sem peça 4, não conferido 0" in log, log
+assert ("3 mensagem(ns); publicações paradas 4 (mais de 48 h 2); tratadas no EasyJur 0; reações do EasyJur "
+        "anotadas 0; protocolo sem peça 4, não conferido 0") in log, log
 
 # segunda rodada no mesmo plantão: nada
 z2 = FakeZaia()
@@ -303,4 +314,65 @@ with contextlib.redirect_stdout(io.StringIO()):
     ca.rodada(FakeZaia(), lambda: FakeEJ(), agora=AGORA, drive=drive_misto)
 h = ca._mem["historico"]["2026-12-03"]
 assert h["enviadas"] == 3 and h["por"]["danielle"]["pubs"] == 2 and h["esc"] == 1, h
+
+# --- 04/12: publicação tratada direto no EasyJur sai do aviso e vira reação na base de decisões (D70)
+AG_HOJE = datetime(2026, 12, 7, 18, 10, tzinfo=timezone.utc)   # segunda 07/12, 15h10
+P = {k: f"00000{k}0-00.2026.5.08.0001" for k in range(1, 10)}
+T = [pub(51, DANI_NOME, "2026-12-04", P[1]),                 # A: PRAZO ligado à publicação → tratada
+     pub(52, DANI_NOME, "2026-12-04", P[2]),                 # B: TAREFA no processo depois dela → tratada
+     pub(53, DANI_NOME, "2026-12-04", P[3]),                 # C e D: duas paradas no mesmo processo → as duas avisam
+     pub(54, DANI_NOME, "2026-12-03", P[3]),
+     pub(55, DANI_NOME, "2026-12-04", P[4]),                 # E: só audiência do robô → avisa
+     pub(56, DANI_NOME, "2026-12-04", P[5]),                 # F: prazo no processo de ANTES da publicação → avisa
+     pub(57, FER_NOME, "2026-12-04", P[6], status="C"),      # G: lida no EasyJur → reação "só ciência"
+     pub(58, FER_NOME, "2026-12-04", P[7], status="C"),      # H: lida pelo WhatsApp (já na base) → não repete
+     pub(59, DANI_NOME, "2026-12-04", P[8])]                 # I: prazo ligado, mas cancelado → avisa
+AGENDAS[:] = [
+    {"id": 1, "tipo": "PRAZO", "status": "A", "codigo_publicacao": "1051", "data_cadastro": "2026-12-05",
+     "subtipo": 161638, "processo": 7001, "data": "2026-12-14", "data_fim": "2026-12-16", "descricao": "x"},
+    {"id": 2, "tipo": "TAREFA", "status": "A", "_num": P[2], "data_cadastro": "2026-12-05", "processo": 7002,
+     "descricao": "ligar para o cliente"},
+    {"id": 3, "tipo": "PRAZO", "status": "A", "_num": P[3], "data_cadastro": "2026-12-05", "processo": 7003},
+    {"id": 4, "tipo": "AUDIENCIA", "status": "A", "codigo_publicacao": "1055", "data_cadastro": "2026-12-05",
+     "descricao": "Audiência designada. Cadastrada automaticamente a partir da publicação — conferir."},
+    {"id": 5, "tipo": "PRAZO", "status": "A", "_num": P[5], "data_cadastro": "2026-12-02", "processo": 7005},
+    {"id": 6, "tipo": "PRAZO", "status": "S", "codigo_publicacao": "1059", "data_cadastro": "2026-12-05"}]
+ej_t = FakeEJ()
+par = ca.publicacoes_paradas(T, date(2026, 12, 7))
+restam, trat = ca.separar_tratadas(ej_t, par)
+assert {x["pub"]["id"] for x, _ in trat} == {51, 52}, trat
+assert {x["pub"]["id"] for x in restam} == {53, 54, 55, 56, 59}, restam
+resumo = {"sender": "USER", "createdAt": "2026-12-07T11:15:00Z", "content":
+          "*Annie*:\n*Bom dia, Dra. Danielle!*\n\n1. *Processo 0000010*\n🔖 P-1051\n"
+          "⚙️ Prazo sugerido: recurso ordinário trabalhista"}
+resumo_f = {"sender": "USER", "createdAt": "2026-12-07T11:15:00Z", "content":
+            "*Annie*:\n*Bom dia, Dra. Fernanda!*\n\n1. *Processo 0000060*\n🔖 P-1057\nℹ️ só ciência"}
+est = {"protocolo": {}}
+n = ca.registrar_reacoes_easyjur(ej_t, T, trat, {DANI: [resumo], FER: [resumo_f], LUC: []}, est, AG_HOJE,
+                                 ja_decididas={"1058"})
+regs = {r["cod_pub"]: r for r in cd._pendentes if r.get("canal") == "easyjur"}
+assert n == 3 and set(regs) == {"1051", "1052", "1057"}, regs
+assert regs["1051"]["reacao"] == "aceitou" and regs["1051"]["sugerido"] == 161638 and regs["1051"]["adv"] == "danielle"
+assert regs["1051"]["fatal"] == "2026-12-16" and regs["1052"]["reacao"] == "tarefa" and regs["1052"]["sugerido"] == "nenhum"
+assert regs["1057"]["reacao"] == "so_ciencia" and regs["1057"]["adv"] == "fernanda"
+assert all(cd.seguro(r) for r in regs.values())
+assert ca.registrar_reacoes_easyjur(ej_t, T, trat, {}, est, AG_HOJE, ja_decididas={"1058"}) == 0   # uma vez só
+cd._pendentes.clear()
+# na rodada do dia: o aviso da Dra. Danielle não traz as tratadas, e traz as que seguem sem sinal
+PUBS_ANT = PUBS[:]
+PUBS[:] = T
+ca._mem.clear()
+ca._estado.update(dia=None, semana=None, acomp=None)
+zt = FakeZaia()
+st = io.StringIO()
+with contextlib.redirect_stdout(st):
+    ca.rodada(zt, lambda: FakeEJ(concluidos=[]), agora=AG_HOJE, drive=drive_misto)
+dani_t = "".join(t for tel, t in zt.enviadas if tel == tel_dani)
+assert P[1] not in dani_t and P[2] not in dani_t, dani_t
+assert all(P[k] in dani_t for k in (3, 4, 5, 8)), dani_t
+assert "tratadas no EasyJur 2; reações do EasyJur anotadas 4" in st.getvalue(), st.getvalue()
+assert "0000010" not in st.getvalue()
+PUBS[:] = PUBS_ANT
+AGENDAS[:] = []
+cd._pendentes.clear()
 print("ok — controladoria (alertas)")

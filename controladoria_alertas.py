@@ -17,6 +17,9 @@
    conta começa no fim do dia do cadastro (garante as 24 h e as 48 h). Cópias da mesma publicação (mesmo processo
    e mesmo dia de disponibilização) contam uma vez; se uma delas foi lida ou ganhou prazo, a família sai da lista.
    Responsável = dono do nome monitorado (Dra. Danielle, Dra. Fernanda); nome sem dono vai ao Dr. Lucas.
+   Desde 04/12 também sai do aviso a publicação tratada direto no EasyJur: PRAZO ou TAREFA ligado a ela, ou no mesmo
+   processo cadastrado depois dela (só quando o processo tem uma publicação parada). Ver separar_tratadas (5b);
+   essa reação vai também para a base de decisões, com canal "easyjur" (5c, D70).
    Os itens 4 e 5 vão JUNTOS: uma mensagem por pessoa por dia útil, entre 15h e 18h de Belém, só se houver algo.
 6. Relatório semanal ao privado do Dr. Lucas, sexta entre 16h e 19h: prazos cumpridos (e quantos depois do fatal),
    vencidos em aberto, sem responsável, publicações paradas e protocolo sem peça.
@@ -95,6 +98,7 @@ def ler_estado():
 def gravar_estado(e, hoje):
     corte = (hoje - timedelta(days=60)).isoformat()
     e["protocolo"] = {k: v for k, v in e.get("protocolo", {}).items() if v >= corte}
+    e["easyjur_reg"] = {k: v for k, v in e.get("easyjur_reg", {}).items() if v >= corte}
     _mem.clear()
     _mem.update(json.loads(json.dumps(e)))
     try:
@@ -165,6 +169,156 @@ def publicacoes_paradas(pubs, hoje):
             paradas.append({"pub": matriz, "dono": dono(matriz), "dias": dias})
     paradas.sort(key=lambda x: (-x["dias"], str(x["pub"].get("numProcesso"))))
     return paradas
+
+
+# ---------------------------------------------------------------- 5b. tratamento feito direto no EasyJur (04/12)
+# Pedido do Dr. Lucas (04/12/2026): a Dra. Danielle não usa LIDA nem PRAZO pelo WhatsApp; abre a publicação no
+# EasyJur e marca o prazo lá. Fórmula ("tratada em algum canal"), da mais forte para a mais fraca:
+#   1. a publicação (ou uma cópia) está lida, descartada ou com prazo_cadastrado no EasyJur (já era assim; o LIDA,
+#      OK e PRAZO do WhatsApp também caem aqui, porque marcam a publicação no EasyJur);
+#   2. há PRAZO ou TAREFA ligado à publicação (codigo_publicacao), em aberto ou concluído;
+#   3. há PRAZO ou TAREFA no MESMO processo cadastrado no dia da disponibilização ou depois, e o processo não tem
+#      outra publicação parada na janela (com duas paradas não dá para saber qual foi tratada: as duas avisam).
+# NÃO contam (podem esconder prazo real): andamento (a maioria chega sozinha do tribunal), arquivo no GED ou no
+# Drive (pode ser documento do cliente), audiência cadastrada pelo robô (audiencias.py), etapa de workflow e
+# agenda cancelada. Consulta que falha = sem sinal = continua no aviso. Na dúvida, avisa.
+TIPOS_TRATAMENTO = ("PRAZO", "TAREFA")
+INICIO_REG_EASYJUR = date(2026, 12, 4)   # base de decisões: tratamento pelo EasyJur conta a partir daqui (D70)
+
+
+def _agenda_humana(a):
+    return (str(a.get("tipo") or "").upper() in TIPOS_TRATAMENTO and a.get("status") != "S"
+            and not int(a.get("id_principal") or 0)
+            and "automaticamente" not in secretaria.norm(_texto(a.get("descricao"))))
+
+
+def _agendas(ej, **filtro):
+    try:
+        r = ej.chamar("list_agenda", page_size=50, **filtro) or {}
+    except Exception as erro:
+        if type(erro).__name__ == "OrcamentoEasyJur":
+            raise
+        return []   # consulta falhou: sem sinal, a publicação continua no aviso
+    return [a for a in r.get("data") or [] if _agenda_humana(a)]
+
+
+def _num(pub):
+    return re.sub(r"\D", "", str(pub.get("numProcesso") or ""))
+
+
+def sinal_easyjur(ej, pub, unica_do_processo):
+    """Agenda (PRAZO/TAREFA) que mostra que a publicação foi tratada no EasyJur, ou None."""
+    cod = str(pub.get("codPublicacao") or "")
+    ags = _agendas(ej, cod_publicacao=cod) if cod else []
+    if not ags and unica_do_processo and _num(pub):
+        disp = _data(pub.get("dataDisponibilizacao") or pub.get("dataCadastro"))
+        if disp:
+            ags = [a for a in _agendas(ej, n_processo=str(pub["numProcesso"]), data_cadastro_inicio=disp.isoformat())
+                   if (_data(a.get("data_cadastro")) or date.min) >= disp]
+    ags.sort(key=lambda a: (str(a.get("tipo")).upper() != "PRAZO", str(a.get("data_cadastro") or "")))
+    return ags[0] if ags else None
+
+
+def separar_tratadas(ej, paradas):
+    """(ainda paradas, tratadas no EasyJur [(x, agenda)]). Só tira do aviso o que tem sinal claro."""
+    por_proc = {}
+    for x in paradas:
+        if _num(x["pub"]):
+            por_proc[_num(x["pub"])] = por_proc.get(_num(x["pub"]), 0) + 1
+    restam, tratadas = [], []
+    for x in paradas:
+        ag = sinal_easyjur(ej, x["pub"], por_proc.get(_num(x["pub"])) == 1)
+        (tratadas.append((x, ag)) if ag else restam.append(x))
+    return restam, tratadas
+
+
+# ---------------------------------------------------------------- 5c. reação vinda do EasyJur na base de decisões (D70)
+def sugestoes_do_resumo(msgs_por_adv):
+    """{código da publicação: (adv_id, nº do item, item, hora do resumo)} dos resumos das 7h30 lidos no privado."""
+    mapa = {}
+    for adv_id, msgs in msgs_por_adv.items():
+        for m in msgs:
+            corpo = secretaria.sem_assinatura(m.get("content"))
+            if m.get("sender") == "CONTACT" or not corpo.startswith("*Bom dia, Dra.") or "🔖" not in corpo:
+                continue
+            quando = secretaria.ler_iso(m["createdAt"])
+            for num, it in secretaria.itens_do_resumo(corpo).items():
+                if it["ref"][0] == "P":
+                    mapa[str(it["ref"][1])] = (adv_id, num, it, quando)   # em ordem: fica o resumo mais novo
+    return mapa
+
+
+def reacao_easyjur(it, membros, agenda):
+    """(reação, extras) no mesmo vocabulário do WhatsApp (controladoria_decisoes.REACOES)."""
+    sugerido = (it.get("workflow") or (None,))[0]
+    if agenda and str(agenda.get("tipo")).upper() == "TAREFA":
+        return "tarefa", {"resultado": "easyjur", "id_processo": agenda.get("processo")}
+    if agenda:
+        wf = int(agenda.get("subtipo") or 0) or None
+        extra = {"resultado": "easyjur", "id_processo": agenda.get("processo"),
+                 "fatal": _data(agenda.get("data_fim")), "interno": _data(agenda.get("data"))}
+        if wf and wf == sugerido:
+            return "aceitou", extra
+        if wf:
+            return "trocou", dict(extra, escolhido=wf)
+        return "prazo_manual", extra
+    if any(int(p.get("prazo_cadastrado") or 0) for p in membros):
+        return "prazo_manual", {"resultado": "easyjur"}
+    return ("so_ciencia" if it.get("sugestao") == "so_ciencia" else "lida"), {"resultado": "easyjur"}
+
+
+def _familias(pubs):
+    familias = {}
+    for p in pubs:
+        chave = (str(p.get("numProcesso") or p.get("codPublicacao")), str(p.get("dataDisponibilizacao"))[:10])
+        familias.setdefault(chave, []).append(p)
+    return familias
+
+
+def registrar_reacoes_easyjur(ej, pubs, tratadas, msgs_por_adv, estado, agora, ja_decididas=None):
+    """Anota UMA vez cada publicação (cadastrada desde 04/12) tratada pelo EasyJur sem reação dela pelo WhatsApp:
+    as lidas/com prazo no EasyJur e as 'tratadas' achadas por separar_tratadas. Devolve quantas anotou.
+    Só códigos internos e datas (a trava controladoria_decisoes.seguro confere antes de gravar)."""
+    import controladoria_decisoes as cd
+    feitos = estado.setdefault("easyjur_reg", {})
+    if ja_decididas is None:
+        try:
+            local = agora.astimezone(BRT)
+            ja_decididas = {str(r.get("cod_pub")) for m in {f"{local:%Y-%m}", cd.mes_anterior(local)}
+                            for r in cd.ler_mes(m) if r.get("cod_pub")}
+        except Exception as erro:
+            _log(f"base de decisões não lida ({type(erro).__name__}): reações do EasyJur ficam para a próxima")
+            return 0
+    ja_decididas = set(ja_decididas) | {str(r.get("cod_pub")) for r in cd._pendentes if r.get("cod_pub")}
+    agenda_de = {str(x["pub"].get("codPublicacao")): ag for x, ag in tratadas}
+    sugestoes = sugestoes_do_resumo(msgs_por_adv)
+    regs = []
+    for membros in _familias(pubs).values():
+        cods = {str(p.get("codPublicacao")) for p in membros}
+        if cods & ja_decididas or cods & set(feitos):
+            continue
+        cad = _data(membros[0].get("dataCadastro") or membros[0].get("dataDisponibilizacao"))
+        if not cad or cad < INICIO_REG_EASYJUR:
+            continue
+        matriz = next((p for p in membros if not p.get("codPublicacaoVinculada")), membros[0])
+        agenda = next((agenda_de[c] for c in cods if c in agenda_de), None)
+        marcada = any(p.get("status") != "A" or p.get("lida") or int(p.get("prazo_cadastrado") or 0) for p in membros)
+        if not agenda and not marcada:
+            continue   # ainda sem tratamento (ou não chegou às 24 h: é olhada quando virar parada)
+        if marcada and not agenda:
+            agenda = sinal_easyjur(ej, matriz, False)   # só a agenda ligada à publicação, para saber o workflow
+        cod = next((c for c in sorted(cods) if c in sugestoes), str(matriz.get("codPublicacao")))
+        adv_id, num, it, quando = sugestoes.get(cod) or (dono(matriz), None, {"ref": ("P", cod), "workflow": None},
+                                                         None)
+        if adv_id not in ADVOGADOS or adv_id == LUCAS:   # D67: publicações do Dr. Lucas e da Dra. Diva ficam fora
+            continue
+        reacao, extra = reacao_easyjur(it, membros, agenda)
+        regs.append(cd.registro(ADVOGADOS[adv_id], num, it, reacao, agora, quando, canal="easyjur", **extra))
+        for c in cods:
+            feitos[c] = agora.astimezone(BRT).date().isoformat()
+    if regs:
+        cd.anotar(regs, _log)
+    return len(regs)
 
 
 def linha_pub(x):
@@ -323,7 +477,7 @@ def mensagem_dia(adv_id, hoje, pubs, escalonadas, prots, nomes):
     blocos = []
     natural = controladoria.secretario_no_ar()
     if pubs:
-        blocos.append("⏳ *Publicações sem leitura e sem prazo* (há mais de 24 h)\n" + _lista([linha_pub(x) for x in pubs])
+        blocos.append("⏳ *Publicações sem tratamento* (há mais de 24 h, sem leitura, prazo nem tarefa no EasyJur)\n" + _lista([linha_pub(x) for x in pubs])
                       + ("\n_Me diga o que fazer com cada uma, do seu jeito (por exemplo: \"a do processo 0001234 é só "
                          "ciência\", \"cadastra o prazo de contestação\" ou \"essa não é minha\") que eu cuido no "
                          "EasyJur._" if natural else
@@ -351,9 +505,20 @@ def mensagem_dia(adv_id, hoje, pubs, escalonadas, prots, nomes):
 
 def rodada_dia(zaia, ej, hoje, drive, enviar=True, agora=None):
     nomes = {k: v["nome"] for k, v in ADVOGADOS.items()}
-    paradas = publicacoes_paradas(publicacoes_da_janela(ej, hoje), hoje)
+    pubs = publicacoes_da_janela(ej, hoje)
+    # 04/12: tratada direto no EasyJur (prazo/tarefa ligado à publicação ou no processo) sai do aviso
+    paradas, tratadas = separar_tratadas(ej, publicacoes_paradas(pubs, hoje))
     estado = ler_estado()
     msgs = {k: mensagens_do_privado(zaia, v["tel"]) for k, v in ADVOGADOS.items()}
+    reg_ej = 0
+    if enviar:
+        try:
+            reg_ej = registrar_reacoes_easyjur(ej, pubs, tratadas, msgs, estado,
+                                               agora or datetime.now(timezone.utc))
+        except Exception as erro:
+            if type(erro).__name__ == "OrcamentoEasyJur":
+                raise
+            _log(f"reações do EasyJur não anotadas: {type(erro).__name__}")
     for x in {x for m in msgs.values() for x in prazos_ja_avisados(m)}:   # aviso dado por outro plantão
         estado["protocolo"].setdefault(x, hoje.isoformat())
     ja = set(estado["protocolo"])
@@ -381,13 +546,13 @@ def rodada_dia(zaia, ej, hoje, drive, enviar=True, agora=None):
             "por": {adv["chave"]: {"pubs": sum(1 for x in paradas if x["dono"] == k),
                                    "prots": sum(1 for i, _ in prots if resp_do_prazo(i) == k)}
                     for k, adv in ADVOGADOS.items()},
-            "esc": sum(1 for x in paradas if x["dono"] != LUCAS and x["dias"] >= 3)}
+            "esc": sum(1 for x in paradas if x["dono"] != LUCAS and x["dias"] >= 3), "tratadas_easyjur": len(tratadas)}
     for d in [d for d in hist if d < (hoje - timedelta(days=30)).isoformat()]:
         del hist[d]
     gravar_estado(estado, hoje)
     _log(f"{enviados} mensagem(ns); publicações paradas {len(paradas)} "
-         f"(mais de 48 h {sum(1 for x in paradas if x['dias'] >= 3)}); protocolo sem peça {len(prots)}, "
-         f"não conferido {nao_conf}")
+         f"(mais de 48 h {sum(1 for x in paradas if x['dias'] >= 3)}); tratadas no EasyJur {len(tratadas)}; "
+         f"reações do EasyJur anotadas {reg_ej}; protocolo sem peça {len(prots)}, não conferido {nao_conf}")
     return enviados
 
 
@@ -441,7 +606,7 @@ def rodada_semana(zaia, ej, hoje, drive, enviar=True, agora=None):
     cumpridos = prazos_concluidos(ej, segunda, hoje)
     vencidos = vencidos_abertos(ej)
     sem_resp = [i for i in controladoria.prazos_abertos(ej, hoje) if not i.get("id_advogado")]
-    paradas = publicacoes_paradas(publicacoes_da_janela(ej, hoje), hoje)
+    paradas, _ = separar_tratadas(ej, publicacoes_paradas(publicacoes_da_janela(ej, hoje), hoje))
     prots = protocolos_sem_peca(ej, segunda, hoje, drive)
     nao_conf = sum(1 for _, s in prots if s == "nao_conferido")
     prots = [(i, s) for i, s in prots if s != "nao_conferido"]
