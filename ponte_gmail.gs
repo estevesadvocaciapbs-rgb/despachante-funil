@@ -20,6 +20,7 @@ function doPost(e) {
     if (!HASH_CHAVE || sha256(p.chave || '') !== HASH_CHAVE) return saida({ ok: false, erro: 'chave inválida' });
     if (p.acao === 'distribuicoes') return saida(distribuicoes(p));
     if (p.acao === 'asaas') return saida(asaas(p));
+    if (p.acao === 'push_eventos') return saida(pushEventos(p));
     if (p.acao === 'teste') return saida({ ok: true });
     return saida({ ok: false, erro: 'ação desconhecida' });
   } catch (err) {
@@ -64,6 +65,25 @@ function asaas(p) {
   return { ok: true, mensagens: mensagens };
 }
 
+/**
+ * E-mails Push do PJe (TRT, TJ, TRF) com evento de AUDIÊNCIA (05/12/2026, plano da distribuição, passo 1).
+ * O despachante lê o evento "Audiência ... designada (dd/mm/aaaa hh:mm ...)" e cadastra a audiência na agenda do
+ * EasyJur antes de a publicação chegar. Só leitura: nada é marcado como lido, movido ou apagado.
+ */
+function pushEventos(p) {
+  var dias = Math.min(Math.max(Number(p.dias) || 3, 1), 15);
+  var q = 'newer_than:' + dias + 'd ("sofreu movimentação" OR "PUSH" OR "Movimentação processual") ' +
+    '(audiência OR audiencia)';
+  var cab = { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } };
+  var lista = JSON.parse(UrlFetchApp.fetch(GMAIL + '?maxResults=50&q=' + encodeURIComponent(q), cab).getContentText());
+  var mensagens = (lista.messages || []).map(function (m) {
+    var msg = JSON.parse(UrlFetchApp.fetch(GMAIL + '/' + m.id + '?format=full', cab).getContentText());
+    var assunto = ((msg.payload.headers || []).filter(function (h) { return h.name === 'Subject'; })[0] || {}).value || '';
+    return { id: m.id, quando: msg.internalDate, assunto: assunto, texto: textoDe(msg.payload).slice(0, 12000) };
+  });
+  return { ok: true, mensagens: mensagens };
+}
+
 function textoDe(parte) {
   if (!parte) return '';
   var dado = parte.body && parte.body.data;
@@ -87,6 +107,11 @@ function decodificar(dado) {
 /** Rode uma vez no editor depois de colar a versão de 03/12: mostra quantos e-mails do Asaas a ponte enxerga. */
 function testarAsaas() {
   Logger.log('e-mails do Asaas (fora visualizada/transferência/NF) em 15 dias: ' + asaas({ dias: 15 }).mensagens.length);
+}
+
+/** Rode uma vez no editor depois de colar a versão de 05/12: mostra quantos Push com audiência a ponte enxerga. */
+function testarPushEventos() {
+  Logger.log('e-mails Push com audiência nos últimos 15 dias: ' + pushEventos({ dias: 15 }).mensagens.length);
 }
 
 /** Rode uma vez no editor: pede a autorização e mostra quantos avisos de distribuição chegaram em 15 dias. */
