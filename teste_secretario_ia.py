@@ -201,7 +201,17 @@ res = modelo.recebido[-1]["messages"][-1]["content"][0]
 ok(res.get("is_error") and "contato desconhecido" in res["content"], f"erro de validação não voltou: {res}")
 ok("lucas" not in e["planos"], "plano inválido foi guardado")
 
-# 7. compromisso no EasyJur pelo plano: vira ficha do agenda_robo e grava só depois do sim
+# 7. compromisso no EasyJur pelo plano: vira ficha do agenda_robo e grava só depois do sim.
+#    Pedido sem falar do Google (05/12): o plano pergunta e o "sim" leva também ao Google Agenda de quem pediu.
+import agenda_advogado  # noqa: E402
+import agenda_google  # noqa: E402
+espelhos = []
+_ag_antigo = (agenda_google.configurado, agenda_google._chamar)
+agenda_google.configurado = lambda: True
+agenda_google._chamar = lambda corpo, timeout=60, url=None: (espelhos.append(corpo) or
+                                                             {"ok": True, "feito": "criado", "modo": "convite"})
+os.environ["AGENDA_GOOGLE_EMAILS"] = "lucas=ficticio.lucas@gmail.com"
+os.environ["AGENDA_ADVOGADO"] = "1"
 modelo.roteiro = [[bloco_ferramenta("propor_plano", {"acoes": [
     {"tipo": "compromisso", "op": "novo", "tipo_agenda": "ATENDIMENTO", "advogado": "lucas", "advogado2": "danielle",
      "data": "07/12/2026", "hora": "14:30", "cliente_nome_completo": "Cliente Fictício da Silva",
@@ -210,7 +220,9 @@ z.msg(LUCAS, "CONTACT", "marca o cliente segunda 14h30 comigo e a Dani", AGORA[0
 volta(30)
 r = ultima_para(LUCAS)
 ok("segunda 07/12 às 14:30" in r and "Dra. Danielle junto" in r, f"compromisso mal descrito: {r!r}")
+ok("Quer que eu coloque também no seu Google Agenda?" in r, f"plano não perguntou do Google Agenda: {r!r}")
 ok(not any(f == "create_agenda" for f, _ in ej.feito), "gravou no EasyJur sem o sim")
+ok(not espelhos, "foi ao Google Agenda antes do sim")
 z.msg(LUCAS, "CONTACT", "pode", AGORA[0] + timedelta(seconds=5))
 volta(30)
 cria = [a for f, a in ej.feito if f == "create_agenda"]
@@ -218,6 +230,27 @@ ok(len(cria) == 1 and cria[0]["id_advogado"] == 344268 and cria[0]["id_advogado2
    and cria[0]["hora_inicio"] == "14:30" and cria[0]["hora_fim"] == "15:00" and "[IA" in cria[0]["descricao"] and cria[0]["cliente"] == 555,
    f"agenda gravada errada: {cria}")
 ok("agenda nº 777" in ultima_para(LUCAS), "não informou o número da agenda")
+ok(len(espelhos) == 1 and espelhos[0]["op"] == "criar" and espelhos[0]["calendario"] == "ficticio.lucas@gmail.com"
+   and espelhos[0]["marca"] == "ej777", f"o sim não levou ao Google Agenda de quem pediu: {espelhos}")
+ok("Google Agenda" in ultima_para(LUCAS), "resposta não disse que foi ao Google Agenda")
+
+# 7b. "só no EasyJur" (google=false): sem pergunta e sem Google; pedido do Google (google=true): sem pergunta, vai
+for google, esperado in ((False, 0), (True, 1)):
+    espelhos.clear()
+    modelo.roteiro = [[bloco_ferramenta("propor_plano", {"acoes": [
+        {"tipo": "compromisso", "op": "novo", "tipo_agenda": "TAREFA", "advogado": "lucas", "data": "08/12/2026",
+         "hora": "09:00", "descricao": "Revisar peça fictícia", "google": google}]})], [bloco_texto("Confere:")]]
+    z.msg(LUCAS, "CONTACT", "marca terça 9h revisar a peça" + (" e põe no Google também" if google else " só no EasyJur"),
+          AGORA[0] + timedelta(seconds=5))
+    volta(30)
+    r = ultima_para(LUCAS)
+    ok("Quer que eu coloque" not in r and (("também no seu Google Agenda" in r) == google),
+       f"plano com google={google} mal descrito: {r!r}")
+    z.msg(LUCAS, "CONTACT", "pode", AGORA[0] + timedelta(seconds=5))
+    volta(30)
+    ok(len(espelhos) == esperado, f"google={google}: {len(espelhos)} cópia(s) no Google, esperado {esperado}")
+agenda_google.configurado, agenda_google._chamar = _ag_antigo
+os.environ.pop("AGENDA_GOOGLE_EMAILS", None)
 
 # 8. recado à Dra. Danielle: sai na hora; a resposta dela volta ao Dr. Lucas; sem resposta, lembra e avisa
 modelo.roteiro = [[bloco_ferramenta("enviar_recado", {"para": "danielle", "texto": "Pode atender o cliente segunda 14h30?",

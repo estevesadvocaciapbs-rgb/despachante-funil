@@ -928,6 +928,8 @@ def validar_acao(s, acao, adv, acoes=()):
                 raise ValueError(f"{k} desconhecido: {acao[k]}")
         if acao.get("tipo_agenda") and acao["tipo_agenda"] not in TIPOS_AGENDA:
             raise ValueError(f"tipo_agenda inválido: {acao['tipo_agenda']}")
+        if acao.get("google") not in (None, True, False):
+            raise ValueError("google deve ser true, false ou ficar de fora")
         agenda_robo.ler_ficha(1, linha_ficha(acao, adv))  # levanta FichaInvalida com o motivo
     elif t == "tarefa":
         if acao.get("responsavel") and acao["responsavel"] not in EQUIPE_ZAIA:
@@ -1149,6 +1151,12 @@ def descrever(acao, adv):
             base += " · com link do Meet"
         if acao.get("descricao"):
             base += f" · {acao['descricao']}"
+        if op == "novo":
+            if acao.get("google") is True:
+                base += " · também no seu Google Agenda"
+            elif acao.get("google") is None:
+                base += ("\n   Quer que eu coloque também no seu Google Agenda? (com o *sim* vai também; "
+                         "se for só no EasyJur, diga \"só no EasyJur\")")
         return base
     if t == "contrato_zapsign":
         import escolha_honorarios
@@ -1242,6 +1250,9 @@ def executar_acao(s, acao, adv, plano_id, ordem):
         import agenda_robo
         ficha = agenda_robo.ler_ficha(1, linha_ficha(acao, adv))
         ficha["ordem"] = ordem
+        # 05/12: compromisso novo vai ao Google Agenda de quem pediu se pediu (google=true) ou se o plano perguntou
+        # (google ausente) e veio o "sim"; google=false = só EasyJur
+        ficha["google"] = acao.get("google") is not False
         if acao.get("online") and ficha["op"] == "AGENDA":
             import agenda_google
             ini = datetime.combine(ficha["data"], datetime.strptime(ficha["hora"], "%H:%M").time())
@@ -1477,6 +1488,11 @@ COMO VOCÊ TRABALHA
   advogado no dia para ver conflito e avise se houver. Atendimento sem duração dita = 30 min. "Fulana como segunda
   responsável" = advogado2. Audiência/perícia nunca tem Meet (online=false). Reunião online com cliente: online=true.
   Para remarcar/desmarcar use o agenda_id que a consulta da agenda devolveu.
+  GOOGLE AGENDA (05/12): compromisso novo só vai ao Google Agenda de quem pediu quando o advogado pede ("põe no Google
+  também", "na minha agenda do Google") → google=true. Se ele falou só do EasyJur ou não disse nada, deixe google de
+  fora: o plano pergunta sozinho "Quer que eu coloque também no seu Google Agenda?" e o "sim" vale para isso também.
+  Se ele responder que é só no EasyJur (ou "sem Google"), refaça o plano com google=false. Remarcar/desmarcar não
+  precisam do campo: o que já está no Google é atualizado sozinho.
 - CONTRATO ASSINADO (04/12, PDF ou foto que o advogado manda aqui, do ZapSign, do papel ou avulso): chame
   ler_contrato com o midia_id do arquivo. Com o resumo, proponha num plano só:
   * cadastro_do_contrato com o contrato_lido (pessoa nova; se o resumo disser que já existe, use cliente_pessoa_id
@@ -1665,7 +1681,7 @@ ACAO = {"type": "object", "additionalProperties": False, "required": ["tipo"], "
     "tipo_agenda": {"type": "string", "enum": list(TIPOS_AGENDA)},
     "advogado": QUEM, "advogado2": QUEM, "data": S, "hora": S, "fim": S,
     "cliente_pessoa_id": I, "cliente_nome_completo": S, "processo_id": I, "local": S, "descricao": S,
-    "online": B, "agenda_id": I, "data_antiga": S, "hora_antiga": S,
+    "online": B, "google": B, "agenda_id": I, "data_antiga": S, "hora_antiga": S,
     "responsavel": QUEM, "titulo": S, "prazo": S,
     "etiqueta": S, "acao": {"type": "string", "enum": ["colocar", "tirar"]}, "nome": S,
     # lancamento (financeiro)
@@ -1728,7 +1744,7 @@ FERRAMENTAS = [
     _ferramenta("propor_plano", "Guarda as ações (mensagem a cliente, compromisso no EasyJur, tarefa, etiqueta, nota, "
                 "lançamento financeiro) para o advogado aprovar com 'sim'. Nada é executado agora. Campos por tipo: "
                 "mensagem_cliente(contato_id, texto, quando?); compromisso(op, tipo_agenda, advogado, advogado2?, data, hora, "
-                "fim?, cliente_pessoa_id ou cliente_nome_completo?, processo_id?, local?, descricao, online?, agenda_id? ou "
+                "fim?, cliente_pessoa_id ou cliente_nome_completo?, processo_id?, local?, descricao, online?, google?, agenda_id? ou "
                 "data_antiga+hora_antiga para remarcar/desmarcar); tarefa(responsavel, titulo, descricao?, prazo?, "
                 "contato_id?) [kanban da Za.Ia]; etiqueta(contato_id, etiqueta, acao); nota(contato_id, texto); salvar_contato(contato_id do cartão, nome?, etiqueta?) [Za.Ia]; "
                 "encaminhar_cartao(cartao_id = o cartao-N, contato_id = quem recebe, texto?, advogado?); "

@@ -34,12 +34,12 @@ f = {"op": "AGENDA", "tipo": "REUNIAO", "advogado": 378457, "data": date(2026, 1
 
 # 1. chave desligada: nada acontece
 os.environ["AGENDA_ADVOGADO"] = "0"
-assert aa.depois_da_ficha(f, "agenda nº 900 (10/12 14:00)", "fernanda", z, log=lambda *_: None) == ""
+assert aa.depois_da_ficha(f, "agenda nº 900 (10/12 14:00)", "fernanda", z, log=lambda *_: None, google=True) == ""
 assert not chamadas
 
 # 2. ligada: cria na agenda de quem pediu, com a marca do nº da agenda do EasyJur
 os.environ["AGENDA_ADVOGADO"] = "1"
-r = aa.depois_da_ficha(f, "agenda nº 900 (10/12 14:00)", "fernanda", z, log=lambda *_: None)
+r = aa.depois_da_ficha(f, "agenda nº 900 (10/12 14:00)", "fernanda", z, log=lambda *_: None, google=True)
 c = chamadas[-1]
 assert r == " · também no seu Google Agenda", r
 assert c["calendario"] == "fe@gmail.com" and c["marca"] == "ej900" and c["op"] == "criar" and c["modo"] == "auto"
@@ -47,20 +47,20 @@ assert c["inicio"] == "2026-12-10T14:00:00" and c["fim"] == "2026-12-10T14:30:00
 assert c["titulo"] == "Reunião com perito" and "[IA7" not in c["titulo"] and c["local"] == "Escritório"
 
 # 3. quem pediu manda, não o responsável: Dr. Lucas marcou para a Dra. Fernanda -> agenda do Dr. Lucas
-aa.depois_da_ficha(f, "agenda nº 901 (10/12 14:00)", "lucas", z, log=lambda *_: None)
+aa.depois_da_ficha(f, "agenda nº 901 (10/12 14:00)", "lucas", z, log=lambda *_: None, google=True)
 assert chamadas[-1]["calendario"] == "lucas@gmail.com"
 
 # 4. Dra. Danielle: e-mail da Za.Ia não é Gmail -> sem agenda, sem chamada; com AGENDA_GOOGLE_EMAILS -> vai
 n = len(chamadas)
-assert aa.depois_da_ficha(f, "agenda nº 902", "danielle", z, log=lambda *_: None) == "" and len(chamadas) == n
+assert aa.depois_da_ficha(f, "agenda nº 902", "danielle", z, log=lambda *_: None, google=True) == "" and len(chamadas) == n
 os.environ["AGENDA_GOOGLE_EMAILS"] = "danielle=dani@gmail.com, lucas=outro@gmail.com"
-aa.depois_da_ficha(f, "agenda nº 902", "danielle", z, log=lambda *_: None)
+aa.depois_da_ficha(f, "agenda nº 902", "danielle", z, log=lambda *_: None, google=True)
 assert chamadas[-1]["calendario"] == "dani@gmail.com"
 os.environ.pop("AGENDA_GOOGLE_EMAILS")
 
 # 5. modo convite e sem solicitante (canal de grupo): vale o advogado da ficha
 os.environ["AGENDA_ADVOGADO_MODO"] = "convite"
-r = aa.depois_da_ficha(f, "agenda nº 903", None, z, log=lambda *_: None)
+r = aa.depois_da_ficha(f, "agenda nº 903", None, z, log=lambda *_: None, google=True)
 assert chamadas[-1]["calendario"] == "fe@gmail.com" and r.endswith("(convite)")
 os.environ.pop("AGENDA_ADVOGADO_MODO")
 
@@ -72,15 +72,20 @@ assert chamadas[-1]["op"] == "mover" and chamadas[-1]["marca"] == "ej900" and "t
 aa.depois_da_ficha({"op": "DESMARCAR", "agenda": 900}, "agenda nº 900 desmarcada", "fernanda", z, log=lambda *_: None)
 assert chamadas[-1]["op"] == "cancelar" and chamadas[-1]["marca"] == "ej900"
 
+# 6b. regra de 05/12: compromisso novo sem pedido (google=False) não vai ao Google, mesmo com a chave ligada;
+#     remarcar/desmarcar acima foram sem google e seguiram
+n = len(chamadas)
+assert aa.depois_da_ficha(f, "agenda nº 906", "fernanda", z, log=lambda *_: None) == "" and len(chamadas) == n
+
 # 7. falha da ponte não derruba o EasyJur; ponte antiga (sem a ação) para de ser chamada
 def ponte_quebrada(corpo, timeout=60, url=None):
     raise RuntimeError("Google Agenda recusou: timeout")
 agenda_google._chamar = ponte_quebrada
-assert aa.depois_da_ficha(f, "agenda nº 904", "fernanda", z, log=lambda *_: None) == " · ⚠️ Google Agenda não atualizado"
+assert aa.depois_da_ficha(f, "agenda nº 904", "fernanda", z, log=lambda *_: None, google=True) == " · ⚠️ Google Agenda não atualizado"
 def ponte_antiga(corpo, timeout=60, url=None):
     raise RuntimeError("Google Agenda recusou: ação desconhecida")
 agenda_google._chamar = ponte_antiga
-assert aa.depois_da_ficha(f, "agenda nº 905", "fernanda", z, log=lambda *_: None) == ""
+assert aa.depois_da_ficha(f, "agenda nº 905", "fernanda", z, log=lambda *_: None, google=True) == ""
 assert aa._cache["sem_ponte"]
 aa._cache["sem_ponte"] = False
 agenda_google._chamar = ponte_falsa
@@ -98,6 +103,9 @@ class EJ:
 
 ficha = agenda_robo.ler_ficha(1, "AGENDA · tipo REUNIAO · advogado 344268 · data 10/12/2026 · hora 10:00 · desc Teste")
 ficha["ordem"] = 1
+n = len(chamadas)   # ficha 🤖 S / sem "google" na ficha: só EasyJur
+assert agenda_robo.executar(EJ(), "IA9", ficha, solicitante="lucas", zaia=z, log=lambda *_: None) ==     "agenda nº 777 (10/12 10:00)" and len(chamadas) == n
+ficha["google"] = True   # o Secretário com IA marca quando o advogado pediu ou disse sim à pergunta
 frase = agenda_robo.executar(EJ(), "IA9", ficha, solicitante="lucas", zaia=z, log=lambda *_: None)
 assert frase == "agenda nº 777 (10/12 10:00) · também no seu Google Agenda", frase
 assert chamadas[-1]["marca"] == "ej777" and chamadas[-1]["calendario"] == "lucas@gmail.com"
@@ -106,4 +114,4 @@ os.environ["AGENDA_ADVOGADO"] = "0"
 n = len(chamadas)
 assert agenda_robo.executar(EJ(), "IA9", ficha, log=lambda *_: None) == "agenda nº 777 (10/12 10:00)"
 assert len(chamadas) == n
-print("OK — agenda do advogado: chave, quem pediu, Danielle por variável, convite, remarcar/desmarcar, falhas")
+print("OK — agenda do advogado: só com pedido (05/12), chave, quem pediu, Danielle por variável, convite, remarcar/desmarcar, falhas")

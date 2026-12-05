@@ -1,5 +1,7 @@
 """Compromisso marcado pelo Secretário também no Google Agenda do advogado que pediu (aprovado pelo Dr. Lucas em
-04/12/2026, pedido da Dra. Fernanda).
+04/12/2026, pedido da Dra. Fernanda). Desde 05/12 só quando o advogado pede: o Secretário com IA pergunta no plano
+("Quer que eu coloque também no seu Google Agenda?") e só copia com o "sim"; fichas 🤖 S e AGENDAR não copiam
+compromisso novo (não têm como perguntar), mas remarcar/desmarcar de um que já foi copiado atualiza o Google.
 
 Quando o EasyJur grava a agenda (ficha do agenda_robo, vinda do Secretário com IA, do Secretário geral ou do comando
 AGENDAR), este módulo pede à "Ponte Google Agenda - despachante" (versão 13, ação `espelhar`) uma cópia do
@@ -89,10 +91,12 @@ def titulo_de(f):
     return (desc if not tipo or _sem_acento(tipo) in _sem_acento(desc) else f"{tipo}: {desc}")[:120]
 
 
-def depois_da_ficha(f, frase, solicitante=None, zaia=None, log=print):
+def depois_da_ficha(f, frase, solicitante=None, zaia=None, log=print, google=False):
     """Chamado depois que o agenda_robo gravou a ficha no EasyJur. Devolve um complemento curto para a resposta
-    ("" quando desligado ou sem nada a fazer)."""
-    if not ligado() or _cache["sem_ponte"]:
+    ("" quando desligado ou sem nada a fazer).
+    Regra de 05/12 (Dr. Lucas): compromisso NOVO só vai ao Google com google=True, isto é, quando o advogado pediu ou
+    disse "sim" à pergunta do plano do Secretário. Remarcar e desmarcar seguem sempre: só mexem se já houver cópia."""
+    if not ligado() or _cache["sem_ponte"] or (f.get("op") == "AGENDA" and not google):
         return ""
     chave = chave_do_advogado(solicitante) or chave_do_advogado(f.get("advogado"))
     m = RE_AGENDA.search(frase or "")

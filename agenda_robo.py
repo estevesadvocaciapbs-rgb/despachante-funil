@@ -199,7 +199,7 @@ def executar(ej, chave, f, solicitante=None, zaia=None, log=print):
     Depois do EasyJur, copia no Google Agenda do advogado que pediu (agenda_advogado, chave AGENDA_ADVOGADO)."""
     frase = _gravar(ej, chave, f)
     import agenda_advogado
-    return frase + agenda_advogado.depois_da_ficha(f, frase, solicitante, zaia, log)
+    return frase + agenda_advogado.depois_da_ficha(f, frase, solicitante, zaia, log, google=bool(f.get("google")))
 
 
 def _gravar(ej, chave, f):
