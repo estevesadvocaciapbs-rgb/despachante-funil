@@ -5,3 +5,4 @@ Ultimo pedido: 28/11/2026 (com os segredos da planilha, para as rotinas agendada
 28/11 19h: chave nova do Gemini (conta do escritório)
 28/11 20h40: CPF_HMAC_CHAVE (cópia da Za.Ia, CPF só como código)
 28/11 22h40: ZAPSIGN_TOKEN de producao (plano com API)
+05/12: AGENDA_GOOGLE_EMAILS (agenda Google da Dra. Danielle no Secretário)
