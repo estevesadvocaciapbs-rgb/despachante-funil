@@ -1,0 +1,3 @@
+# 05/12/2026: scripts e codigo rodam na VPS (Linux); o commit 045f4e2 gravou CRLF e quebrou o receber_segredos.sh
+*.sh text eol=lf
+*.py text eol=lf
