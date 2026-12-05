@@ -318,8 +318,9 @@ def _ident(proc, pid):
     return f"processo {pid}" + (f" (pasta {pasta})" if pasta else "")
 
 
-def processar(c, andamentos, hoje, e, simulacao=False):
-    """Decide processo a processo, do andamento mais novo para o mais velho. Devolve o resultado da rodada."""
+def processar(c, andamentos, hoje, e, simulacao=False, coletar=None):
+    """Decide processo a processo, do andamento mais novo para o mais velho. Devolve o resultado da rodada.
+    `coletar` (lista): recebe (andamento, texto) dos neutros lidos, para o detalhe pelo DJEN (detalhe_andamentos.py)."""
     res = {"fases": [], "arquivados": [], "verificar": [], "voltaria": 0, "neutros": 0, "sobrou": 0}
     vistos = e.setdefault("vistos", {})
     por_proc = {}
@@ -342,8 +343,11 @@ def processar(c, andamentos, hoje, e, simulacao=False):
                 if str(a.get("data") or "")[:10] < limite:
                     feitos.append(a)
                     continue
-                tipo, valor = classificar(texto_de(c, a["id"], cache))
+                texto = texto_de(c, a["id"], cache)
+                tipo, valor = classificar(texto)
                 feitos.append(a)
+                if not tipo and coletar is not None:
+                    coletar.append((a, texto))
                 if tipo:
                     decidido = (tipo, valor, a)
                     break
@@ -434,13 +438,19 @@ def rodada(zaia, ej_fn, agora=None, contagem=None, d=None):
         andamentos = listar_novos(c, desde, hoje)
     except Limite:
         return None
+    neutros = []
     try:
-        res = processar(c, andamentos, hoje, e, simulacao)
+        res = processar(c, andamentos, hoje, e, simulacao, neutros)
     finally:   # cota do plantão acabou no meio (OrcamentoEasyJur): o que já foi resolvido não volta amanhã
         pendentes = [a for a in andamentos if str(a.get("id")) not in e["vistos"]]
         e["desde"] = min([str(a.get("data_cadastro") or hoje.isoformat())[:10] for a in pendentes]
                          + [hoje.isoformat()])
         gravar_estado(e)
+    try:  # fase 2 dos andamentos detalhados (D100): os neutros viram pedidos ao DJEN, consultado pelo PC
+        import detalhe_andamentos
+        detalhe_andamentos.registrar(neutros, hoje, agora)
+    except Exception as erro:
+        _log(f"pedidos ao DJEN falharam: {type(erro).__name__}")
     texto = relatorio(res, hoje, simulacao)
     if texto and not getattr(d, "DRY_RUN", False):
         from retorno import ADVOGADOS

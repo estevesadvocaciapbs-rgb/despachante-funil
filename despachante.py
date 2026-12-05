@@ -2663,6 +2663,11 @@ def main():
             _avisar_orcamento(zaia, erro)
         except Exception as erro:
             log(f"fase processual falhou: {type(erro).__name__}")
+        try:  # andamentos vagos explicados pelo DJEN (05/12, D100): respostas do PC → seção "O que foi (DJEN)"
+            import detalhe_andamentos
+            detalhe_andamentos.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__])
+        except Exception as erro:
+            log(f"detalhe dos andamentos falhou: {type(erro).__name__}")
         try:  # mensagem única da manhã (03/12): às 8h10 troca as partes agendadas por 1 mensagem por advogado
             import matinal
             matinal.juntar(zaia, datetime.now(timezone.utc), contagem)
