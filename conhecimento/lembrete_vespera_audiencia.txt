@@ -1,0 +1,8 @@
+# Texto fixo do lembrete ao cliente na véspera da audiência (vespera_audiencia.py; D100, opção B).
+# Linhas que começam com # não vão ao cliente. Sem IA: o robô só troca os campos entre chaves.
+# Campos: {nome} primeiro nome · {processo} " no processo trabalhista" ou " no seu processo" · {quando} "amanhã,
+# terça-feira, 09/12" ou "na segunda-feira, 08/12" · {hora} "09h00" · {onde} ", por videoconferência" ou vazio ·
+# {link} linha com o link da sala (só se veio da publicação do tribunal) ou vazio.
+# RASCUNHO para a Dra. Danielle revisar uma vez (cópia no harness: 01-automacoes/texto-lembrete-vespera.md).
+Olá, {nome}! Lembrete: sua audiência{processo} é {quando}, às {hora}{onde}.{link}
+É importante participar. Qualquer dúvida, fale com a gente por aqui.
