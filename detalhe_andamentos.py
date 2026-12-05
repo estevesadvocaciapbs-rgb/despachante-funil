@@ -319,17 +319,17 @@ def montar(dia_est, respostas):
 def rodada(zaia, agora=None, contagem=None, d=None):
     agora = agora or datetime.now(timezone.utc)
     contagem = contagem if contagem is not None else {}
-    md = modo()
-    if md == "0":
+    if not pasta():
         return None
+    md = modo()
     local = agora.astimezone(BRT)
     hoje = local.date().isoformat()
     dia_est = _ler(ARQ_DIA)
     if not dia_est:
         return None
-    if dia_est.get("dia") != hoje:      # sobra de outro dia: apaga tudo (nada fica guardado)
+    if dia_est.get("dia") != hoje or md == "0":   # sobra de outro dia, ou desligado: apaga tudo (nada fica guardado)
         _apagar(ARQ_DIA, ARQ_PEDIDOS, ARQ_RESPOSTAS)
-        _log("arquivos de outro dia apagados")
+        _log("arquivos do detalhe apagados" + (" (desligado)" if md == "0" else " (de outro dia)"))
         return None
     if dia_est.get("entregue"):
         return None

@@ -173,6 +173,13 @@ amanha = datetime(2026, 12, 9, 10, tzinfo=timezone.utc)
 da.rodada(Zaia(), amanha, {}, d)
 assert not os.listdir(PASTA), os.listdir(PASTA)
 
+# desligado com arquivos do dia: apaga
+da.registrar(coletados, HOJE, utc(7))
+os.environ["DETALHE_ANDAMENTOS"] = "0"
+da.rodada(Zaia(), utc(7, 40), {}, d)
+assert not os.listdir(PASTA), os.listdir(PASTA)
+os.environ.pop("DETALHE_ANDAMENTOS")
+
 # ordem na mensagem única: logo depois de "Publicações e andamentos"
 o = matinal.JANELAS["manha"]["ordem"]
 assert o.index("O que foi (DJEN)") == o.index("Publicações e andamentos") + 1
