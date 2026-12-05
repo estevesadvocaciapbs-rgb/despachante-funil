@@ -2606,8 +2606,10 @@ def main():
     except Exception as erro:
         log(f"reunião sem link falhou: {type(erro).__name__}: {erro}")
     try:  # audiência designada em publicação → agenda do EasyJur (link do tribunal) + alerta ao advogado (26/10)
-        import audiencias
-        audiencias.rodada(zaia, easyjur_fn, datetime.now(timezone.utc), contagem, sys.modules[__name__])
+        import agenda_google
+        import audiencias  # + evento de audiência do e-mail PJe Push (05/12, AUDIENCIAS_PUSH, em simulação)
+        audiencias.rodada(zaia, easyjur_fn, datetime.now(timezone.utc), contagem, sys.modules[__name__],
+                          agenda_google.push_eventos)
     except OrcamentoEasyJur as erro:
         _avisar_orcamento(zaia, erro)
     except Exception as erro:
@@ -2621,6 +2623,13 @@ def main():
             _avisar_orcamento(zaia, erro)
         except Exception as erro:
             log(f"secretaria falhou: {type(erro).__name__}")
+        try:  # véspera de audiência (05/12, D100): rascunho às 8h15, cliente só com CLIENTE Vn (VESPERA_AUDIENCIA)
+            import vespera_audiencia
+            vespera_audiencia.rodada(zaia, easyjur_fn, datetime.now(timezone.utc), contagem, sys.modules[__name__])
+        except OrcamentoEasyJur as erro:
+            _avisar_orcamento(zaia, erro)
+        except Exception as erro:
+            log(f"véspera de audiência falhou: {type(erro).__name__}")
         try:  # retorno mensal: rascunhos de notícia aos clientes sem contato há 25 dias, para o advogado aprovar
             import retorno
             retorno.rodada(zaia, easyjur_fn, datetime.now(timezone.utc), contagem)

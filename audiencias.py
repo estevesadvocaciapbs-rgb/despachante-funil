@@ -100,7 +100,8 @@ def tem_designacao(texto):
     return bool(RE_GATILHO.search(t)) and bool(RE_DESIGNA.search(t))
 
 
-def rodada(zaia, easyjur_fn, agora, contagem, d):
+def rodada(zaia, easyjur_fn, agora, contagem, d, buscar_push=None):
+    """buscar_push(dias) → e-mails Push com audiência (Ponte Gmail, ação push_eventos); None = só publicações."""
     if _estado["ultima"] and agora - _estado["ultima"] < A_CADA:
         return
     local = agora.astimezone(d.BRT)
@@ -123,6 +124,29 @@ def rodada(zaia, easyjur_fn, agora, contagem, d):
                 if type(erro).__name__ == "OrcamentoEasyJur":
                     raise
                 _log(f"publicação não tratada: {type(erro).__name__}")
+    try:  # 2ª fonte (05/12, plano da distribuição): evento de audiência do e-mail PJe Push
+        import audiencias_push
+        audiencias_push.rodada(zaia, ej, d, buscar_push, agora, contagem)
+    except Exception as erro:
+        if type(erro).__name__ == "OrcamentoEasyJur":
+            raise
+        _log(f"Push não tratado: {type(erro).__name__}")
+
+
+def completar_link(ej, d, mesmas, link, disp_br, contagem):
+    """Publicação chegou depois do Push: completa o link da sala na agenda que o PRÓPRIO robô criou pelo Push
+    (marca do robô, local ainda sem link). Agenda feita por pessoa não é mudada (D100). update_agenda, reversível."""
+    import audiencias_push
+    if not link or d.DRY_RUN:
+        return
+    for i in mesmas:
+        desc, local = str(i.get("descricao") or ""), str(i.get("local") or "")
+        if audiencias_push.MARCA_ROBO in desc and link_da_sala(local) == "" and i.get("id"):
+            ej.chamar("update_agenda", agenda_id=i["id"], local=link,
+                      descricao=f"{desc} Link da sala (da publicação de {disp_br}): {link}")
+            contagem["audiencias_link_completado"] = contagem.get("audiencias_link_completado", 0) + 1
+            _log("link da sala completado na agenda criada pelo Push")
+            return
 
 
 def tratar(zaia, ej, d, p, adv, hoje, contagem):
@@ -152,8 +176,10 @@ def tratar(zaia, ej, d, p, adv, hoje, contagem):
     if processo.get("id"):
         mesmas = (ej.chamar("list_agenda", processo=processo["id"], tipo="AUDIENCIA", data_interna_inicio=dia.isoformat(),
                             data_interna_fim=dia.isoformat(), page_size=5) or {}).get("data") or []
-        if [i for i in mesmas if i.get("status") != "S"]:
-            return  # a equipe já cadastrou
+        mesmas = [i for i in mesmas if i.get("status") != "S"]
+        if mesmas:
+            completar_link(ej, d, mesmas, link, disp_br, contagem)
+            return  # a equipe (ou o robô, pelo Push) já cadastrou
     h, mi = map(int, hora.split(":"))
     fim = f"{min(h + 1, 23):02d}:{mi:02d}"
     rotulo = f"Audiência {tipo}".strip()
@@ -178,8 +204,17 @@ def tratar(zaia, ej, d, p, adv, hoje, contagem):
         + (f" · {cliente}" if cliente else "") + f"\nPublicação de {disp_br} (🔖 P-{cod})\n"
         + (f"🔗 Link da sala (do tribunal, não é Meet do escritório): {link}\n" if link else
            "🔗 A publicação não traz link da sala: confira no PJe.\n")
-        + f"✅ Cadastrada na sua agenda do EasyJur (nº {novo.get('id', '?')}). Confira a data na publicação."))
+        + f"✅ Cadastrada na sua agenda do EasyJur (nº {novo.get('id', '?')}). Confira a data na publicação."
+        + _linha_pre_ok(novo.get("id"), adv)))
     _log("audiência designada cadastrada e advogado avisado")
+
+
+def _linha_pre_ok(agenda_id, adv):
+    try:  # OK antecipado do lembrete da véspera ao cliente (D100, opção B); vazio se a véspera não está ligada
+        import vespera_audiencia
+        return vespera_audiencia.linha_pre_ok(agenda_id, vespera_audiencia.chave_por_id(adv.get("id")))
+    except Exception:
+        return ""
 
 
 def avisar(zaia, d, adv, cod, texto):
