@@ -110,7 +110,8 @@ def ler_email(texto):
     autor = _campo(texto, "Autor", "Polo Ativo", "Reclamante", "Requerente")
     reu = _campo(texto, "Réu", "Reu", "Polo Passivo", "Reclamado", "Requerido")
     reu = re.sub(r"\s+e outros\s*\(\d+\)\s*$", "", reu, flags=re.I)
-    advs = _campo(texto, "Advogados do Autor", "Advogados do Reclamante")
+    advs = _campo(texto, "Advogados do Autor", "Advogados do Reclamante", "Advogados do Polo Ativo",
+                  "Advogados do Requerente")
     prezado = re.search(r"Prezado\(a\)\s*([^,\n]+)", texto)
     return {"numero": m.group(1), "justica": m.group(2), "tr": m.group(3),
             "autuacao": datetime.strptime(autuacao.group(1), "%d/%m/%Y").date(),
@@ -118,15 +119,23 @@ def ler_email(texto):
             "orgao": _campo(texto, "Órgão Julgador", "Orgão Julgador", "Órgão", "Orgao"),
             "assunto": _campo(texto, "Assunto"),
             "autor": autor, "reu": reu,
-            "advogado": _advogado(advs + " " + (prezado.group(1) if prezado else ""))}
+            "advogado": _advogado(advs, prezado.group(1) if prezado else "")}
 
 
-def _advogado(texto):
-    n = normal(texto)
-    for nome, ident in ADVOGADOS.items():
-        if nome in n.split():
-            return ident
-    return DANIELLE
+def _advogado(advs, prezado=""):
+    """Advogada do processo (05/12, passo 2 do plano da distribuição: o Push da Dra. Fernanda entra no nome dela).
+    1) um só nome do escritório em "Advogados do Autor" → ela; 2) vários → quem recebeu o Push ("Prezado(a)"),
+    se estiver entre eles, senão o primeiro da lista; 3) nenhum → quem recebeu o Push; 4) senão, Dra. Danielle."""
+    def achados(texto):
+        palavras = normal(texto).split()
+        nomes = sorted((palavras.index(n), i) for n, i in ADVOGADOS.items() if n in palavras)
+        return [i for _, i in nomes]
+    nos_autos, destinatario = achados(advs), achados(prezado)
+    if len(nos_autos) == 1:
+        return nos_autos[0]
+    if nos_autos:
+        return next((i for i in destinatario if i in nos_autos), nos_autos[0])
+    return destinatario[0] if destinatario else DANIELLE
 
 
 def _lista(resp):

@@ -32,6 +32,8 @@ c["processos diferentes"] = len(processos)
 for numero, d in processos.items():
     ramo = {"5": "TRT", "8": "TJ", "4": "TRF"}.get(d["justica"], "outro ramo")
     c["ramo " + ramo] += 1
+    nomes = {v: k for k, v in di.ADVOGADOS.items()}
+    c["advogada: " + nomes.get(d["advogado"], "?")] += 1  # passo 2 do plano da distribuição (05/12)
     t = di.tribunal(d)
     if not t:
         c["tribunal não reconhecido"] += 1

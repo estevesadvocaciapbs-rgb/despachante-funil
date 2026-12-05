@@ -60,6 +60,18 @@ t = di.ler_email(TJPA)
 assert t["autor"] == "CICLANA DE SOUZA TESTE" and t["reu"] == "BANCO FICTICIO S/A." and t["advogado"] == 344269
 assert t["orgao"] == "1ª Vara Cível e Empresarial de Parauapebas" and t["assunto"] == "Revisão de Juros"
 assert di.ler_email(MOVIMENTO) is None  # movimentação comum não é distribuição
+# Push da Dra. Fernanda (05/12, passo 2 do plano da distribuição; nomes fictícios): entra no nome dela
+FERNANDA_TJ = TJPA.replace("Prezado(a) DANIELLE MARTINS ESTEVES MOREIRA", "Prezado(a) FERNANDA TESTE MESQUITA")
+assert di.ler_email(FERNANDA_TJ)["advogado"] == 378457
+assert di.ler_email(FERNANDA_TJ + "Advogados do Polo Ativo: FERNANDA TESTE MESQUITA - OAB PA0000\n")["advogado"] == 378457
+# as duas nos autos: vale quem recebeu o Push; nos autos só a Dra. Fernanda, mesmo com o Push encaminhado pela Dani
+DUAS = TRT.replace("Advogados do Autor: DIVA BRITO DE ANDRADE, OAB: 38229",
+                   "Advogados do Autor: DANIELLE TESTE ESTEVES, OAB: 1, FERNANDA TESTE MESQUITA, OAB: 2")
+assert di.ler_email(DUAS.replace("Prezado(a) DIVA BRITO DE ANDRADE", "Prezado(a) FERNANDA TESTE"))["advogado"] == 378457
+assert di.ler_email(DUAS.replace("Prezado(a) DIVA BRITO DE ANDRADE", "Prezado(a) DANIELLE TESTE"))["advogado"] == 344269
+SO_F = TRT.replace("Advogados do Autor: DIVA BRITO DE ANDRADE", "Advogados do Autor: FERNANDA TESTE MESQUITA")
+assert di.ler_email(SO_F.replace("Prezado(a) DIVA BRITO DE ANDRADE", "Prezado(a) DANIELLE TESTE"))["advogado"] == 378457
+assert di.ler_email(TRT.replace("DIVA BRITO DE ANDRADE", "OUTRA PESSOA"))["advogado"] == 344269  # ninguém → Dani
 
 
 class EasyJur:
