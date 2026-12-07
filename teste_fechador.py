@@ -48,7 +48,7 @@ class Mundo:
     def chamar(self, fn, **k):
         self.env.append((fn, k))
         if fn == "enviar_mensagem":
-            txt = k["texto"] if k["assinatura"] == "usuario" else "*Annie*:\n" + k["texto"]
+            txt = k["texto"] if k["assinatura"] in ("usuario", "nenhuma") else "*Annie*:\n" + k["texto"]
             self.msg(k["numero"], "AGENT" if k["assinatura"] == "ia" else "USER", txt, seg=1)
         elif fn == "enviar_mensagem_grupo":
             self.grupo.append({"sender": "AGENT", "content": k["texto"], "createdAt": iso(self.agora)})

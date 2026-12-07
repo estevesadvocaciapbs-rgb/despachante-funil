@@ -194,7 +194,7 @@ n = len(z.feito)
 r = s.executar_acao(S, acao, "lucas", 1, 1)
 env = [(f, a) for f, a in z.feito[n:] if f.startswith("enviar")]
 ok([f for f, _ in env] == ["enviar_mensagem", "enviar_midia"], f"envios do cartão errados: {env}")
-ok(all(a["numero"] == DEST_TEL and a["assinatura"] == "usuario" for _, a in env), "cartão foi a outro número")
+ok(all(a["numero"] == DEST_TEL and a["assinatura"] in ("nenhuma", "usuario") for _, a in env), "cartão foi a outro número")
 ok(env[0][1]["texto"].startswith("*Dr. Lucas*:\nEla quer testar o painel.") and "+55 (65) 9999-0000" in env[0][1]["texto"],
    f"texto do cartão errado: {env[0][1]['texto']!r}")
 vcf = base64.b64decode(env[1][1]["arquivoBase64"]).decode()

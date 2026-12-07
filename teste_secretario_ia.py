@@ -168,7 +168,7 @@ n_modelo = len(modelo.recebido)
 z.msg(LUCAS, "CONTACT", "Sim, pode", AGORA[0] + timedelta(seconds=5))
 volta(30)
 env = z.enviados(CLI_TEL)
-ok(len(env) == 1 and env[0]["assinatura"] == "usuario" and env[0]["texto"].startswith("*Dr. Lucas*:\n"),
+ok(len(env) == 1 and env[0]["assinatura"] == "nenhuma" and env[0]["texto"].startswith("*Dr. Lucas*:\n"),
    f"mensagem ao cliente errada: {env}")
 ok(len(modelo.recebido) == n_modelo, "o sim passou pelo modelo")
 ok("Feito" in ultima_para(LUCAS) and "✅" in ultima_para(LUCAS), "não confirmou o feito")

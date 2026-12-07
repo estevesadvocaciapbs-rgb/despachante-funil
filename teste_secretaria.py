@@ -431,7 +431,7 @@ class ZAssinatura:
 
 z = ZAssinatura()
 assert s.enviar_ao_cliente(z, "5594900000099", s.DR_LUCAS["assinatura"], "Olá!") is True
-assert z.envios[0]["assinatura"] == "usuario" and z.envios[0]["texto"] == "*Dr. Lucas*:\nOlá!"
+assert z.envios[0]["assinatura"] == "nenhuma" and z.envios[0]["texto"] == "*Dr. Lucas*:\nOlá!"
 z = ZAssinatura(timeout=True)
 assert s.enviar_ao_cliente(z, "5594900000099", s.DR_LUCAS["assinatura"], "Olá!") is False
 assert len(z.envios) == 1  # um envio só: nada de reenviar quando a Za.Ia demora

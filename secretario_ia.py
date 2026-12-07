@@ -1237,9 +1237,9 @@ def executar_acao(s, acao, adv, plano_id, ordem):
             if cid.startswith("cartao-"):
                 raise RuntimeError("contato sem conversa ainda: mande agora em vez de agendar")
             s.zaia.chamar("agendar_mensagem", contatoId=cid, dataHora=iso(_quando(acao["quando"])),
-                          assinatura="usuario", ativarIaAoResponder=True, mensagem=texto)
+                          assinatura="usuario", ativarIaAoResponder=True, mensagem=texto, _numero=c["tel"])
             return f"mensagem a {c['nome'] or acao.get('nome') or 'cliente'} programada"
-        r = s.zaia.chamar("enviar_mensagem", numero=c["tel"], texto=texto, assinatura="usuario") or {}
+        r = s.zaia.chamar("enviar_mensagem", numero=c["tel"], texto=texto, assinatura="nenhuma") or {}
         if isinstance(r, dict) and (r.get("bloqueado") or r.get("adiado")):
             return (f"⚠️ não saiu agora para {c['nome'] or acao.get('nome') or 'o cliente'}: " +
                     ("está na lista Não contatar" if r.get("bloqueado") else "fora do horário/teto, sai sozinha depois"))
@@ -1341,7 +1341,7 @@ def encaminhar_cartao(s, acao, adv):
     if (acao.get("texto") or "").strip():
         texto += acao["texto"].strip() + "\n\n"
     texto += f"📇 Contato: *{nome_c}*, {tel_legivel(c['tel'])}"
-    r = s.zaia.chamar("enviar_mensagem", numero=d["tel"], texto=texto, assinatura="usuario") or {}
+    r = s.zaia.chamar("enviar_mensagem", numero=d["tel"], texto=texto, assinatura="nenhuma") or {}
     if isinstance(r, dict) and (r.get("bloqueado") or r.get("adiado")):
         return (f"⚠️ não saiu agora para {nome_d}: " +
                 ("está na lista Não contatar" if r.get("bloqueado") else "fora do horário/teto, sai sozinha depois"))

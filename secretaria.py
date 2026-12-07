@@ -488,12 +488,12 @@ def itens_citados(resto):
 
 
 def enviar_ao_cliente(zaia, tel, assinatura, texto):
-    """Mensagem ao cliente em nome do advogado. Vai com assinatura "usuario": sai só "*Dr. Lucas*:" + texto, como o
+    """Mensagem ao cliente em nome do advogado. Vai com assinatura "nenhuma" (07/12; "usuario" passou a sair "*Automação*:"): sai só "*Dr. Lucas*:" + texto, como o
     advogado digitando no painel (com "ia" saía "*Annie*:" em cima da assinatura do advogado — reclamação de 22/10).
     Devolve False quando a Za.Ia demora a responder (timeout): ela costuma entregar mesmo assim (caso Júnior, 22/10:
     o reenvio fez a mensagem chegar 3 vezes), então quem chama NUNCA reenvia, só avisa que está em confirmação."""
     try:
-        zaia.chamar("enviar_mensagem", _guarda="humano", assinatura="usuario", numero=tel, texto=f"{assinatura}\n{texto}")
+        zaia.chamar("enviar_mensagem", _guarda="humano", assinatura="nenhuma", numero=tel, texto=f"{assinatura}\n{texto}")
         return True
     except RuntimeError as erro:
         if "sem conexão" in str(erro) or "timed out" in str(erro).lower():

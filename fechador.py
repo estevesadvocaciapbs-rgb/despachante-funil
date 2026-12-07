@@ -936,7 +936,35 @@ def coleta(L):
     recapitular(L, r)
 
 
+RE_CONFIRMA = re.compile(r"^\s*(sim|s|isso|isso mesmo|correto|certo|exato|exatamente|ta certo|esta certo|ok|positivo|"
+                         r"confirmo|e isso|e isso mesmo|tudo certo|perfeito)\b", re.I)
+
+
+def resumo_confirmado(msgs, d):
+    """A pessoa já confirmou um resumo do caso nesta conversa ("Deixa eu organizar o que você me contou ... Está certo
+    assim?" e ela respondeu "Sim"), feito pela Annie da Za.Ia ou pelo fechador. Caso do lead do consórcio (07/12): a Annie fez o
+    resumo, ele disse "Sim", e o fechador mandou outro resumo com a mesma pergunta."""
+    for i, m in enumerate(msgs):
+        if not do_escritorio(m) or "organizar o que voce me contou" not in d.sem_acento(texto(m)).lower():
+            continue
+        bloco = [m]  # a Annie da Za.Ia divide o resumo em vários balões ("Está certo assim?" vem sozinho no fim)
+        for x in msgs[i + 1:]:
+            if not do_escritorio(x):
+                break
+            bloco.append(x)
+        if not any(p in d.sem_acento(texto(x)).lower() for x in bloco for p in ("esta certo", "esta correto")):
+            continue
+        resp = next((x for x in msgs[i + len(bloco):] if not do_escritorio(x)), None)
+        if resp and RE_CONFIRMA.match(d.sem_acento(texto(resp)).lower().strip()):
+            return True
+    return False
+
+
 def recapitular(L, r):
+    if resumo_confirmado(L.msgs, L.d):
+        L.evento("resumo já confirmado pela pessoa: não pergunta de novo, vai ao parecer")
+        parecer(L, None)
+        return
     resumo = (r.get("resumo_para_cliente") or "").strip()
     if revisar(resumo, L.d):  # revisor: frase com promessa, valor, Pix, processo, CPF ou telefone não sai
         L.evento(f"revisor tirou da recapitulação: {', '.join(revisar(resumo, L.d))}")
@@ -1062,7 +1090,7 @@ DETALHE = {  # tese antiga que se divide em subtipos, pela primeira regex que ba
     "aposentadoria": [(r"especial|ppp|insalub", "aposentadoria_especial"), (r"hibrid", "aposentadoria_hibrida"),
                       (r"tempo de contribuicao", "aposentadoria_tempo_contribuicao"),
                       (r"por idade|idade urbana", "aposentadoria_idade_urbana")],
-    "juros": [(r"veicul|carro|moto|financiamento", "revisao_juros_veiculo"), (r".", "revisao_juros_emprestimo_pessoal")],
+    "juros": [(r"veicul|carro|moto\b|financiamento", "revisao_juros_veiculo"), (r".", "revisao_juros_emprestimo_pessoal")],
     "descontos": [(r"consignado|emprestimo", "consignado_nao_contratado"), (r".", "descontos_tarifa_seguro")],
 }
 

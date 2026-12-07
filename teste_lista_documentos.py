@@ -146,7 +146,7 @@ s._feitos.clear()
 z = FakeZ()
 s.comandos_do_resumo(z, None, ADV, conversa("OK D1"), AGORA, {})
 cli = [e for e in z.enviadas if e[0] == TEL_CLI]
-assert len(cli) == 1 and cli[0][2] == "usuario", z.enviadas
+assert len(cli) == 1 and cli[0][2] == "nenhuma", z.enviadas
 assert cli[0][1].startswith("*Dra. Danielle Esteves*:\nOlá, Maria! Como conversamos"), cli[0][1]
 assert "✅ Cliente avisado: item D1" in z.enviadas[-1][1], z.enviadas
 nota, = z.notas
@@ -249,7 +249,7 @@ resposta = sia.atender(types.SimpleNamespace(zaia=z2), None, "danielle", [], [m(
                        e, AGORA + timedelta(hours=20))
 assert "Feito" in resposta and "⚠️" not in resposta, resposta
 (tel, texto, assin), = z2.enviadas
-assert tel == TEL_CLI and assin == "usuario" and texto.startswith("*Dra. Danielle Esteves*:\nOlá, Maria!")
+assert tel == TEL_CLI and assin == "nenhuma" and texto.startswith("*Dra. Danielle Esteves*:\nOlá, Maria!")
 assert z2.notas[0]["conteudo"].startswith("📋 DOCUMENTOS PEDIDOS em ") and "danielle" not in e["planos"]
 
 # 12. com outro plano esperando, a lista espera a vez (sem chamar a IA de novo)

@@ -340,6 +340,23 @@ class MCP:
 
     def chamar_cru(self, ferramenta, **args):
         args = {k: v for k, v in args.items() if v is not None}
+        if self.nome == "Za.Ia":  # nada sai como "*Automação*:": Annie por regra, advogado só com o sim dele (07/12)
+            import assinatura_envio
+            desvio = assinatura_envio.ajustar(ferramenta, args)
+            if desvio and desvio[0] == "fila":
+                item = desvio[1]
+                if assinatura_envio.guardar(item):
+                    log("assinatura: mensagem de advogado programada guardada para sair com a assinatura dele")
+                    return {"agendado_local": True}
+                quando = assinatura_envio._quando(item.get("quando"))
+                if quando and quando - datetime.now(timezone.utc) <= assinatura_envio.TOLERANCIA:
+                    return self.chamar_cru("enviar_mensagem", assinatura="nenhuma", numero=item["numero"],
+                                           texto=item["texto"])
+                args["assinatura"] = "ia"  # sem fila (fora do VPS): melhor Annie em cima do que Automação
+            elif desvio and desvio[0] == "legenda" and args.get("numero"):
+                self.chamar_cru("enviar_mensagem", assinatura="nenhuma", numero=args["numero"], texto=desvio[1])
+            elif desvio and desvio[0] == "legenda":
+                args["legenda"], args["assinatura"] = desvio[1], "ia"
         if isinstance(args.get("dataHora"), str):  # a Za.Ia só aceita horário em UTC ("Z"); "-03:00" é recusado (04/12)
             args["dataHora"] = data_hora_utc(args["dataHora"])
         for k in ("mensagem", "texto"):
@@ -2135,7 +2152,11 @@ ENCERRAMENTOS = ("equipe vai", "vai te chamar", "vai chamar", "entrará em conta
                  "até logo", "ate logo", "tenha um", "bom descanso", "disponha",
                  # pedido que não espera resposta agora (caso Antônio Móveis, 23/10: "é só me encaminhar o comprovante")
                  "é só me", "e so me", "quando fizer", "quando realizar", "quando puder", "fico no aguardo",
-                 "aguardo o", "aguardo seu", "aguardo sua")
+                 "aguardo o", "aguardo seu", "aguardo sua",
+                 # a Annie disse que ela mesma continua (lead do consórcio, 07/12: "Já sigo com você por aqui." depois do
+                 # "Sim" dele; a retomada pediu "responda a última pergunta", que ele já tinha respondido)
+                 "sigo com voce", "ja sigo", "ja volto", "ja te respondo", "um instante", "um momento",
+                 "so um minuto", "vou verificar", "vou conferir", "vou analisar", "deixa eu ver")
 # Conversa em que alguém da equipe (Thalyta, advogado) escreveu nos últimos 30 dias é de cliente já atendido:
 # a retomada é só para quem está na triagem com a Annie (caso Antônio Móveis, 23/10).
 RETOMADA_SEM_HUMANO_D = 30
@@ -2167,8 +2188,9 @@ def precisa_retomar(msgs, agora):
     if not ultimas:
         return None
     import fechador
-    if any(fechador.INTRO in (m.get("content") or "") for m in msgs):
-        return None  # conversa do fechador: ele mesmo cobra a resposta
+    marcas = (fechador.INTRO, fechador.INTRO_BASICAS, fechador.ESCOLHA)  # o resumo não: a Annie da Za.Ia também usa
+    if any(x in (m.get("content") or "").lower() for m in msgs for x in (y.lower() for y in marcas)):
+        return None  # conversa do fechador (qualquer etapa, não só a coleta): ele mesmo cobra a resposta
     idade = agora - ler_iso(ultimas[0]["createdAt"])
     if not (RETOMADA_MIN <= idade <= RETOMADA_MAX):
         return None
@@ -2678,6 +2700,11 @@ def main():
             pendencias_rede.rodada(zaia, datetime.now(timezone.utc), contagem)
         except Exception as erro:
             log(f"rede das pendências falhou: {type(erro).__name__}")
+        try:  # agendamentos de advogado que saem com a assinatura dele, na hora marcada (07/12)
+            import assinatura_envio
+            assinatura_envio.rodada(zaia, datetime.now(timezone.utc), log)
+        except Exception as erro:
+            log(f"fila de agendamentos assinados falhou: {type(erro).__name__}")
         try:  # pauta da reunião de sexta: pedido na quinta 17h, reunião no EasyJur, pauta às 8h de sexta (29/10)
             import pauta
             pauta.rodada(zaia, easyjur_fn, lidas, datetime.now(timezone.utc), log)
