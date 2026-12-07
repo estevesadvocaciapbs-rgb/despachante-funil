@@ -20,7 +20,7 @@ rotinas do Claude, como hoje.
 3. No repositório: **Settings › Secrets and variables › Actions › New repository secret**.
    Crie dois segredos (cole os valores direto ali, nunca no chat):
    - `ZAIA_TOKEN` — token novo gerado na Za.Ia (Configurações › Integrações › Novo token)
-   - `EASYJUR_TOKEN` — token novo da API do EasyJur
+   - `EASYJUR_TOKEN` — token novo da API do EasyJur (chave "Despachante VPS" em Minha Assinatura → Integrações; as chaves antigas foram revogadas em 05/12/2026 e o servidor ficou sem EasyJur até 07/12. Ao trocar: segredo no GitHub → workflow "Segredos para o VPS" → `vps/receber_segredos.sh` no VPS)
 4. Aba **Actions** › "Despachante do funil" › **Run workflow** com "Só simular"
    marcado. O resultado mostra o que ele faria, sem enviar nada.
 5. Se a simulação estiver certa, ele passa a rodar sozinho (três plantões por
