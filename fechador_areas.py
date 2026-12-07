@@ -216,7 +216,12 @@ TESES_CIVEL = [
      "Você pediu esse cartão consignado ou achava que era um empréstimo comum? Chegou a usar o cartão em compras, ou "
      "caiu algum dinheiro na sua conta por causa dele?",
      "Você tem o extrato do INSS ou o contracheque mostrando esse desconto?"),
-    ("descontos", r"desconto|consignado|emprestimo|nao contratei|nao reconhec|cobranca indevida|tarifa|seguro",
+    # 07/12 (Heloíse): "cobrança indevida" de festa de formatura caía aqui e a Annie perguntou pelo extrato do INSS.
+    # Desconto é coisa de conta, benefício ou salário; cobrança indevida sozinha é consumo.
+    ("descontos", r"descont\w*\s+(?:\w+\s+){0,3}(?:conta|aposentadoria|beneficio|salario|contracheque|folha|inss|"
+                  r"pensao|cartao)|consignado|emprestimo|nao contratei|tarifa|cesta de servico|"
+                  r"seguro\s+(?:prestamista|de vida|que nao|nao contratado)|debito automatico|"
+                  r"nao reconhec\w*\s+(?:\w+\s+){0,2}(?:emprestimo|desconto|debito|seguro|tarifa)",
      "Você reconhece ter feito esse empréstimo ou contratado esse serviço? Caiu algum dinheiro na sua conta por causa "
      "dele?",
      "Você tem o extrato do banco ou do INSS mostrando os descontos?"),
@@ -232,7 +237,8 @@ TESES_CIVEL = [
     ("tributario", r"tribut|imposto|receita federal|sefaz|ipva|iptu|icms|\biss\b|multa fiscal|fiscal|simples nacional",
      "Que documentos você tem sobre isso? A notificação, o auto de infração, a cobrança ou a guia? Até quando é o "
      "prazo que aparece nela?", None),
-    ("consumo", r"consum|defeito|produto|loja|compra|servico|garantia|entrega",
+    ("consumo", r"consum|defeito|produto|loja|compra|servico|garantia|entrega|cobranca indevida|formatura|"
+                r"festa|buffet|cerimonial|evento",
      "Você tem nota fiscal, contrato, protocolos de atendimento ou prints das conversas com a empresa?", None),
     ("civel_outros", r".",
      "Que documentos ou provas você tem? Contrato, comprovantes, prints de conversa, fotos ou protocolos?", None),

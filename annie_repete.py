@@ -28,7 +28,7 @@ Desligar: ANNIE_REPETE=0.
 import json
 import os
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from difflib import SequenceMatcher
 
 import tarefas_limpas
@@ -39,6 +39,7 @@ JANELA_TAREFA = timedelta(minutes=45)
 JANELA_MSG = timedelta(minutes=30)
 JANELA_ENVIADA = timedelta(hours=12)
 PAUSA = timedelta(hours=4)
+FOLGA_PAUSA = timedelta(seconds=90)  # resposta da IA que já estava saindo quando a etiqueta entrou
 MAX_LEITURAS = 12                     # conversas lidas por volta (cota de leitura da Za.Ia)
 PARECIDA = 0.9
 MIN_TEXTO = 40
@@ -134,8 +135,21 @@ def mensagem_repetida(msgs, agora, d):
                 if antes_a and antes_b and normal(antes_a[0].get("content"), d) == normal(
                         antes_b[0].get("content"), d):
                     break  # o contato mandou a mesma coisa de novo: responder igual não é defeito
+                if retomou_pergunta(recentes[i + 1:j], d):
+                    break
                 return b
     return None
+
+
+def retomou_pergunta(meio, d):
+    """O contato fez uma pergunta no meio e a Annie respondeu à parte antes de repetir a dela (Heloíse, 07/12:
+    "posso mandar áudio?" → "Pode mandar áudio, sim" → a mesma pergunta de antes). Retomar a pergunta pendente
+    depois de responder a dúvida não é defeito."""
+    for k, m in enumerate(meio):
+        if m.get("sender") == "CONTACT" and "?" in (m.get("content") or ""):
+            if any(da_annie(r, d) for r in meio[k + 1:]):
+                return True
+    return False
 
 
 def _texto_agendado(p):
@@ -239,6 +253,46 @@ def soltar_vencidas(zaia, est, agora, d):
             d.log("annie repete: pausa de 4 h terminou, IA de volta no contato")
 
 
+def ia_depois(zaia, conversa_id, desde, agora, d):
+    """Respostas da IA da Za.Ia (execuções do roteiro) nesta conversa depois de `desde`. O fechador e os outros
+    envios do despachante não entram: só o que a própria Za.Ia processou."""
+    fmt = "%Y-%m-%dT%H:%M:%S.000Z"
+    ini = desde.astimezone(d.timezone.utc).strftime(fmt)
+    r = zaia.chamar("listar_atendimentos_ia", conversaId=conversa_id, limit=20, periodo={
+        "inicio": ini, "fim": agora.astimezone(d.timezone.utc).strftime(fmt)}) or {}
+    return [a for a in r.get("atendimentos", []) if (a.get("data") or "") > ini]
+
+
+def conferir_pausa(zaia, conversa_id, cid, tel, nome, est, agora, d):
+    """A pausa segurou? Em 07/12 (Heloíse) a IA da Za.Ia respondeu 6 vezes em 13 min depois da etiqueta e a etiqueta
+    sumiu do contato. Se a IA respondeu depois da pausa, avisa a equipe uma vez, dizendo se a etiqueta ainda está lá.
+    Não põe a etiqueta de volta: se alguém da equipe tirou, foi para a Annie voltar."""
+    ate = est["pausas"][cid]
+    chave = f"furou:{cid}:{ate}"
+    inicio = datetime.fromisoformat(ate) - PAUSA + FOLGA_PAUSA
+    if chave in est["avisos"] or agora < inicio:
+        return 0
+    try:
+        execs = ia_depois(zaia, conversa_id, inicio, agora, d)
+    except Exception as erro:
+        d.log(f"annie repete: respostas da IA depois da pausa não lidas ({type(erro).__name__})")
+        return 0
+    if not execs:
+        return 0
+    c = _contato(zaia, tel)
+    tem = bool(c and ETIQUETA in {e.get("id") for e in c.get("labels") or []})
+    est["avisos"][chave] = agora.isoformat()
+    if not tem:
+        del est["pausas"][cid]  # a etiqueta já não é nossa para tirar depois das 4 h
+    motivo = ("a etiqueta Bloquear IA está no contato, mas a Za.Ia não parou" if tem else
+              "a etiqueta Bloquear IA saiu do contato antes da hora")
+    avisar(zaia, nome, tel, f"⚠️ A pausa não segurou: a IA da Za.Ia respondeu {len(execs)} vez(es) depois dela "
+                            f"({motivo}). Confira a conversa e, se precisar, responda à mão.", None, d)
+    d.log(f"annie repete: pausa não segurou ({len(execs)} resposta(s) da IA; etiqueta "
+          f"{'no contato' if tem else 'saiu'})")
+    return 1
+
+
 def avisar(zaia, nome, tel, o_que, pausou, d):
     final = f"final {tel[-4:]}" if tel else "sem telefone"
     fim = {True: "\nIA pausada nesta conversa por 4 h (etiqueta Bloquear IA). Se o contato escrever, responda à mão.",
@@ -296,6 +350,12 @@ def rodada(zaia, conversas, tarefas, pendentes, agora, contagem, d):
         conv = at.get("conversa") or {}
         tel = re.sub(r"\D", "", at.get("phone") or "")
         cid = (at.get("contact") or {}).get("id")
+        if (cid in est["pausas"] and conv.get("id") and tel
+                and _estado["visto"].get(cid) != at.get("lastMessageAt")):
+            _estado["visto"][cid] = at.get("lastMessageAt")
+            feitos += conferir_pausa(zaia, conv["id"], cid, tel, (at.get("contact") or {}).get("name")
+                                     or at.get("name"), est, agora, d)
+            continue
         if (not conv.get("id") or not cid or not tel or tel in d.EQUIPE or lidas >= MAX_LEITURAS
                 or conv.get("status") not in ("OPEN", "ASSIGNED") or cid in est["pausas"]
                 or _estado["visto"].get(cid) == at.get("lastMessageAt")):

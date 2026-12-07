@@ -187,3 +187,72 @@ assert not any(x == "adicionar_etiqueta_contato" for x, _ in z7.env), z7.env
 assert all("pausada" not in a["texto"] for x, a in z7.env if x == "enviar_mensagem_grupo")
 os.environ["ESTADO_DIR"] = _dir
 print("OK — na reserva do GitHub não pausa (a etiqueta não sairia sozinha)")
+
+# --- 07/12 (Heloíse): o contato perguntou no meio, a Annie respondeu e retomou a pergunta pendente: não é defeito
+PERG = "*Annie*:\nAntes de chegar até nós, vocês tentaram resolver isso de alguma forma? Falaram com ela, registraram reclamação no Procon ou enviaram alguma notificação? Como foi a resposta?"
+ret = [msg("AGENT", "15:10", PERG), msg("CONTACT", "15:11", "posso mandar áudio?"),
+       msg("AGENT", "15:12", "*Annie*:\nPode mandar áudio, sim, como for mais confortável para você."),
+       msg("AGENT", "15:12", PERG.replace("Antes", "E me conta: antes"))]
+assert ar.mensagem_repetida(ret, AGORA, d) is None
+# sem a resposta à parte (a Annie só repetiu), continua sendo defeito
+assert ar.mensagem_repetida([ret[0], ret[1], ret[3]], AGORA, d) is ret[3]
+# sem pergunta do contato no meio, continua sendo defeito
+assert ar.mensagem_repetida([ret[0], ret[2], ret[3]], AGORA, d) is ret[3]
+print("OK — retomar a pergunta depois de responder a dúvida do contato não pausa a IA")
+
+
+# --- 07/12: a pausa não segurou (a Za.Ia respondeu depois da etiqueta): avisa uma vez, diz se a etiqueta saiu
+class ZP(Z):
+    def __init__(s, etiquetas=(), execs=()):
+        super().__init__(etiquetas)
+        s.execs = list(execs)
+
+    def chamar(s, f, **a):
+        if f == "listar_conversas":
+            s.env.append((f, a))
+            return {"atendimentos": [{"conversa": {"id": "claude-conversa-1", "status": "ASSIGNED"},
+                                      "phone": "5594900000001", "lastMessageAt": h("15:29"),
+                                      "contact": {"id": "claude-contato-1", "name": "Fulano"}}]}
+        if f == "listar_atendimentos_ia":
+            s.env.append((f, a))
+            return {"atendimentos": [{"data": x} for x in s.execs if x >= a["periodo"]["inicio"]]}
+        return super().chamar(f, **a)
+
+
+def pausa_em(hhmm):
+    e = ar.ler_estado()
+    e["pausas"] = {"claude-contato-1": (datetime.fromisoformat(h(hhmm).replace("Z", "+00:00")) + ar.PAUSA).isoformat()}
+    e["avisos"] = {}
+    ar.gravar_estado(e, AGORA)
+
+
+pausa_em("15:00")
+ar._estado.update(ultima=None, visto={})
+zp = ZP(etiquetas=[], execs=[h("15:00"), h("15:05"), h("15:12")])  # a das 15:00 já estava saindo
+cont = {}
+ar.rodada(zp, Conv([]), [], [], AGORA, cont, d)
+av = [a["texto"] for x, a in zp.env if x == "enviar_mensagem_grupo"]
+assert len(av) == 1 and "não segurou" in av[0] and "2 vez(es)" in av[0] and "saiu do contato" in av[0], av
+assert not any(x == "adicionar_etiqueta_contato" for x, _ in zp.env), "não põe a etiqueta de volta sozinho"
+assert ar.ler_estado()["pausas"] == {} and cont["annie_repete"] == 1
+# etiqueta no contato e a Za.Ia respondendo assim mesmo: avisa e a pausa continua (sai sozinha depois das 4 h)
+pausa_em("15:00")
+ar._estado.update(ultima=None, visto={})
+zp2 = ZP(etiquetas=["claude-etiqueta-3"], execs=[h("15:20")])
+ar.rodada(zp2, Conv([]), [], [], AGORA, {}, d)
+av = [a["texto"] for x, a in zp2.env if x == "enviar_mensagem_grupo"]
+assert len(av) == 1 and "está no contato" in av[0], av
+assert list(ar.ler_estado()["pausas"]) == ["claude-contato-1"]
+# na volta seguinte, mesmo com mensagem nova, não avisa de novo
+ar._estado.update(ultima=None, visto={})
+zp3 = ZP(etiquetas=["claude-etiqueta-3"], execs=[h("15:20"), h("15:25")])
+ar.rodada(zp3, Conv([]), [], [], AGORA, {}, d)
+assert not any(x == "enviar_mensagem_grupo" for x, _ in zp3.env), zp3.env
+# pausa que segurou: nada a dizer
+pausa_em("15:00")
+ar._estado.update(ultima=None, visto={})
+zp4 = ZP(etiquetas=["claude-etiqueta-3"], execs=[h("14:58")])
+ar.rodada(zp4, Conv([]), [], [], AGORA, {}, d)
+assert not any(x == "enviar_mensagem_grupo" for x, _ in zp4.env), zp4.env
+assert not any("Fulano" in l or "5594" in l for l in logs), logs
+print("OK — pausa furada: um aviso só, diz se a etiqueta saiu, não repõe a etiqueta, pausa que segurou fica quieta")

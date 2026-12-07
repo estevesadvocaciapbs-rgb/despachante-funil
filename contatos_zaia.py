@@ -63,7 +63,10 @@ RE_SENSIVEL = re.compile(
 INTENCOES = [  # (palavras na mensagem da pessoa, o que ela deseja); a primeira que bate vale
     (r"\b(acessar|entrar|abrir|abre|entra)\b.{0,30}\b(sala|link|reuniao|chamada|meet|video)|"
      r"\b(link|sala) (nao|da reuniao)", "não consegue entrar na reunião online"),
-    (r"\b(desmarc|remarc|cancel)\w*", "quer remarcar ou cancelar a reunião"),
+    # "cancel" só com reunião por perto (07/12: "a festa vai ser cancelada" virou "quer cancelar a reunião")
+    (r"\b(desmarc|remarc)\w*|\bcancel\w*\b.{0,40}\b(reuniao|horario|atendimento|consulta|agendamento|encontro|"
+     r"videochamada|meet)\b|\b(reuniao|horario|atendimento|consulta|agendamento)\b.{0,40}\bcancel\w*",
+     "quer remarcar ou cancelar a reunião"),
     (r"\b(reuniao|agendar|agendamento|marcar (um )?(horario|atendimento)|consulta)\b", "quer marcar atendimento"),
     (r"\b(boleto|parcela|pagamento|pagar|honorario|mensalidade|comprovante)\w*", "assunto de pagamento"),
     (r"\b(quando (vou|vai) receber|valor (da|do) (acao|processo|acordo)|alvara judicial|levantamento|"
@@ -136,7 +139,7 @@ def o_que_deseja(do_contato, msgs_janela):
             intencao = frase
             break
     uteis = [sem_cumprimento(t) for t in falas if t.strip() and not so_cumprimento(t)]
-    uteis = [t for t in uteis if len(t) >= 8]
+    uteis = [t for t in uteis if len(limpar(t)) >= 8]  # só número ou link vira "" no limpar (07/12: Escreveu "")
     if not uteis:
         if intencao:
             return intencao, False
@@ -165,7 +168,7 @@ AREAS = [  # nome do contato, etiquetas e mensagens; a primeira que bate vale
                     r"patrao|empregador|ex.?empregador|justa causa|reclamatoria|assedio|insalubr\w*)\b"),
     ("Tributário", r"\b(tributari\w*|imposto|alvara de funcionamento|alvara \d{4}|icms|iss|iptu|ipva|"
                    r"receita federal|simples nacional|\bmei\b|cnpj|divida ativa|execucao fiscal|irpf)\b"),
-    ("Cível e Consumidor", r"\b(consignado|emprestimo|juros|banco|negativ\w*|serasa|spc|cobranca indevida|"
+    ("Cível e Consumidor", r"\b(consignado|emprestimo|juros|banco|negativ\w*|serasa|spc|cobranca indevida|formatura|"
                            r"plano de saude|consumidor|indenizacao|danos morais|contrato|civel|busca e apreensao)\b"),
 ]
 
@@ -366,9 +369,12 @@ def contatos(zaia, ini, fim, agora, clientes, briefings, tarefas=()):
         except Exception:
             etiquetas = []
         deseja, da_annie = o_que_deseja(do_contato, janela)
-        textos = " ".join(m.get("content") or "" for m in janela)
+        # a fala da pessoa vale antes da do escritório: a pergunta do fechador "extrato do banco ou do INSS" fez de
+        # uma festa de formatura (07/12) um lead de Previdenciário
+        fala = " ".join(m.get("content") or "" for m in do_contato)
+        escritorio = " ".join(m.get("content") or "" for m in janela if m.get("sender") != "CONTACT")
         tipo_ = tipo(tel, etiquetas, clientes, conv, agora)
-        area_ = area(nome, " ".join(etiquetas), textos)
+        area_ = area(nome, " ".join(etiquetas), fala, escritorio)
         resp, pela_area = responsavel(nome, etiquetas, tipo_, (a.get("contact") or {}).get("id"), tarefas, msgs,
                                       area_, agora)
         itens.append({

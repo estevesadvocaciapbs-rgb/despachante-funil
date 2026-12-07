@@ -535,5 +535,13 @@ for _a in ("civel", "tributario", "familia", "criminal"):
 for _a in ("trabalhista", "previdenciario", "civel", "tributario", "familia", "criminal"):
     ok(not any(x in f.termos_reuniao(_a).lower() for x in ("gratuit", "r$", "reais", "—")), f"{_a}: termo proibido")
 
+# 07/12 (Heloíse): cobrança indevida numa festa de formatura é consumo, não desconto em conta (não pergunta do INSS)
+for _t, _tese in [("Área: Cível / Consumidor / Tributário\nFesta de formatura: cobrança indevida de convites extras", "consumo"),
+                  ("Descontos no meu benefício do INSS que eu não contratei", "descontos"),
+                  ("Não reconheço esse desconto de seguro na conta", "descontos"),
+                  ("Tarifa de cesta de serviços cobrada todo mês", "descontos")]:
+    assert FA.tese_do(d.sem_acento(_t).lower(), "civel") == _tese, (_t, FA.tese_do(d.sem_acento(_t).lower(), "civel"))
+print("OK — formatura com cobrança indevida é consumo; desconto em conta ou benefício continua descontos")
+
 print("OK" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(1 if erros else 0)

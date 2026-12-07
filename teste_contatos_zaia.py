@@ -163,4 +163,14 @@ texto = cz.rodada(zaia, AGORA, AGORA - timedelta(hours=2), clientes=set(), taref
 assert "Dora Longa*" in texto and "andamento do processo" in texto, texto
 assert "Edu Quebrado*, contato (final 5555). O robô não conseguiu ler a conversa. Conferir na Za.Ia." in texto, texto
 
+# 07/12 (Heloíse): festa cancelada não é reunião cancelada; a pergunta do fechador sobre o INSS não faz o caso virar
+# previdenciário; trecho que some no limpar (só número) não vira Escreveu ""
+_d = cz.o_que_deseja([msg("CONTACT", "ela falou que a festa vai ser cancelada e que não vai ter estorno", 10)], [])[0]
+assert "remarcar" not in _d, _d
+assert cz.o_que_deseja([msg("CONTACT", "preciso cancelar a reunião de amanhã", 10)], [])[0].startswith("quer remarcar")
+assert cz.area("heloíse", "", "a festa de formatura vai ser cancelada", "Você tem o extrato do banco ou do INSS?") ==     "Cível e Consumidor"
+_d = cz.o_que_deseja([msg("CONTACT", "94 99999-1234", 10)], [])[0]
+assert '""' not in _d, _d
+print("ok — festa cancelada não é reunião; a fala da pessoa decide a área; nada de Escreveu vazio")
+
 print("ok — contatos da Za.Ia")
