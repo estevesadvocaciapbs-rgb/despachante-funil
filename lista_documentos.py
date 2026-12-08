@@ -570,8 +570,9 @@ def retomar_listas(zaia, agora, d):
             trat = "o senhor" if adv == "lucas" else "a senhora"
             zaia.chamar("enviar_mensagem", assinatura="ia", numero=info["tel"],
                         texto=f"{sec.MARCA} {info['nome']}, voltando "
-                              + ("ao contrato pronto no ZapSign" if plano.get("origem") == "contrato_reuniao"
-                                 else "à lista de documentos") + f" de *{plano.get('cliente')}*"
+                              + {"contrato_reuniao": "ao contrato pronto no ZapSign",
+                                 "andamento_cliente": "às respostas sobre o andamento do processo"}.get(
+                                     plano.get("origem"), "à lista de documentos") + f" de *{plano.get('cliente')}*"
                               f" que ficou de lado: ainda quer que eu mande para o cliente? Se {trat} disser sim, "
                               "vai do jeito que mostrei; se quiser mudar algo, é só dizer.")
         if mudou:

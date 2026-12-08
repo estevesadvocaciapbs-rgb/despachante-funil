@@ -2697,6 +2697,13 @@ def main():
         _avisar_orcamento(zaia, erro)
     except Exception as erro:
         log(f"lista de documentos falhou: {type(erro).__name__}")
+    try:  # cliente pergunta do processo: rascunho com o andamento do EasyJur, advogado aprova (D109, 08/12)
+        import andamento_cliente
+        andamento_cliente.rodada(zaia, easyjur_fn, datetime.now(timezone.utc), contagem, sys.modules[__name__])
+    except OrcamentoEasyJur as erro:
+        _avisar_orcamento(zaia, erro)
+    except Exception as erro:
+        log(f"andamento do cliente falhou: {type(erro).__name__}")
     try:
         encerrar_concluidos(zaia, easyjur_fn, agora, contagem)
     except OrcamentoEasyJur as erro:

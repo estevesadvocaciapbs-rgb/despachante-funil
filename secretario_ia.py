@@ -1825,7 +1825,10 @@ def contexto(adv, msgs, novas, e, agora):
     plano = e["planos"].get(adv)
     if plano:
         lembrar_contatos(plano)
-        linhas += ["PLANO ESPERANDO O 'SIM' DELE" + (" (lista de documentos da reunião)" if plano.get("origem") else "")
+        linhas += ["PLANO ESPERANDO O 'SIM' DELE" + ({"andamento_cliente": " (respostas a clientes que perguntaram do processo)",
+                                                "contrato_reuniao": " (contrato pronto no ZapSign)"}.get(
+                                                   plano.get("origem"), " (lista de documentos da reunião)")
+                                               if plano.get("origem") else "")
                    + ":", render_plano(plano, adv).split("\n\n👉")[0], ""]
     import escolha_honorarios
     contratos = {k: v for k, v in escolha_honorarios.ler(agora).items() if v.get("adv") == adv}
