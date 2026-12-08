@@ -265,7 +265,22 @@ rid = e["recados"][0]["id"]
 volta(2 * 3600 + 60)
 ok("ainda espera sua resposta" in ultima_para(DANI), "sem lembrete à Dra. Danielle em 2 h")
 volta(2 * 3600)
-ok("ainda não respondeu" in ultima_para(LUCAS), "sem aviso ao Dr. Lucas em 4 h")
+ok("ainda não respondeu" not in (ultima_para(LUCAS) or ""), "D108: quem mandou o recado não recebe 2º aviso")
+
+# D108 (08/12): reativo — figurinha, risada e conversa com a Thalyta no privado não ganham resposta
+def _m(snd, txt, minutos, tipo="CHAT"):
+    return {"createdAt": (datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc) + timedelta(minutes=minutos)).isoformat()
+            .replace("+00:00", "Z"), "sender": snd, "content": txt, "contentType": tipo}
+ok(s.ruido(_m("CONTACT", "Kkkkkkkk mdsss", 0)) and s.ruido(_m("CONTACT", "[sticker]", 0, "STICKER"))
+   and s.ruido(_m("CONTACT", "Olaaaa bom dia", 0)) and not s.ruido(_m("CONTACT", "Verifica a agenda de hoje", 0)),
+   "filtro de ruído")
+conv_t = [_m("AGENT", "*Annie*: ☀️ Sua manhã", -60), _m("AGENT", "Tem um Luis que mandou mensagem", 0),
+          _m("CONTACT", "sim sim esse retornei", 3), _m("CONTACT", "Estou vendo que a reunião foi confirmada", 4)]
+ok(s.filtrar_reativo(conv_t, conv_t[2:], None) == [], "conversa com a Thalyta: Secretário calado")
+conv_t.append(_m("CONTACT", "Annie, agenda tarefa amanhã", 5))
+ok(len(s.filtrar_reativo(conv_t, conv_t[2:], None)) == 3, "chamado pelo nome: Secretário responde")
+conv_a = [_m("AGENT", "*Annie*: ☀️ Sua manhã", -60), _m("CONTACT", "Verifica se está na agenda", 0)]
+ok(len(s.filtrar_reativo(conv_a, conv_a[1:], None)) == 1, "pedido normal passa")
 modelo.roteiro = [[bloco_ferramenta("responder_recado", {"recado_id": rid, "resposta": "Posso sim, às 14h30."})],
                   [bloco_texto("Repassei ao Dr. Lucas.")]]
 z.msg(DANI, "CONTACT", "posso sim 14h30", AGORA[0] + timedelta(seconds=5))

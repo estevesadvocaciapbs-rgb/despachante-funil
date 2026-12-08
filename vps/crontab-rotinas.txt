@@ -13,11 +13,9 @@
 # Painel de Gestão, parte do EasyJur (6h40 e 19h55)
 40 9 * * * /home/escritorio/despachante/rotina.sh painel-easyjur painel_easyjur.py
 55 22 * * * /home/escritorio/despachante/rotina.sh painel-easyjur painel_easyjur.py
-# Story do dia (úteis 7h30, 14h e 19h; fim de semana 9h e 19h)
+# Story do dia (D108: uma mensagem só, úteis 7h30 e fim de semana 9h)
 30 10 * * 1-5 /home/escritorio/despachante/rotina.sh story-do-dia story_do_dia.py
-0 17 * * 1-5 /home/escritorio/despachante/rotina.sh story-do-dia story_do_dia.py
 0 12 * * 0,6 /home/escritorio/despachante/rotina.sh story-do-dia story_do_dia.py
-0 22 * * * /home/escritorio/despachante/rotina.sh story-do-dia story_do_dia.py
 # Cópia da Za.Ia para o Supabase (3h10 de Belém; só leitura, 8 leituras/min, até 25 min; continua no dia seguinte)
 10 6 * * * /home/escritorio/despachante/rotina.sh copia-zaia copia_zaia.py
 # Contatos da Za.Ia ao grupo Firma 2026 (dias úteis, 8h às 20h de 2 em 2 horas; sem contato novo, não envia)

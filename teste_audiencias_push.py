@@ -3,6 +3,7 @@ nenhum sistema. Rodar: python teste_audiencias_push.py"""
 import os
 from datetime import date, datetime, timezone
 
+os.environ["SIMULACAO_WHATSAPP"] = "1"  # D108: simulação só vai ao WhatsApp com esta chave; o teste confere o texto
 os.environ.setdefault("TELEFONES_EQUIPE", "5594992048054,5594991742534,5524992432455")
 for k in ("SUPABASE_URL", "PLANTAO_LOCAL", "ESTADO_DIR", "AUDIENCIAS_PUSH", "AUDIENCIAS_PUSH_ADVOGADAS",
           "VESPERA_AUDIENCIA"):

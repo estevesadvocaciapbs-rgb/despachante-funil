@@ -44,7 +44,7 @@ PRAZO_ADVOGADO = timedelta(hours=2)
 MAX_FALHAS = 3
 MAX_OBJECOES = 2
 HORAS_ENVIO = range(8, 21)  # lembretes só das 8h às 20h59
-HORA_RELATORIO = 18
+HORA_RELATORIO = 17  # 17h: entra no "Seu fim de dia" do Dr. Lucas (D108)
 
 # ---------------------------------------------------------------- frases-marca (a etapa sai delas)
 # Início (pedido do Dr. Lucas, 28/11 à noite): primeiro as perguntas básicas, depois a escolha WhatsApp ou reunião
@@ -869,7 +869,15 @@ def intencao_geral(L, r):
 
 
 def urgencia_avisada(L):
-    return L.tel in _estado.get("urgentes", set())
+    """Uma urgência por lead (D108): a marca em memória some quando o plantão reinicia, então também confere no
+    privado das advogadas se o "🚨 URGENTE" deste telefone já foi mandado (a Heloíse recebeu 7 em 01-08/12)."""
+    if L.tel in _estado.get("urgentes", set()):
+        return True
+    ja = any("🚨 *URGENTE —" in texto(m) and L.tel in texto(m)
+             for msgs in (_estado.get("privados") or {}).values() for m in msgs)
+    if ja:
+        _estado.setdefault("urgentes", set()).add(L.tel)
+    return ja
 
 
 def reuniao(L, motivo, pela_advogada=False, abertura="Claro"):
@@ -1946,5 +1954,6 @@ def relatorio(zaia, conversas, leads, agora, d):
                 f"{len(_estado['devolvidos'])} · ações registradas hoje neste plantão: {len(eventos)}",
             "_Erro passageiro é tentado de novo sozinho na rodada seguinte. Depois de 3 falhas seguidas o lead volta ao "
             "fluxo antigo, e a correção fica para a próxima sessão com o Claude._"]
-    d.avisar_lucas(zaia, "\n".join(txt))
-    _log("relatório diário enviado ao Dr. Lucas")
+    import matinal
+    matinal.entregar(zaia, d.TEL_ERROS, "Fechador", "\n".join(txt), agora)  # D108: parte do fim de dia, não sozinha
+    _log("relatório diário entregue ao Dr. Lucas")

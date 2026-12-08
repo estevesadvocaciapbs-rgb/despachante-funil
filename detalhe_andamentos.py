@@ -383,7 +383,7 @@ def rodada(zaia, agora=None, contagem=None, d=None):
             alvo = next((a for a in d.ADVOGADOS if IDS.get(a.get("id")) == adv), None)
             if alvo:
                 matinal.entregar(zaia, alvo["tel"], SECAO, texto, agora)
-        else:
+        elif os.environ.get("SIMULACAO_WHATSAPP") == "1":  # D108: simulação fica só no log
             matinal.entregar(zaia, d.LUCAS["tel"], SECAO_SIM,
                              f"🧪 *SIMULAÇÃO* — seção que iria à {NOMES.get(adv, adv)} (nada foi a ela):\n" + texto,
                              agora)

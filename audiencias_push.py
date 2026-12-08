@@ -254,6 +254,9 @@ def avisar(zaia, d, adv, md, texto):
     if d.DRY_RUN:
         return
     if md != "1":
+        if os.environ.get("SIMULACAO_WHATSAPP") != "1":  # D108: simulação fica só no log
+            _log("simulação: aviso não enviado (só log)")
+            return
         texto = f"{SIMULACAO} (para {adv.get('curto', 'advogada')})\n" + texto
         tel = d.LUCAS["tel"]
     else:

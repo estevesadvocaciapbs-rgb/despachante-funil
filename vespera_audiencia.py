@@ -285,7 +285,7 @@ def montar(zaia, ej, d, est, agora, md, contagem):
         import matinal
         if md == "1":
             matinal.entregar(zaia, adv["tel"], SECAO, texto, agora)
-        else:  # simulação: o que faria vai só ao Dr. Lucas
+        elif os.environ.get("SIMULACAO_WHATSAPP") == "1":  # D108: simulação só no log, salvo se ligar de novo
             matinal.entregar(zaia, d.LUCAS["tel"], SECAO_SIM,
                              f"🧪 *SIMULAÇÃO* — seção que iria à {adv['curto']} às 8h15 (nada foi ao cliente):\n" + texto,
                              agora)

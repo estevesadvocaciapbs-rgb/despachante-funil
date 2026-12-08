@@ -177,10 +177,26 @@ def texto(dia, per):
             "Celular na mão, sem arte e sem edição. Se não der agora, pule.")
 
 
+def texto_do_dia(dia):
+    """D108 (08/12): uma mensagem só, de manhã, com as ideias de manhã, tarde e noite (antes eram 3 mensagens)."""
+    blocos = []
+    for per in ("manha", "tarde", "noite"):
+        gravar, tela, sticker = ideia(dia, per)
+        blocos.append(f"*{TITULO[per].capitalize()}*\nGrave: {gravar}\nTexto na tela: {tela}\nSticker: {sticker}")
+    return ("📱 *Stories de hoje*\n\n" + "\n\n".join(blocos)
+            + "\n\nCelular na mão, sem arte e sem edição. O que não der, pule.")
+
+
 def main(argv):
     agora = datetime.now(timezone.utc).astimezone(BRT)
-    per = argv[argv.index("--periodo") + 1] if "--periodo" in argv else periodo(agora)
-    msg = texto(agora.date(), per)
+    if "--periodo" in argv:
+        msg = texto(agora.date(), argv[argv.index("--periodo") + 1])
+    elif periodo(agora) != "manha":
+        _log("D108: a ideia da tarde e da noite já foi na mensagem da manhã; nada enviado")
+        return
+    else:
+        msg = texto_do_dia(agora.date())
+    per = "dia"
     if "--simular" in argv:
         print(msg)
         return

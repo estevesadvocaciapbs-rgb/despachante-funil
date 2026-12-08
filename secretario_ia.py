@@ -1445,6 +1445,11 @@ COMO VOCÊ TRABALHA
 - Fale como um secretário de verdade: português do Brasil, curto, direto, educado, sem jargão técnico, sem códigos.
 - O advogado escreve do jeito que quiser (texto ou áudio transcrito). Entenda pelo contexto da conversa recente: mensagens
   curtas como "faça", "foi?", "corrija", "ainda está com erro?" se referem à última mensagem do escritório ou ao último assunto.
+- REATIVO, NÃO PROATIVO (D108, 08/12, Dr. Lucas): no privado você só responde a PEDIDO ou PERGUNTA dirigida a você.
+  Comentário, desabafo, informação solta sem pedido ("vi pelo e-mail", "já retornei"), confirmação de algo que não está
+  esperando o "sim", risada, figurinha e conversa do advogado com outra pessoa da equipe (a Thalyta escreve pelo painel
+  neste mesmo privado, sem a assinatura do Secretário): NÃO responda nada (texto vazio). Nunca mande "Entendido, não vou
+  fazer nada", "Ok, anotado" ou parecido: o silêncio já diz isso. Não ofereça ação que ele não pediu.
 - Use as ferramentas para CONSULTAR antes de responder ou propor. Nunca invente dado, data, nome, número de processo ou
   andamento. Se não achar, diga que não achou. Se faltar algo essencial (qual cliente entre dois com o mesmo nome, qual dia),
   pergunte UMA vez, de forma objetiva.
@@ -2077,6 +2082,63 @@ def e_pedido(m, quem):
     return porteiro.pedido_no_privado(m, quem)
 
 
+# ------------------------------------------------------------------ reativo (D108, 08/12)
+RE_RUIDO = re.compile(r"^(?:[kK]{2,}|(?:ha|he|hi|rs|ks){2,}|rs+|kkk\w*|\[sticker\]|ok+|t[aá] *(?:joia|bom|certo)|joia|"
+                      r"blz|beleza|poi?se?|aham|uhum|sim sim|maravilha|show|top|perfeito|obrigad[oa]|obg|valeu|"
+                      r"bom dia|boa tarde|boa noite|bom|boa|dia|tarde|noite|tudo|bem|dra|sim|ol[aá]+|oi+e?|tudo bem|mds+|rapaz|"
+                      r"nossa|eita|aff)$")
+RE_CHAMA = re.compile(r"\b(?:annie|secret[aá]ri[oa]|ia)\b|🧭", re.I)
+CONVERSA_HUMANA = timedelta(minutes=20)
+
+
+def ruido(m):
+    """Figurinha, risada, emoji e cortesia solta: o Secretário fica calado (D108)."""
+    if m.get("contentType") == "STICKER":
+        return True
+    t = re.sub(r"[^\w\s\[\]]", " ", norm(m.get("content") or ""))
+    t = re.sub(r"\s+", " ", t).strip()
+    if not t:
+        return m.get("contentType") in (None, "CHAT", "TEXT")
+    if RE_RUIDO.match(t):
+        return True
+    partes = [p for p in re.split(r"[\s,.!]+", t) if p]
+    return len(t) <= 25 and all(RE_RUIDO.match(p) for p in partes)
+
+
+def humano(m):
+    """Mensagem do escritório escrita por uma pessoa no painel (Thalyta, advogado), não pela automação."""
+    if m.get("sender") == "CONTACT":
+        return False
+    c = (m.get("content") or "").lstrip()
+    if c.startswith("*Annie*"):
+        return False  # assinada pela IA: automação ou Secretário
+    if c.startswith("*Thalyta*") or m.get("contentType") in ("STICKER", "PTT", "AUDIO"):
+        return True
+    return bool(c[:1].isalnum())  # automação sem assinatura começa por emoji (🧭, 📋, ☀️...); pessoa escreve texto
+
+
+def conversa_com_pessoa(msgs, novas):
+    """A advogada está conversando com alguém da equipe neste privado: a última mensagem do escritório antes (ou no
+    meio) das novas é de uma pessoa, há menos de 20 min. Aí o Secretário só entra se for chamado pelo nome."""
+    primeira = ler_iso(novas[0]["createdAt"])
+    ultima = ler_iso(novas[-1]["createdAt"])
+    do_escr = [m for m in msgs if m.get("sender") != "CONTACT" and ler_iso(m["createdAt"]) <= ultima]
+    if not do_escr:
+        return False
+    u = do_escr[-1]
+    return humano(u) and primeira - ler_iso(u["createdAt"]) < CONVERSA_HUMANA
+
+
+def filtrar_reativo(msgs, novas, plano):
+    """Das mensagens que seriam pedido, tira o que não é com o Secretário. Com plano esperando, sim/não passa."""
+    if plano and any(so_sim(texto_msg(m)) or so_nao(texto_msg(m)) for m in novas):
+        return novas
+    novas = [m for m in novas if not ruido(m)]
+    if novas and conversa_com_pessoa(msgs, novas) and not any(RE_CHAMA.search(texto_msg(m) or "") for m in novas):
+        return []
+    return novas
+
+
 def contar_pedido(e, agora):
     dia = agora.astimezone(BRT).strftime("%Y-%m-%d")
     e["uso"].setdefault(dia, {"in": 0, "out": 0, "cache_r": 0, "cache_w": 0, "pedidos": 0, "erros": 0})
@@ -2140,7 +2202,7 @@ def verificar_recados(s, e, agora):
             r["lembrado"] = True
             s.enviar_interno(ADVS[r["para"]]["tel"], f"{MARCA} ⏰ {ADVS[r['de']]['nome']} ainda espera sua resposta "
                                                      f"ao recado: \"{r['texto'][:200]}\"")
-        elif idade > RECADO_AVISA and not r["avisado"]:
+        elif False and idade > RECADO_AVISA and not r["avisado"]:  # desligado (D108): só um lembrete por recado
             r["avisado"] = True
             s.enviar_interno(ADVS[r["de"]]["tel"], f"{MARCA} ⏳ {ADVS[r['para']]['nome']} ainda não respondeu o seu "
                                                    f"recado (\"{r['texto'][:120]}\"). Já mandei um lembrete a ela. Quer "
@@ -2164,17 +2226,22 @@ def verificar_vigias(s, e, agora):
                                                      "para eu avisar.")
 
 
+def _relatorio(s, agora, texto):
+    import matinal
+    matinal.entregar(s.zaia, LUCAS_TEL, "Secretário com IA", texto, agora)
+
+
 def relatorio_diario(s, e, agora):
     a = agora.astimezone(BRT)
     dia = a.strftime("%Y-%m-%d")
-    if a.hour < 19 or e["relatorio"] == dia:
-        return
+    if a.hour * 60 + a.minute < 17 * 60 + 50 or e["relatorio"] == dia:
+        return  # 17h50: entra no "Seu fim de dia" das 18h15 do Dr. Lucas (D108), não sai sozinho
     e["relatorio"] = dia
     x = e["uso"].get(dia)
     if not x or not (x.get("pedidos") or x.get("erros")):
         e["licoes_novas"] = []
         if e.get("relatorio_extra"):  # mudança de modelo ou regra nova da revisão sai mesmo em dia parado
-            s.enviar_interno(LUCAS_TEL, "\n".join([f"🧭 *Secretário com IA — {a:%d/%m}*"] + e.pop("relatorio_extra")))
+            _relatorio(s, agora, "\n".join([f"🧭 *Secretário com IA — {a:%d/%m}*"] + e.pop("relatorio_extra")))
         return
     mes = sum(custo(v) for k, v in e["uso"].items() if k[:7] == dia[:7])
     linhas = [f"🧭 *Secretário com IA — {a:%d/%m}*",
@@ -2189,7 +2256,7 @@ def relatorio_diario(s, e, agora):
         linhas += [f"• {l}" for l in e["licoes_novas"][:10]]
     linhas.append(f"Lições guardadas no total: {len(e['licoes'])}.")
     e["licoes_novas"] = []
-    s.enviar_interno(LUCAS_TEL, "\n".join(linhas))
+    _relatorio(s, agora, "\n".join(linhas))
     for k in [k for k in e["uso"] if k < (a - timedelta(days=62)).strftime("%Y-%m-%d")]:
         e["uso"].pop(k)
 
@@ -2224,6 +2291,7 @@ def rodada(s, cliente, e, agora):
                 if revisao:
                     s.enviar_interno(tel, f"{MARCA} 📚 Anotado")
             pedido = [m for m in novas if m not in revisao and e_pedido(m, adv)]
+            pedido = filtrar_reativo(msgs, pedido, e["planos"].get(adv)) if pedido else pedido
             if pedido:
                 resposta = atender(s, cliente, adv, msgs, pedido, e, agora)
                 if resposta:
