@@ -15,3 +15,8 @@ Valem como parte do prompt do auditor. Só regras genéricas, sem dado de client
 ## 28/11/2026
 - Lead trabalhista com a etiqueta 🤖 FECHAMENTO (ou com a mensagem "vou te fazer algumas perguntas rápidas, uma de cada vez") está com o fechador automático: não é erro ficar sem oferta de horários, nem a Annie ficar calada. As perguntas, a recapitulação, o parecer ao privado da Dra. Danielle e a proposta assinada por ela fazem parte do fluxo.
 - No fechador, reporte como erro só: lead que respondeu e ficou mais de 15 minutos sem a próxima pergunta, pergunta repetida, parecer sem resposta da advogada por mais de 4 horas úteis, ou proposta enviada sem o OK dela no privado.
+
+## 08/12/2026 (D108: menos mensagens no número do escritório)
+- ERROS DA AUTOMAÇÃO ao Dr. Lucas saem só em DUAS execuções por dia: a das 11h e a das 17h (Belém). Nas execuções das 8h e das 14h, não mande nada ao privado dele; os erros que achar entram no relatório seguinte. Na das 11h, considere os erros desde as 17h do dia anterior; na das 17h, desde as 11h.
+- Exceção (sai na hora, em qualquer execução): Za.Ia fora do ar, EasyJur inacessível ou mensagem a cliente que falhou.
+- Erro que continua sem correção entra como "(continua)" só no relatório das 17h, não nos dois.
