@@ -121,6 +121,7 @@ v.rodada(z, lambda: ej, SEG_7H, {}, d)
 sec = z.agendados()[0]["mensagem"]
 assert sec.startswith("🌅 MANHÃ · Audiências de amanhã") and z.agendados()[0]["contatoId"] == "k1"
 assert "*V1*" in sec and "*V2*" in sec and "*V3*" not in sec and "CLIENTE V1" in sec
+assert "\n   - Audiência: " in sec and "\n👉 *NÃO V1* dispensa" in sec, "em tópicos, um dado por linha (08/12)"
 assert "sem hora na agenda" in sec and "sem processo ligado" in sec and "redesignação ou cancelamento" in sec
 assert "local não informado" in sec  # V2 sem link nem videoconferência: avisa a advogada
 assert not z.para(CLIENTE_TEL)

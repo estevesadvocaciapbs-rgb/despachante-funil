@@ -139,8 +139,10 @@ z = Zaia()
 secoes, verificar = da.rodada(z, utc(7, 30), {}, d)
 texto, com, sem = secoes["danielle"]
 assert com == 2 and sem == 1, secoes
-assert "REJEITO os embargos" in texto and "(DJEN de 07/12)" in texto
-assert "Sentença · para EMPRESA FICTICIA LTDA (passivo)" in texto, "intimação expedida a X casa com a publicação a X"
+assert "REJEITO os embargos" in texto and "- Publicado no DJEN em 07/12" in texto
+assert "- O que foi: Intimação de Sentença\n   - Para: EMPRESA FICTICIA LTDA (passivo)" in texto, \
+    "intimação expedida a X casa com a publicação a X"
+assert " · " not in texto.split("\n", 1)[1], "em tópicos, sem itens juntados por ponto (08/12)"
 assert "(+1 andamento(s) vago(s) ainda sem publicação" in texto
 assert "0000002-22.2026.5.08.0002" in texto
 assert len(verificar) == 1 and "sentença" in verificar[0] and "nada foi gravado" in verificar[0]

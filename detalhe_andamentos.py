@@ -256,15 +256,23 @@ def casar(andamento, publicacoes):
 
 
 def linha(pub):
-    tipo = " · ".join(x for x in (str(pub.get("tipoComunicacao") or "").strip(),
-                                  str(pub.get("tipoDocumento") or "").strip()) if x) or "publicação"
+    """O que a publicação diz, em tópicos (um dado por linha; pedido do Dr. Lucas em 08/12: "tudo muito embolado")."""
+    partes = []
+    for x in (str(pub.get("tipoComunicacao") or "").strip(), str(pub.get("tipoDocumento") or "").strip()):
+        if x and x.lower() not in (p.lower() for p in partes):   # "Intimação · Intimação" vira uma vez só
+            partes.append(x)
+    tipo = " de ".join(partes) if len(partes) == 2 and partes[0].lower() == "intimação" else (
+        ", ".join(partes) or "publicação")
     dest = _destinatarios(pub)
-    para = ""
-    if dest:
-        para = " · para " + ", ".join(dest[:2]) + (f" e mais {len(dest) - 2}" if len(dest) > 2 else "")
     tr = trecho(pub.get("texto"))
     dp = date.fromisoformat(str(pub.get("data_disponibilizacao"))[:10])
-    return f"↳ o que foi: {tipo}{para}" + (f' · "{tr}"' if tr else "") + f" (DJEN de {dp:%d/%m})"
+    linhas = [f"   - O que foi: {tipo}"]
+    if dest:
+        linhas.append("   - Para: " + ", ".join(dest[:2]) + (f" e mais {len(dest) - 2}" if len(dest) > 2 else ""))
+    if tr:
+        linhas.append(f'   - Trecho: "{tr}"')
+    linhas.append(f"   - Publicado no DJEN em {dp:%d/%m}")
+    return "\n".join(linhas)
 
 
 def montar(dia_est, respostas):
@@ -302,8 +310,9 @@ def montar(dia_est, respostas):
         linhas = ["🔎 *O que foi (DJEN)* — andamentos vagos explicados pela publicação do processo"]
         for it, pub in b["com"][:MAX_ITENS]:
             d = date.fromisoformat(it["data"])
-            cab = f"\n• {mascara(it['numero'])}" + (f" · {it['cliente']}" if it.get("cliente") else "")
-            linhas.append(f"{cab} · {d:%d/%m}: {it['titulo'][:90]}")
+            linhas.append(f"\n• *{it['cliente']}*" if it.get("cliente") else "\n• *Sem cliente vinculado*")
+            linhas.append(f"   - Processo: {mascara(it['numero'])}")
+            linhas.append(f"   - Andamento de {d:%d/%m}: {it['titulo'][:90]}")
             linhas.append(linha(pub))
         resto = len(b["com"]) - MAX_ITENS
         if resto > 0:

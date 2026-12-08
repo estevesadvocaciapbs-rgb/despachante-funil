@@ -219,7 +219,9 @@ modelo.roteiro = [[bloco_ferramenta("propor_plano", {"acoes": [
 z.msg(LUCAS, "CONTACT", "marca o cliente segunda 14h30 comigo e a Dani", AGORA[0] + timedelta(seconds=5))
 volta(30)
 r = ultima_para(LUCAS)
-ok("segunda 07/12 às 14:30" in r and "Dra. Danielle junto" in r, f"compromisso mal descrito: {r!r}")
+ok("• Quando: segunda, 07/12, às 14:30" in r and "• Junto: Dra. Danielle" in r and "• Cliente: Cliente Fictício da Silva" in r
+   and "• Descrição: Coleta de informações" in r and " · " not in r.split("Pôr na agenda", 1)[1],
+   f"compromisso mal descrito (em tópicos, um dado por linha): {r!r}")
 ok("Quer que eu coloque também no seu Google Agenda?" in r, f"plano não perguntou do Google Agenda: {r!r}")
 ok(not any(f == "create_agenda" for f, _ in ej.feito), "gravou no EasyJur sem o sim")
 ok(not espelhos, "foi ao Google Agenda antes do sim")

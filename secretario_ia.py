@@ -540,6 +540,9 @@ LINK_CONTRATO = "Aqui está o seu contrato"  # a mesma frase do fechador: é por
 AREAS_KIT = {"civel": "Direito Civil e do Consumidor", "tributario": "Direito Tributário", "familia": "Direito de Família"}
 TIPOS_AGENDA = ("ATENDIMENTO", "REUNIAO", "AUDIENCIA", "PERICIA", "TAREFA", "COMPROMISSO", "PRAZO", "VIAGEM",
                 "DILIGENCIA")
+NOME_TIPO = {"ATENDIMENTO": "atendimento", "REUNIAO": "reunião", "AUDIENCIA": "audiência", "PERICIA": "perícia",
+             "TAREFA": "tarefa", "COMPROMISSO": "compromisso", "PRAZO": "prazo", "VIAGEM": "viagem",
+             "DILIGENCIA": "diligência"}
 
 
 def _data_iso(t):
@@ -1141,22 +1144,36 @@ def descrever(acao, adv):
             return f"Desmarcar no EasyJur o compromisso {acao.get('agenda_id') or acao.get('data_antiga', '')}"
         dia = datetime.strptime(_data_iso(acao["data"]), "%Y-%m-%d")
         sem = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"][dia.weekday()]
-        base = (f"{'Remarcar' if op == 'remarcar' else 'Pôr na agenda'} ({acao.get('tipo_agenda') or 'COMPROMISSO'}) "
-                f"de {quem}: {sem} {dia:%d/%m} às {acao['hora']}")
+        # em tópicos, um dado por linha (pedido do Dr. Lucas, 08/12: "estava tudo junto")
+        hora = (acao.get("hora") or "").strip()
+        quando = f"{sem}, {dia:%d/%m}, " + (f"às {hora}" if hora and hora != "00:00" else "sem horário")
+        if hora and hora != "00:00" and acao.get("fim"):
+            quando += f" até {acao['fim']}"
+        linhas = [f"{'Remarcar' if op == 'remarcar' else 'Pôr'} na agenda do EasyJur "
+                  f"({NOME_TIPO.get(acao.get('tipo_agenda') or 'COMPROMISSO', 'compromisso')}):",
+                  f"Responsável: {quem}"]
         if acao.get("advogado2"):
-            base += f", com {ADVS.get(acao['advogado2'], {}).get('nome') or acao['advogado2'].title()} junto"
-        if acao.get("cliente_nome_completo") or acao.get("cliente_pessoa_id"):
-            base += f" · cliente {acao.get('cliente_nome_completo') or acao.get('cliente_pessoa_id')}"
+            linhas.append(f"Junto: {ADVS.get(acao['advogado2'], {}).get('nome') or acao['advogado2'].title()}")
+        if op == "remarcar" and acao.get("data_antiga"):
+            linhas.append(f"Antes: {_data_br(acao['data_antiga'])} {acao.get('hora_antiga') or ''}".rstrip())
+        linhas.append(f"Quando: {quando}")
+        cliente = acao.get("cliente_nome_completo") or (acao.get("nome") or "").strip()
+        if cliente:
+            linhas.append(f"Cliente: {cliente}")
+        elif acao.get("cliente_pessoa_id"):
+            linhas.append("Cliente: ligado ao cadastro dele no EasyJur")
+        if acao.get("local"):
+            linhas.append(f"Local: {acao['local']}")
         if acao.get("online"):
-            base += " · com link do Meet"
+            linhas.append("On-line, com link do Meet")
         if acao.get("descricao"):
-            base += f" · {acao['descricao']}"
-        if op == "novo":
-            if acao.get("google") is True:
-                base += " · também no seu Google Agenda"
-            elif acao.get("google") is None:
-                base += ("\n   Quer que eu coloque também no seu Google Agenda? (com o *sim* vai também; "
-                         "se for só no EasyJur, diga \"só no EasyJur\")")
+            linhas.append(f"Descrição: {acao['descricao']}")
+        if op == "novo" and acao.get("google") is True:
+            linhas.append("Vai também no seu Google Agenda")
+        base = linhas[0] + "".join(f"\n   • {x}" for x in linhas[1:])
+        if op == "novo" and acao.get("google") is None:
+            base += ("\n   Quer que eu coloque também no seu Google Agenda? (com o *sim* vai também; "
+                     "se for só no EasyJur, diga \"só no EasyJur\")")
         return base
     if t == "contrato_zapsign":
         import escolha_honorarios
@@ -1744,7 +1761,8 @@ FERRAMENTAS = [
     _ferramenta("propor_plano", "Guarda as ações (mensagem a cliente, compromisso no EasyJur, tarefa, etiqueta, nota, "
                 "lançamento financeiro) para o advogado aprovar com 'sim'. Nada é executado agora. Campos por tipo: "
                 "mensagem_cliente(contato_id, texto, quando?); compromisso(op, tipo_agenda, advogado, advogado2?, data, hora, "
-                "fim?, cliente_pessoa_id ou cliente_nome_completo?, processo_id?, local?, descricao, online?, google?, agenda_id? ou "
+                "fim?, cliente_pessoa_id (com o nome em cliente_nome_completo, que é o que o plano mostra) ou "
+                "cliente_nome_completo?, processo_id?, local?, descricao, online?, google?, agenda_id? ou "
                 "data_antiga+hora_antiga para remarcar/desmarcar); tarefa(responsavel, titulo, descricao?, prazo?, "
                 "contato_id?) [kanban da Za.Ia]; etiqueta(contato_id, etiqueta, acao); nota(contato_id, texto); salvar_contato(contato_id do cartão, nome?, etiqueta?) [Za.Ia]; "
                 "encaminhar_cartao(cartao_id = o cartao-N, contato_id = quem recebe, texto?, advogado?); "

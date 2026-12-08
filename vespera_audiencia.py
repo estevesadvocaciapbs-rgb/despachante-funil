@@ -253,18 +253,26 @@ def montar(zaia, ej, d, est, agora, md, contagem):
                     raise
                 av = {"ok": False, "motivo": f"não consegui ler o cadastro ({type(erro).__name__})"}
             if not av["ok"]:
-                sem.append(f"• {_quando_curto(item)} · {item.get('nome_cliente') or 'agenda nº ' + aid}: {av['motivo']}")
+                sem.append(f"• *{item.get('nome_cliente') or 'agenda nº ' + aid}*\n   - Audiência: {_quando_curto(item)}"
+                           f"\n   - Motivo: {av['motivo']}")
                 continue
             n += 1
             v = f"V{n}"
             auto = aid in est["pre_ok"]
             mapa[v] = {"agenda": aid, "data": str(item["data"])[:10], "hora": str(item.get("hora_inicio"))[:5],
                        "auto": auto}
-            linhas.append(f"\n*{v}* · {_quando_curto(item)} · {av['nome']}" + (f" · {av['num']}" if av["num"] else "")
-                          + av["aviso"])
-            linhas.append(f"✉️ \"{av['texto']}\"")
-            linhas.append(f"✅ Você já autorizou no cadastro: sai às 8h20. *NÃO {v}* até lá para barrar." if auto else
-                          f"👉 *CLIENTE {v}* manda ao cliente · *NÃO {v}* dispensa")
+            # em tópicos, um dado por linha (pedido do Dr. Lucas em 08/12: "tudo muito embolado")
+            linhas.append(f"\n*{v}* {av['nome']}")
+            linhas.append(f"   - Audiência: {_quando_curto(item)}")
+            if av["num"]:
+                linhas.append(f"   - Processo: {av['num']}")
+            if av["aviso"]:
+                linhas.append(f"   - Atenção:{av['aviso'].replace(' ⚠️', '')}")
+            linhas.append(f"   - Mensagem ao cliente:\n✉️ \"{av['texto']}\"")
+            if auto:
+                linhas.append(f"✅ Você já autorizou no cadastro: sai às 8h20. *NÃO {v}* até lá para barrar.")
+            else:
+                linhas.append(f"👉 *CLIENTE {v}* manda ao cliente\n👉 *NÃO {v}* dispensa")
         if sem:
             linhas.append("\nSem lembrete (só para você saber):\n" + "\n".join(sem))
         dia_est["adv"][chave] = mapa
