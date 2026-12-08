@@ -8,9 +8,11 @@ from datetime import datetime, timedelta, timezone
 
 PASTA = tempfile.mkdtemp()
 os.environ["ESTADO_DIR"] = PASTA
-os.environ["ANDAMENTO_CLIENTE_ADVS"] = "lucas"
 
 import andamento_cliente as ac  # noqa: E402
+
+assert ac.advs_ligados() == [], "desligado por padrão"
+os.environ["ANDAMENTO_CLIENTE_ADVS"] = "lucas"
 import secretario_ia as sec  # noqa: E402
 import lista_documentos  # noqa: E402
 

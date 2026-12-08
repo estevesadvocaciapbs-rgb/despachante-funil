@@ -112,7 +112,9 @@ def e_pergunta(texto):
 
 
 def advs_ligados():
-    v = os.environ.get("ANDAMENTO_CLIENTE_ADVS", "lucas")
+    # Desligado desde 08/12 à noite (Dr. Lucas): o rascunho com o andamento vai só no relatório de pendências do fim
+    # do dia (rotina da nuvem, que busca no EasyJur). Para religar o envio próprio: ANDAMENTO_CLIENTE_ADVS=lucas.
+    v = os.environ.get("ANDAMENTO_CLIENTE_ADVS", "")
     return [x.strip().lower() for x in v.split(",") if x.strip().lower() in IDS]
 
 
