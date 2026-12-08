@@ -22,6 +22,7 @@ O DJEN (comunicaapi.pje.jus.br) responde 403 à VPS e à nuvem do Claude, mas 20
 
 Chaves: DETALHE_ANDAMENTOS = simulacao (padrão: a seção vai só ao Dr. Lucas, marcada 🧪) | 1 (vai à advogada) | 0;
 o arquivo ~/despachante/estado/detalhe_andamentos_desligado também desliga. DETALHE_ADVOGADAS = danielle.
+No VPS, ligado (= 1) desde 08/12/2026 pelo segredos.json: a seção vai à Dra. Danielle, a pedido do Dr. Lucas.
 Privacidade (repositório PÚBLICO): log só com contagens. Pedidos, respostas e o estado do dia ficam só na pasta de
 estado da VPS (fora do clone e do banco), são apagados depois da entrega e, no máximo, no dia útil seguinte.
 """

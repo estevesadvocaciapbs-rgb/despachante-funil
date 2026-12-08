@@ -15,6 +15,7 @@ Nada vai ao cliente sem o OK da advogada (regra 1). Como funciona, nos dias úte
 
 Chaves: VESPERA_AUDIENCIA = simulacao (padrão) | 1 (ligado) | 0 (desligado); arquivo
 ~/despachante/estado/vespera_audiencia_desligada também desliga. VESPERA_ADVOGADAS = danielle (padrão).
+No VPS, ligado (= 1) desde 08/12/2026 pelo segredos.json: o bloco vai à Dra. Danielle, a pedido do Dr. Lucas.
 SIMULAÇÃO: monta tudo e manda o que faria só ao Dr. Lucas (🧪, na mensagem dele das 8h15); nada à advogada nem ao
 cliente; os comandos não são executados. Perícia fica de fora nesta fase.
 Privacidade: o log só leva contagens; o estado guarda só ids do EasyJur, datas e horas.
