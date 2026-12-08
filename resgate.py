@@ -33,6 +33,7 @@ Gasto no EasyJur: 1 ou 2 listagens por hora (todas as reuniões de lead, sem fil
 do advogado só quando vai mandar horários. Privacidade: o log não leva nome nem telefone.
 """
 
+import html
 import re
 from datetime import date, datetime, timedelta, timezone
 
@@ -102,6 +103,9 @@ def inicio_da_reuniao(d, item):
 
 def resumo_do_atendimento(texto):
     """Tira da descrição o cabeçalho que o despachante grava ("Reunião com lead — ... Link ... . ")."""
+    caso = re.search(r"<b>O CASO</b><br>(.*?)</p>", texto or "", re.S)  # formato em blocos (08/12)
+    if caso:
+        return html.unescape(caso.group(1)).strip()
     t = re.sub(r"^ATENDIMENTO PRESENCIAL no escritório\.\s*", "", texto or "")
     t = re.sub(r"^Reunião com lead — .*?\(\d+\)\.\s*", "", t)
     t = re.sub(r"^Agendada automaticamente \(.*?\)\.\s*", "", t)

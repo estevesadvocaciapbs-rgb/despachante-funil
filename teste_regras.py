@@ -1064,3 +1064,74 @@ _ira = ("Posso nem dar resposta agora, entendeu? Eu não posso nem falar qual ho
 assert d.tipo_de_recusa([_ira], {("18", "11", "10", "30"), ("18", "11", "14", "00")}) == "sem_horario"
 assert d.tipo_de_recusa(["não consigo nesses horários, teria quinta à tarde?"], {("18", "11", "10", "30")}) == "outro"
 print("teste 17/11 ok")
+
+# caso Damiana (08/12): contato antigo volta pedindo atendimento; a Annie abre "CONTATO DE CLIENTE"
+# (acompanhamento_de_clientes). Sem etiqueta Cliente e sem processo no EasyJur, vira lead com o advogado da tarefa.
+from datetime import timedelta as _td
+_AG = datetime(2026, 12, 8, 12, 0, tzinfo=d.BRT)
+_TEL = "5500000000777"
+_DESC = ("CONTATO DE CLIENTE\nCLIENTE: Maria Teste\nÁREA: Família\nRESPONSÁVEL: Dra. Fernanda Mesquita\n"
+         "SITUAÇÃO: dúvida\n\nA cliente quer revisar a pensão da filha. A cliente confirmou que quer agendar o "
+         "atendimento com a Dra. Fernanda.\n\nO que a equipe precisa fazer: combinar o horário.\n\n"
+         "Resumo do atendimento: (raciocínio interno)\n\nDepartamento: acompanhamento_de_clientes\n"
+         f"Contato: MARIA TESTE ({_TEL})")
+
+
+def _tarefa(titulo, desc, horas=1):
+    return {"title": titulo, "description": desc,
+            "createdAt": (_AG - _td(hours=horas)).astimezone(d.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")}
+
+
+class _ZRet:
+    def __init__(self, etiquetas=()):
+        self.etiquetas = etiquetas
+
+    def chamar(self, f, **a):
+        if f == "buscar_contatos":
+            return {"contatos": [{"phone": _TEL, "createdAt": "2026-01-10T10:00:00.000Z",
+                                  "labels": [{"name": e} for e in self.etiquetas]}]}
+
+
+class _ConvRet:
+    def de(self, tel):
+        return {"id": "c1", "contact": {"id": "k1"}}, []
+
+
+class _EJRet:
+    def __init__(self, processos):
+        self.processos = processos
+
+    def chamar(self, f, **a):
+        if f == "list_pessoas":
+            return {"data": [{"id": 1}]}
+        if f == "list_processos":
+            return {"data": [{"id": 9}] if self.processos else []}
+
+
+def _ret(etiquetas=(), processos=False, titulo="Maria, agendamento de atendimento com Dra. Fernanda", desc=_DESC):
+    d._contatos.clear(); d._sem_processo.clear()
+    ej = _EJRet(processos)
+    return d.leads_retornantes(_ZRet(etiquetas), lambda: ej, _ConvRet(), [_tarefa(titulo, desc)], _AG, set())
+
+
+r = _ret()
+assert len(r) == 1 and r[0]["retorno"] and r[0]["adv"] is d.FERNANDA, r
+assert d.classificar(r[0]["texto"])[0] == "familia"
+res = d.resumo_do_caso(r[0]["texto"])
+assert "revisar a pensão" in res and "CLIENTE:" not in res and "SITUAÇÃO" not in res and "equipe precisa" not in res, res
+assert _ret(etiquetas=("Cliente",)) == [], "com etiqueta Cliente não é lead"
+assert _ret(processos=True) == [], "com processo no EasyJur não é lead"
+assert _ret(titulo="DUPLICADA (ver x) · Maria") == [], "tarefa duplicada é ignorada"
+_sem_pedido = _DESC.replace("quer agendar o atendimento com a Dra. Fernanda", "mandou um documento").replace("combinar o horário", "salvar o documento")
+assert _ret(titulo="Maria, envio de documento", desc=_sem_pedido) == [], \
+    "contato de cliente sem pedido de horário não recebe oferta"
+# descrição do ATENDIMENTO no EasyJur em blocos com título
+_dsc = d.descricao_atendimento("Maria Teste", _TEL, "familia", "A Annie confirmou", "Pensão <filha> & visitas",
+                               "https://meet.google.com/x")
+for _b in ("<b>ATENDIMENTO ONLINE", "<b>QUEM É</b>", "<b>O CASO</b>", "<b>ORIGEM</b>", "Área: Família",
+           "Link: https://meet.google.com/x", "&lt;filha&gt; &amp;", f"({_TEL})"):
+    assert _b in _dsc, (_b, _dsc)
+assert "Link:" not in d.descricao_atendimento("M", _TEL, "familia", "x", "y", "https://l", presencial=True)
+import resgate as _rg
+assert _rg.resumo_do_atendimento(_dsc) == "Pensão <filha> & visitas"
+print("teste Damiana 08/12 ok")

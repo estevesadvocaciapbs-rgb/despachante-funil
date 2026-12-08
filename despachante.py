@@ -418,7 +418,8 @@ def resumo_do_caso(texto):
         s = l.strip()
         if not s or s.startswith(("Contato -", "LEAD:", "CONTATO:", "ÁREA:", "AREA:",
                                   "RESPONSÁVEL:", "RESPONSAVEL:", "‼", "*🆕", "🆕", "🔔",
-                                  "Dados coletados", "Departamento:")):
+                                  "Dados coletados", "Departamento:", "CONTATO DE CLIENTE",
+                                  "CLIENTE:", "SITUAÇÃO:", "SITUACAO:", "O que a equipe precisa fazer")):
             continue
         if re.match(r"^[a-z_]+:\s", s):  # campos salvos (salario_atrasado: sim ...)
             continue
@@ -501,6 +502,65 @@ def leads_de_suporte(zaia, conversas, tarefas, agora, ja, janela_h=JANELA_LEAD_H
         ja.add(tel)
         extras.append({"nome": nome, "tel": tel, "texto": f"ÁREA: {NOME_AREA[area]}\n{texto}", "quando": quando,
                        "origem": "tarefa"})
+    return extras
+
+
+# Contato que volta pedindo atendimento (caso Damiana, 08/12): a Annie trata como "CONTATO DE CLIENTE"
+# (Departamento: acompanhamento_de_clientes) porque a conversa é antiga, e nem a oferta nem o briefing saíam.
+# Vale como lead se a tarefa pede para agendar/combinar horário, diz a área, o contato não tem a etiqueta Cliente
+# e não tem processo no EasyJur. Área e advogado vêm da própria tarefa (ÁREA: / RESPONSÁVEL:).
+RE_PEDE_HORARIO = re.compile(r"\bagend|combinar (?:o |um )?horario|marcar (?:o |um |uma )?(?:atendimento|reuniao|horario)")
+_sem_processo = {}
+
+
+def sem_processo_no_easyjur(ej, tel):
+    """True se nenhuma pessoa com este telefone tem processo no EasyJur (cliente com processo não é lead)."""
+    if tel not in _sem_processo:
+        pessoas = (ej.chamar("list_pessoas", telefone=tel, page_size=10) or {}).get("data") or []
+        tem = False
+        for p in pessoas:
+            r = (ej.chamar("list_processos", id_cliente=p["id"], page_size=1) or {}).get("data") or []
+            if r:
+                tem = True
+                break
+        _sem_processo[tel] = not tem
+    return _sem_processo[tel]
+
+
+def leads_retornantes(zaia, ej_fn, conversas, tarefas, agora, ja, janela_h=JANELA_LEAD_H):
+    extras = []
+    for t in tarefas:
+        titulo = t.get("title") or ""
+        texto = f"{titulo}\n{t.get('description', '')}"
+        dep = RE_DEPARTAMENTO.search(texto)
+        if not dep or dep.group(1) not in DEPARTAMENTOS_CLIENTE or eh_briefing(texto):
+            continue
+        if sem_acento(titulo).startswith("duplicada"):
+            continue
+        if not RE_PEDE_HORARIO.search(sem_acento(texto.split("Resumo do atendimento:")[0])):
+            continue
+        achado = RE_CONTATO_TAREFA.search(texto) or RE_LEAD.search(texto)
+        if not achado:
+            continue
+        nome, tel, quando = achado.group(1).strip(), achado.group(2), ler_iso(t["createdAt"])
+        if tel in EQUIPE or tel in ja or agora - quando > timedelta(hours=janela_h):
+            continue
+        area, pular = classificar(texto)
+        if pular:
+            continue
+        if tel not in _contatos:
+            cs = (zaia.chamar("buscar_contatos", query=tel, limit=5) or {}).get("contatos", [])
+            _contatos[tel] = next((c for c in cs if (c.get("phone") or "") == tel), None)
+        c = _contatos[tel]
+        if not c or any(sem_acento(e.get("name") or "") == "cliente" for e in c.get("labels") or []):
+            continue
+        conv, _ = conversas.de(tel)
+        if not conv or not sem_processo_no_easyjur(ej_fn(), tel):
+            continue
+        resp = re.search(r"RESPONS[ÁA]VEL:\s*([^\n]+)", texto)
+        ja.add(tel)
+        extras.append({"nome": nome, "tel": tel, "texto": texto, "quando": quando, "origem": "tarefa",
+                       "retorno": True, "adv": advogado_por_nome(resp.group(1)) if resp else None})
     return extras
 
 
@@ -1219,11 +1279,12 @@ def ofertar(zaia, conversas, agenda_fn, leads, agora, contagem, grupo):
                for m in recentes):
             continue
         import fechador  # lead novo é do fechador (trabalhista 28/11; outras áreas quando ligadas, D50 02/12); a oferta
-        do_fechador = fechador.cuida(lead, sys.modules[__name__])  # só sai no REUNIAO ou se ele devolver
+        do_fechador = not lead.get("retorno") and fechador.cuida(lead, sys.modules[__name__])  # REUNIAO/devolvido
         liberado_f = do_fechador and fechador.libera_oferta(lead, msgs, grupo)
         if do_fechador and not liberado_f and not liberado_pelo_grupo(lead, grupo):
             continue
-        if area == "trabalhista" and not liberado_f and not liberado_pelo_grupo(lead, grupo):
+        if (area == "trabalhista" and not lead.get("retorno") and not liberado_f
+                and not liberado_pelo_grupo(lead, grupo)):
             av = avaliar_trabalhista(lead["texto"], agora)
             if not av["agenda"]:
                 avisar_nao_agendado(zaia, grupo, lead, av)
@@ -1247,7 +1308,9 @@ def ofertar(zaia, conversas, agenda_fn, leads, agora, contagem, grupo):
             continue
 
         agenda = agenda_fn()
-        if pediu_fernanda(lead["texto"]) or area in ("familia", "vd", "criminal"):
+        if lead.get("adv"):  # contato que voltou: o responsável que a tarefa indicou (caso Damiana, 08/12)
+            candidatos = [lead["adv"]]
+        elif pediu_fernanda(lead["texto"]) or area in ("familia", "vd", "criminal"):
             candidatos = [FERNANDA]
         elif area in ("trabalhista", "previdenciario"):
             # regra da usuária (26/10): Dra. Danielle primeiro; sem horário livre dela na janela, o Dr. Lucas.
@@ -1336,6 +1399,21 @@ def lembretes(zaia, contato_id, conv_id, nome, adv, inicio, agora, link="", modo
     return agendados
 
 
+def _html(t):
+    return (t or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def descricao_atendimento(nome, tel, area, origem, resumo, link="", presencial=False):
+    """Descrição do ATENDIMENTO no EasyJur em blocos com título, para ler de relance (pedido do Dr. Lucas, 08/12)."""
+    modo = "ATENDIMENTO PRESENCIAL no escritório" if presencial else "ATENDIMENTO ONLINE (videochamada)"
+    blocos = [f"<p><b>{modo}</b><br>Área: {_html(NOME_AREA.get(area, 'a confirmar'))}"
+              + (f"<br>Link: {_html(link)}" if link and not presencial else "") + "</p>",
+              f"<p><b>QUEM É</b><br>{_html(nome)} ({tel})</p>",
+              f"<p><b>O CASO</b><br>{_html(resumo)}</p>",
+              f"<p><b>ORIGEM</b><br>Agendada automaticamente ({_html(origem)}).</p>"]
+    return "".join(blocos)
+
+
 def gravar_reuniao(zaia, ej, conv, nome, tel, adv, inicio, area, resumo, pendentes, agora, contagem, chave,
                    origem, marca="", modo="online", nova_tentativa=True):
     """Grava pessoa, oportunidade e ATENDIMENTO no EasyJur, agenda os lembretes e avisa o grupo.
@@ -1388,9 +1466,7 @@ def gravar_reuniao(zaia, ej, conv, nome, tel, adv, inicio, area, resumo, pendent
                   cliente=pessoa_id, oportunidade=oport_id, data=inicio.date().isoformat(),
                   data_fim=inicio.date().isoformat(), hora_inicio=f"{inicio:%H:%M}", hora_fim=f"{fim:%H:%M}",
                   local="Presencial — escritório" if presencial else (link or "Online"),
-                  descricao=("ATENDIMENTO PRESENCIAL no escritório. " if presencial else "")
-                  + f"Reunião com lead — {nome} ({tel}). Agendada automaticamente "
-                  f"({origem}). " + (f"Link da videochamada: {link} . " if link and not presencial else "") + resumo)
+                  descricao=descricao_atendimento(nome, tel, area, origem, resumo, link, presencial))
     except OrcamentoEasyJur:
         raise
     except Exception as erro:
@@ -2441,6 +2517,14 @@ def main():
         log("EasyJur: próximos 2 horários da Dra. Danielle: "
             + "; ".join(texto_slot(s) for s in manha_e_tarde(livres)))
 
+    try:  # contato que volta pedindo atendimento, sem etiqueta Cliente e sem processo (caso Damiana, 08/12)
+        leads += leads_retornantes(zaia, easyjur_fn, conversas, tarefas, agora, {l["tel"] for l in leads})
+        leads_conf += leads_retornantes(zaia, easyjur_fn, conversas, tarefas, agora, {l["tel"] for l in leads_conf},
+                                        janela_h=24 * JANELA_CONFIRMACAO_D)
+    except OrcamentoEasyJur as erro:
+        _avisar_orcamento(zaia, erro)
+    except Exception as erro:
+        log(f"leads que voltaram falhou: {type(erro).__name__}: {erro}")
     contagem = {"ofertas": 0, "pulados": 0, "sem_horario": 0, "reunioes": 0, "conflitos": 0,
                 "retomadas": 0, "encerradas": 0}
     try:  # reunião desmarcada, remarcada ou cancelada pelo cliente: cancela lembretes e confirmações pendentes (24/11)

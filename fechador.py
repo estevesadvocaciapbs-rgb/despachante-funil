@@ -1573,6 +1573,8 @@ def cuida(lead, d):
     """Lead que é do fechador (a oferta de horários não mexe nele, salvo REUNIAO ou devolvido). Trabalhista desde 28/11;
     as outras áreas só quando estão ligadas e prontas (honorários, NO_AR e critérios), e só para briefing depois
     de NO_AR."""
+    if lead.get("retorno"):  # contato que voltou pedindo atendimento: oferta direta (caso Damiana, 08/12)
+        return False
     if not ativo() or not lead.get("quando") or lead["quando"] < DESDE:
         return False
     area, pular = d.classificar(lead.get("texto", ""))
