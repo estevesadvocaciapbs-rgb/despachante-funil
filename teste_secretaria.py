@@ -156,7 +156,8 @@ assert "(criado pelo WhatsApp)" in ag["descricao"] and "apresentar contrarrazoes
 assert ag["cliente"] == 55 and ag["contrario"] == 66
 assert "✅ Prazo criado: item 2" in z.enviadas[0][1] and "interno 26/10" in z.enviadas[0][1]
 assert "Para escolher outra" in z.enviadas[0][1]
-print("OK — PRAZO com data interna em dia útil")
+assert not any(c[0] in ("atualizar_leitura_publicacao", "update_andamento") for c in ej.chamadas)  # D104
+print("OK — PRAZO com data interna em dia útil, sem marcar como lida")
 
 # ---- PRAZO: o advogado escolhe a data fatal e a interna (23/10)
 H = date(2026, 10, 19)
@@ -526,7 +527,7 @@ texto = z.enviadas[0][1]
 assert "✅ Prazo cadastrado: item 2" in texto and "fatal 06/11, interno 04/11" in texto and "CONTESTACAO CIVEL" in texto
 assert not [c for c in ej.chamadas if c[0] == "update_agenda"] and "contei a menos" not in texto   # sem dúvida
 assert "❓ O item 1" in texto and "sem workflow sugerido" in texto
-assert any(c[0] == "atualizar_leitura_publicacao" for c in ej.chamadas)  # OK também marca como lida
+assert not any(c[0] == "atualizar_leitura_publicacao" for c in ej.chamadas)  # OK não marca como lida (D104)
 print("OK — OK n cadastra pelo workflow sugerido, com cliente, processo e motivo na descrição")
 
 # ---- "Na dúvida, conta a menos" (Dr. Lucas, 04/12/2026): nunca sugerir data posterior à correta
@@ -703,3 +704,27 @@ assert all(cd.seguro(x) for x in todos) and not cd.RE_CNJ.search(bruto)
 assert not cd.seguro({"item": "1", "nota": "0000137-11.2026.5.08.0114"})
 cd._pendentes.clear()
 print("OK — decisões da controladoria: aceitou, trocou, prazo manual, divergência, só ciência, lida, manter, tarefa; sem dado de cliente")
+
+
+# ---- Vínculo com processo (D105, Dr. Lucas 08/12): número da publicação que é de desdobramento também vincula
+class EJDesdobramento:
+    def __init__(self):
+        self.chamadas = []
+
+    def chamar(self, f, **a):
+        self.chamadas.append((f, a))
+        if f == "get_publicacao":
+            return {"data": {"numProcesso": "0000001-11.2026.5.08.0001", "processo": None}}
+        if f == "list_processos" and "numero" in a:
+            return {"data": []}
+        if f == "list_processos" and "n_desdobramento" in a:
+            return {"data": [{"id_processo": 4242, "id_cliente": 55}]}
+        raise AssertionError(f)
+
+
+
+_ejd = EJDesdobramento()
+exe = s.Execucao(lambda: _ejd, FERN, None, {})
+pid, pub, proc = exe.processo_do_item({"ref": ("P", "999")})
+assert pid == 4242 and proc["id_cliente"] == 55, (pid, proc)
+print("OK — prazo vinculado ao processo também quando o número é de desdobramento")

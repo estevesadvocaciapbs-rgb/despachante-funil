@@ -227,7 +227,7 @@ r = falar(z, ej, "danielle", DANI, "sim", Modelo(), e)
 cria = next((a for f, a in ej.feito if f == "create_agenda"), {})
 ok(cria.get("subtipo") == 161638 and cria.get("data_publicacao") == "2026-12-04" and cria.get("id_advogado") == 344269,
    f"prazo pelo workflow da tabela, datas do EasyJur: {cria}")
-ok(ej.pub["status"] == "C", "publicação marcada como lida junto")
+ok(ej.pub["status"] == "A", "publicação continua pendente: prazo não é leitura (D104)")
 ok(r and "Prazo cadastrado no EasyJur (o processo" in r and "fatal 17/12, interno 15/12" in r, f"confirmação: {r}")
 ok("PRAZO 1" not in r and "(id " not in r and "161638" not in r, f"confirmação sem código: {r}")
 

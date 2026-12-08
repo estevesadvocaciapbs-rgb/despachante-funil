@@ -560,6 +560,11 @@ def conferir_envios(zaia, agora):
 
 # ---- descrição do prazo no EasyJur (pedido do Dr. Lucas, 02/12: o prazo entrava só com o nome do workflow,
 # sem cliente, processo nem o motivo, e ninguém sabia de quem era)
+AVISO_SEM_PROCESSO = (" ⚠️ *PRAZO SEM PROCESSO*: não achei este processo no EasyJur (nem como desdobramento). "
+                      "O prazo está salvo, mas sem vínculo fica fora do relatório do cliente e das horas do painel: "
+                      "cadastre o processo e vincule este prazo a ele")
+
+
 def _id_processo(d):
     """O EasyJur devolve o processo com 'id_processo' (get_publicacao, list_processos); 'id' fica de reserva."""
     d = d or {}
@@ -762,15 +767,35 @@ class Execucao:
             if tipo == "P":
                 p = (self.ej.chamar("get_publicacao", publicacao_id=ref) or {}).get("data") or {}
                 proc = p.get("processo") or {}
+                if not _id_processo(proc):  # todo prazo de movimentação precisa do processo (D105)
+                    proc = self.achar_processo(p.get("numProcesso"))
                 return _id_processo(proc), p, proc
             if tipo == "A":
                 a = (self.ej.chamar("get_andamento", andamento_id=int(re.findall(r"\d+", ref)[0])) or {}).get("data") or {}
                 pid = a.get("id_processo") or _id_processo(a.get("processo"))
                 return pid, None, self.capa(pid)
-            r = (self.ej.chamar("list_processos", numero=ref, page_size=2) or {}).get("data") or []
-            return (_id_processo(r[0]) if len(r) == 1 else None), None, (r[0] if len(r) == 1 else {})
-        except Exception:
+            proc = self.achar_processo(ref)
+            return _id_processo(proc), None, proc
+        except Exception as erro:
+            if type(erro).__name__ == "OrcamentoEasyJur":
+                raise
             return None, None, {}
+
+    def achar_processo(self, numero):
+        """Capa do processo pelo número: primeiro na capa, depois como desdobramento (recurso, cumprimento etc.,
+        que têm número próprio). Só aceita resultado único; ambíguo ou nada → {}."""
+        if not numero:
+            return {}
+        for filtro in ("numero", "n_desdobramento"):
+            try:
+                r = (self.ej.chamar("list_processos", page_size=2, **{filtro: numero}) or {}).get("data") or []
+            except Exception as erro:
+                if type(erro).__name__ == "OrcamentoEasyJur":
+                    raise
+                r = []
+            if len(r) == 1 and _id_processo(r[0]):
+                return r[0]
+        return {}
 
     def capa(self, pid):
         if not pid:
@@ -909,10 +934,8 @@ class Execucao:
                 except Exception as erro:
                     if type(erro).__name__ == "OrcamentoEasyJur":
                         raise
-        self.marcar_lida(num, it)
-        if self.linhas and self.linhas[-1].startswith("✅"):
-            self.linhas.pop()  # a linha "Lida" fica implícita no prazo (o ⚠️ de leitura não marcada fica)
-        aviso = "" if proc_id else " ⚠️ sem vínculo com processo (não achei no EasyJur)"
+        # cadastrar prazo NÃO marca como lida (D104, Dr. Lucas 08/12): a publicação fica pendente até o advogado ler
+        aviso = "" if proc_id else AVISO_SEM_PROCESSO
         if duvida:
             aviso += f" ⚠️ Na dúvida, contei a menos: {duvida}. Confira."
         if fatal and fatal < self.hoje:
@@ -984,11 +1007,8 @@ class Execucao:
                                                   f"do resumo) (criado pelo WhatsApp)"))
         r = self.ej.chamar("create_agenda", **args) or {}
         novo = (r.get("data") or {}).get("id") if isinstance(r, dict) else None
-        aviso = "" if proc_id else " ⚠️ sem vínculo com processo (não achei no EasyJur)"
-        if cmd == "PRAZO":
-            self.marcar_lida(num, it)
-            if self.linhas and self.linhas[-1].startswith("✅"):
-                self.linhas.pop()  # a linha "Lida" fica implícita no prazo (o ⚠️ de leitura não marcada fica)
+        aviso = "" if proc_id else AVISO_SEM_PROCESSO
+        if cmd == "PRAZO":  # sem marcar como lida (D104): o advogado dá baixa quando ler
             if self.natural:
                 dica = "" if interno_escolhido else " A data interna ficou 2 dias úteis antes; se quiser outra, me diga."
                 self.linhas.append(f"✅ Prazo criado no EasyJur ({self.rotulo(num, it)}): fatal {ddmm(fatal)}, "
