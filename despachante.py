@@ -2743,6 +2743,13 @@ def main():
             _avisar_orcamento(zaia, erro)
         except Exception as erro:
             log(f"véspera de audiência falhou: {type(erro).__name__}")
+        try:  # audiência nova → reunião de alinhamento + aviso automático ao cliente + lembretes (D110, 08/12)
+            import alinhamento_audiencia
+            alinhamento_audiencia.rodada(zaia, easyjur_fn, datetime.now(timezone.utc), contagem, sys.modules[__name__])
+        except OrcamentoEasyJur as erro:
+            _avisar_orcamento(zaia, erro)
+        except Exception as erro:
+            log(f"alinhamento de audiência falhou: {type(erro).__name__}")
         try:  # retorno mensal: rascunhos de notícia aos clientes sem contato há 25 dias, para o advogado aprovar
             import retorno
             retorno.rodada(zaia, easyjur_fn, datetime.now(timezone.utc), contagem)

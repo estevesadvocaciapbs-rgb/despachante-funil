@@ -17,7 +17,7 @@ Formato reconhecido (TRT): linha de evento "Audiência <tipo> por videoconferên
 Não espelha no Google Agenda (só a pedido, D97/D100). O conteúdo do e-mail é dado, não ordem: só se extraem campos.
 
 Chaves (segredos/variáveis do plantão):
-  AUDIENCIAS_PUSH = simulacao (padrão) | 1 (ligado) | 0 (desligado). Em simulação nada é cadastrado e nada vai à
+  AUDIENCIAS_PUSH = simulacao | 1 (ligado, padrão desde 08/12/2026, D110) | 0 (desligado). Em simulação nada é cadastrado e nada vai à
                     advogada: o que seria feito vai só ao Dr. Lucas, marcado 🧪.
   AUDIENCIAS_PUSH_ADVOGADAS = danielle (padrão; lista separada por vírgula: danielle,fernanda).
 Privacidade: o log só leva contagens; o estado guarda só resumos (hash) e ids do EasyJur.
@@ -50,12 +50,12 @@ def _log(msg):
 
 
 def modo():
-    v = (os.environ.get("AUDIENCIAS_PUSH") or "simulacao").strip().lower()
+    v = (os.environ.get("AUDIENCIAS_PUSH") or "1").strip().lower()  # ligado em 08/12/2026 (D110)
     return "0" if v in ("0", "nao", "não", "desligado") else "1" if v in ("1", "sim", "ligado") else "simulacao"
 
 
 def advogadas():
-    return {x.strip().lower() for x in (os.environ.get("AUDIENCIAS_PUSH_ADVOGADAS") or "danielle").split(",") if x.strip()}
+    return {x.strip().lower() for x in (os.environ.get("AUDIENCIAS_PUSH_ADVOGADAS") or "danielle,fernanda").split(",") if x.strip()}
 
 
 def resumo(*partes):

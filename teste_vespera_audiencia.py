@@ -75,6 +75,8 @@ def limpar(modo=None):
 
 
 d.DRY_RUN = False
+os.environ["VESPERA_ADVOGADAS"] = "danielle"   # o padrão inclui a Dra. Fernanda desde 08/12 (D110)
+os.environ["VESPERA_AUTOMATICO"] = "0"         # estes testes cobrem a opção B; o automático (D110) vai no fim
 SEXTA_7H = datetime(2026, 12, 4, 10, 30, tzinfo=timezone.utc)   # sex 04/12, 7h30 em Belém
 SEG_7H = datetime(2026, 12, 7, 10, 30, tzinfo=timezone.utc)     # seg 07/12, 7h30
 
@@ -233,4 +235,31 @@ limpar("1")
 z = Z()
 v.rodada(z, lambda: EJ([ag(801)]), datetime(2026, 12, 5, 11, 0, tzinfo=timezone.utc), {}, d)
 assert not z.env
+# AUTOMÁTICO (D110, padrão desde 08/12): sai sozinho às 8h20, sem CLIENTE Vn; NÃO Vn barra; sem lembrete das 15h
+os.environ.pop("VESPERA_AUTOMATICO")
+assert v.automatico() and v.linha_pre_ok(123, "danielle") == ""
+limpar("1")
+ej = EJ([ag(901, data="2026-12-08")])
+z = Z()
+v.rodada(z, lambda: ej, SEG_7H, {}, d)
+sec = z.agendados()[0]["mensagem"]
+assert "sai sozinho às 8h20" in sec and "CLIENTE V1" not in sec and "*NÃO V1*" in sec, sec
+assert not z.para(CLIENTE_TEL)
+v._estado["ultima"] = None
+z = Z()
+v.rodada(z, lambda: ej, datetime(2026, 12, 7, 11, 25, tzinfo=timezone.utc), {}, d)   # 8h25
+assert len(z.para(CLIENTE_TEL)) == 1 and "Olá, Fulana!" in z.para(CLIENTE_TEL)[0]["texto"]
+v._estado["ultima"] = None
+z = Z()
+v.rodada(z, lambda: ej, datetime(2026, 12, 7, 18, 10, tzinfo=timezone.utc), {}, d)   # 15h10: nada de lembrete
+assert not z.para(CLIENTE_TEL) and not any("ainda sem OK" in m["texto"] for m in z.para(d.DANIELLE["tel"]))
+# audiência com reunião de alinhamento marcada pelo robô fica de fora (o lembrete da reunião já fala dela)
+limpar("1")
+estado_robo.gravar("alinhamento_audiencia", {"feitos": {"902": {"reuniao": "555", "aud": "2026-12-08"}}})
+z = Z()
+v.rodada(z, lambda: EJ([ag(902, data="2026-12-08")]), SEG_7H, {}, d)
+sec = z.agendados()[0]["mensagem"]
+assert "*V1*" not in sec and "reunião de alinhamento" in sec, sec
+os.environ["VESPERA_AUTOMATICO"] = "0"
+print("OK — véspera automática (D110): sai às 8h20 sem OK, NÃO Vn barra, sem lembrete das 15h, pula quem tem reunião")
 print("OK — véspera de audiência: simulação, seção das 8h15, CLIENTE/NÃO Vn, OK antecipado, 15h e bloqueios")

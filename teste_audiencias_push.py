@@ -82,7 +82,7 @@ def rodar(texto, modo=None, **kw):
     ap._mem["emails"] = set()
     estado_robo._mem.clear()
     if modo is None:
-        os.environ.pop("AUDIENCIAS_PUSH", None)
+        os.environ["AUDIENCIAS_PUSH"] = "simulacao"  # o padrão virou ligado em 08/12 (D110); aqui testa a simulação
     else:
         os.environ["AUDIENCIAS_PUSH"] = modo
     ej, z = EJ(**kw), Z()
@@ -91,7 +91,10 @@ def rodar(texto, modo=None, **kw):
 
 
 d.DRY_RUN = False
-# padrão = simulação: nada cadastrado, nada à advogada; o que faria vai só ao Dr. Lucas, marcado 🧪
+os.environ["AUDIENCIAS_PUSH_ADVOGADAS"] = "danielle"  # o padrão inclui a Dra. Fernanda desde 08/12 (D110)
+os.environ.pop("AUDIENCIAS_PUSH", None)
+assert ap.modo() == "1"  # padrão ligado desde 08/12/2026 (D110)
+# simulação: nada cadastrado, nada à advogada; o que faria vai só ao Dr. Lucas, marcado 🧪
 ej, z = rodar(PUSH)
 assert not ej.feitos("create_agenda")
 assert len(z.msgs()) == 1 and z.msgs()[0]["numero"] == d.LUCAS["tel"] and ap.SIMULACAO in z.msgs()[0]["texto"]
@@ -135,7 +138,7 @@ assert not ej.feitos("create_agenda") and not z.msgs()
 os.environ["AUDIENCIAS_PUSH_ADVOGADAS"] = "danielle,fernanda"
 ej, z = rodar(PUSH, "1", adv=378457)
 assert ej.feitos("create_agenda")[0]["id_advogado"] == d.FERNANDA["id"]
-os.environ.pop("AUDIENCIAS_PUSH_ADVOGADAS")
+os.environ["AUDIENCIAS_PUSH_ADVOGADAS"] = "danielle"
 # desligado: nem lê a ponte
 ej, z = rodar(PUSH, "0")
 assert not ej.feitos("list_processos") and not z.msgs()

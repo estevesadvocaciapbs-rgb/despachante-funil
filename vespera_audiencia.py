@@ -1,6 +1,11 @@
 """Aviso ao cliente na véspera da audiência (05/12/2026, plano da distribuição, passo 4; D100, opção B) — sem IA.
 
-Nada vai ao cliente sem o OK da advogada (regra 1). Como funciona, nos dias úteis:
+DESDE 08/12/2026 (D110, Dr. Lucas): AUTOMÁTICO. O lembrete sai sozinho às 8h20 da véspera, sem o OK da advogada; ela
+vê a lista às 8h15 e pode barrar com "NÃO V1" até lá. Chave VESPERA_AUTOMATICO = 1 (padrão) | 0 (volta à opção B).
+Audiência que já tem reunião de alinhamento marcada pelo robô (alinhamento_audiencia.py) fica de fora: o lembrete do
+dia da reunião, no mesmo dia, já fala da audiência.
+
+Como era (opção B, VESPERA_AUTOMATICO=0), nos dias úteis:
 1. MANHÃ (a partir das 7h). Lista as AUDIENCIA abertas da advogada no próximo dia útil (na sexta: sábado, domingo
    e segunda). Para cada uma monta o rascunho com o TEXTO FIXO de conhecimento/lembrete_vespera_audiencia.txt e põe a
    seção "Audiências de amanhã" (V1, V2...) na mensagem única das 8h15 (matinal.entregar).
@@ -72,7 +77,7 @@ def modo():
 
 
 def advogadas():
-    return [x.strip().lower() for x in (os.environ.get("VESPERA_ADVOGADAS") or "danielle").split(",") if x.strip()]
+    return [x.strip().lower() for x in (os.environ.get("VESPERA_ADVOGADAS") or "danielle,fernanda").split(",") if x.strip()]
 
 
 def chave_por_id(ident):
@@ -82,9 +87,13 @@ def chave_por_id(ident):
         return None
 
 
+def automatico():
+    return (os.environ.get("VESPERA_AUTOMATICO") or "1").strip().lower() not in ("0", "nao", "não", "desligado")
+
+
 def linha_pre_ok(agenda_id, chave):
-    """Linha final do aviso de audiência cadastrada: o OK antecipado. Vazia se a véspera não está ligada."""
-    if not agenda_id or modo() != "1" or chave not in advogadas():
+    """Linha final do aviso de audiência cadastrada: o OK antecipado. Vazia se a véspera não está ligada ou é automática."""
+    if not agenda_id or modo() != "1" or chave not in advogadas() or automatico():
         return ""
     return f"\n📲 Para eu avisar o cliente na véspera (texto fixo), responda: *VÉSPERA {agenda_id}*"
 
@@ -178,7 +187,7 @@ def avaliar(ej, item, est, hoje, dias_semana):
     aviso = "" if link else (" ⚠️ sem link da sala (vai sem link)" if video else " ⚠️ local não informado (vai sem local)")
     return {"ok": True, "tel": tel, "nome": str(proc.get("nome_cliente") or nome), "aviso": aviso,
             "texto": texto_cliente(nome, dia, hora, hoje, "video" if video else "", link, proc.get("area"), dias_semana),
-            "num": proc.get("numero") or ""}
+            "num": proc.get("numero") or "", "pid": pid, "cliente": cid}
 
 
 # ------------------------------------------------------------------ rodada
@@ -244,9 +253,17 @@ def montar(zaia, ej, d, est, agora, md, contagem):
                        key=lambda i: (str(i.get("data")), str(i.get("hora_inicio"))))
         if not itens:
             continue
-        linhas, sem, mapa, n = [f"🗓️ *Audiências de amanhã* — lembrete ao cliente (texto fixo, só com o seu OK)"], [], {}, 0
+        auto_todos = automatico()
+        titulo = ("lembrete ao cliente (texto fixo, sai sozinho às 8h20)" if auto_todos
+                  else "lembrete ao cliente (texto fixo, só com o seu OK)")
+        linhas, sem, mapa, n = [f"🗓️ *Audiências de amanhã* — {titulo}"], [], {}, 0
+        import alinhamento_audiencia
         for item in itens:
             aid = str(item["id"])
+            if alinhamento_audiencia.tem_reuniao_marcada(aid):
+                sem.append(f"• *{item.get('nome_cliente') or 'agenda nº ' + aid}*\n   - Audiência: {_quando_curto(item)}"
+                           "\n   - Motivo: já tem reunião de alinhamento (o cliente recebe o lembrete da reunião)")
+                continue
             try:
                 av = avaliar(ej, item, est, hoje, d.DIAS_SEMANA)
             except Exception as erro:
@@ -259,7 +276,7 @@ def montar(zaia, ej, d, est, agora, md, contagem):
                 continue
             n += 1
             v = f"V{n}"
-            auto = aid in est["pre_ok"]
+            auto = auto_todos or aid in est["pre_ok"]
             mapa[v] = {"agenda": aid, "data": str(item["data"])[:10], "hora": str(item.get("hora_inicio"))[:5],
                        "auto": auto}
             # em tópicos, um dado por linha (pedido do Dr. Lucas em 08/12: "tudo muito embolado")
@@ -270,7 +287,9 @@ def montar(zaia, ej, d, est, agora, md, contagem):
             if av["aviso"]:
                 linhas.append(f"   - Atenção:{av['aviso'].replace(' ⚠️', '')}")
             linhas.append(f"   - Mensagem ao cliente:\n✉️ \"{av['texto']}\"")
-            if auto:
+            if auto_todos:
+                linhas.append(f"✅ Sai sozinho às 8h20. *NÃO {v}* até lá para barrar.")
+            elif auto:
                 linhas.append(f"✅ Você já autorizou no cadastro: sai às 8h20. *NÃO {v}* até lá para barrar.")
             else:
                 linhas.append(f"👉 *CLIENTE {v}* manda ao cliente\n👉 *NÃO {v}* dispensa")
@@ -391,13 +410,13 @@ def enviar(zaia, ej, d, est, info, v, hoje, contagem):
         return f"⏳ {v}: fora do horário ou teto do dia; sai sozinho quando abrir."  # tenta de novo na próxima volta
     est["enviados"][aid] = hoje.isoformat()
     contagem["vespera_enviados"] = contagem.get("vespera_enviados", 0) + 1
-    _log("lembrete de véspera enviado ao cliente (com OK da advogada)")
+    _log("lembrete de véspera enviado ao cliente")
     return f"✅ Cliente avisado (véspera): {v}"
 
 
 def lembrete_15h(zaia, d, est, agora):
     local = agora.astimezone(BRT)
-    if local.time() < HORA_LEMBRETE or local.hour >= 20:
+    if automatico() or local.time() < HORA_LEMBRETE or local.hour >= 20:
         return False
     dia_est = est["dias"].get(local.date().isoformat())
     if not dia_est:
