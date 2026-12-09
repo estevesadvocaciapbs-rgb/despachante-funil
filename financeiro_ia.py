@@ -274,6 +274,10 @@ def validar(a, plano_acoes=()):
     elif op == "baixa_despesa":
         if not a.get("despesa_id") or not a.get("pago_em"):
             raise ValueError("baixa de despesa precisa da despesa_id (consultada) e de pago_em")
+        if not a.get("valor") and re.search(r"r\$\s*\d|\bpag[oa]u?\s+\d", norm(a.get("descricao"))):
+            # 09/12 (salário pago em parte): o robô só baixa pelo campo valor; sem ele, baixa o valor cheio da despesa
+            raise ValueError("a descrição cita um valor pago: ponha esse valor no campo 'valor' da baixa (o que saiu "
+                             "do banco), senão o EasyJur baixa o valor cheio da despesa")
     elif op == "processo":
         if not a.get("processo_id") or a.get("tipo_processo") not in TIPOS_PROCESSO or not a.get("vencimento"):
             raise ValueError("aba do processo precisa de processo_id (consultado), tipo_processo e vencimento")
@@ -717,6 +721,15 @@ def acompanhar(s, e, agora):
         criado = ler_iso(ab["criado"])
         m = re.search(rf"🧾\s*\*?{re.escape(ab['chave'])}\*?[^\n]*", grupo)
         tel = sec.ADVS.get(ab["pedido_de"] or "", {}).get("tel")
+        w = None if m or ab.get("reparo") else re.search(
+            rf"⚠️\s*\*?{re.escape(ab['chave'])}\*?\s*[—-]?\s*n[ãa]o\s+lan[cç]ad[ao][^\n]*(?:\n[ \t]*[•\-][^\n]*)*",
+            grupo, re.I)
+        if w:  # 09/12 (autoaprimoramento): o lançador recusou a ficha -> diário + reparo na próxima volta do grupo
+            import aprendizado
+            ab["reparo"] = w.group(0)[:900]
+            aprendizado.registrar(e, agora, "lancamento_recusado", "financeiro", w.group(0)[:500],
+                                  "; ".join(ab["resumo"])[:500])
+            aprendizado.problema_financeiro(e, agora)
         if m:
             abertos.remove(ab)
             if ab["canal"] == "privado" and tel:
@@ -843,6 +856,8 @@ def rodada_grupo(s, cliente, e, agora):
         return
     if novas:
         e["visto_grupo"] = max(visto, novas[-1]["createdAt"])
+    if reparar(s, cliente, msgs, e, agora):
+        return
     # aviso de comprovante de cliente: um por vez, só quando não há plano do grupo esperando o "sim"
     feitos = e.setdefault("avisos_feitos", [])
     desde = ler_iso(e.get("grupo_desde") or visto)
@@ -862,6 +877,44 @@ def rodada_grupo(s, cliente, e, agora):
         if e["planos"].get("grupo"):
             e["planos"]["grupo"]["pedido_de"] = None  # pedido do cliente: o aviso de "entrou" fica no grupo
         sec.contar_pedido(e, agora)
+
+
+PEDIDO_REPARO = """[AVISO INTERNO DO LANÇADOR — não é mensagem de advogado]
+A ficha {chave} foi aprovada, mas o lançador NÃO lançou.
+Motivo do lançador:
+{motivo}
+O que tinha sido aprovado:
+{resumo}
+
+TAREFA (autocorreção): consulte o EasyJur e proponha de novo o MESMO pedido aprovado, corrigido conforme o motivo
+(valor pago no campo 'valor' quando difere do valor da despesa; descrição própria de cada item; a despesa ou receita
+certa). Não acrescente nada que o advogado não pediu. Comece dizendo, em uma linha, que a ficha anterior não entrou e
+por quê. Se não for possível corrigir com segurança, NÃO proponha: explique em tópicos o que falta e como o advogado
+deve pedir. Depois, registre com registrar_licao uma regra geral para não repetir o erro."""
+
+
+def reparar(s, cliente, msgs, e, agora):
+    """09/12 (autoaprimoramento): ficha recusada pelo lançador -> fecha a antiga e propõe a corrigida para o 'sim'."""
+    import secretario_ia as sec
+    if e["planos"].get("grupo"):
+        return False
+    ab = next((x for x in e.get("fin_abertos") or [] if x.get("reparo") and not x.get("reparo_feito")), None)
+    if not ab:
+        return False
+    ab["reparo_feito"] = True
+    quem = ab.get("pedido_de") if ab.get("pedido_de") in sec.ADVS else "lucas"
+    s.zaia.chamar("enviar_mensagem_grupo", assinatura="ia", grupoId=GRUPO,
+                  texto=f"🧾 {ab['chave']} — sem lançamento: o lançador recusou a ficha.\n"
+                        "• Nada foi gravado no EasyJur.\n• Corrijo e proponho de novo logo abaixo.")
+    m = {"id": f"reparo-{ab['chave']}", "sender": "AGENT", "createdAt": iso(agora),
+         "content": PEDIDO_REPARO.format(chave=ab["chave"], motivo=ab["reparo"], resumo="\n".join(ab["resumo"]))}
+    resposta = sec.conversar(s, cliente, quem, msgs, [m], e, agora, canal="grupo",
+                             contexto_pronto=contexto_grupo(msgs, [m], quem, e, agora))
+    if resposta:
+        s.zaia.chamar("enviar_mensagem_grupo", assinatura="ia", grupoId=GRUPO, texto=resposta[:4000])
+    if e["planos"].get("grupo"):
+        e["planos"]["grupo"]["pedido_de"] = ab.get("pedido_de")
+    return True
 
 
 def atender_grupo(s, cliente, quem, msgs, novas, e, agora):

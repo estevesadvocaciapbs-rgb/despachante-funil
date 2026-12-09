@@ -30,7 +30,7 @@ SOMBRA_TAXA = 0.90        # acerto do modelo barato nas últimas SOMBRA_MIN
 VOLTA_JANELA = 10         # no modelo barato: olha os últimos 10 lançamentos ...
 VOLTA_PROBLEMAS = 3       # ... e volta para o caro com 3 problemas
 CONTEXTO_MAX = 24000
-PROBLEMAS = ("corrigido", "recusado", "erro_validacao", "falha", "robo_nao_confirmou")
+PROBLEMAS = ("corrigido", "recusado", "erro_validacao", "falha", "robo_nao_confirmou", "lancamento_recusado")
 CAMPOS_PLANO = ("tipo", "operacao", "receita_id", "despesa_id", "cliente_pessoa_id", "processo_id", "favorecido_id",
                 "valor", "pago_em", "forma", "advogado", "plano_receita", "tipo_processo", "parcelas", "vencimento",
                 "contato_id", "agenda_id", "o_que", "op")
