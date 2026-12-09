@@ -657,6 +657,8 @@ def publicar(s, acoes, aprovado_por, pedido_de, canal, e, agora):
     resumo = [f"• {descrever(a)}" for a in acoes]
     desc = next((_limpo(a["descricao"], 150) for a in acoes
                  if a["operacao"] in ("repasse", "baixa_receita", "baixa_despesa") and a.get("descricao")), "")
+    if len(acoes) > 1:
+        desc = ""  # 09/12: com vários itens, cada um leva a própria descrição na linha 🤖 (a geral colava em todos)
     pedido = NOME_ADV.get(pedido_de) or "comprovante enviado pelo cliente"
     quem = NOME_ADV.get(aprovado_por, aprovado_por)
     feito, sobra, motivo = [], itens, ""
