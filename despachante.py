@@ -1414,6 +1414,43 @@ def descricao_atendimento(nome, tel, area, origem, resumo, link="", presencial=F
     return "".join(blocos)
 
 
+def pessoa_do_lead(ej, nome, tel):
+    """Acha ou cria a PESSOA do lead no EasyJur (autocorreção de 09/12, caso Carlos).
+
+    1º pelo telefone (o mesmo cliente com outro nome no cadastro); 2º pelo nome exato com o mesmo celular;
+    senão cria. O EasyJur recusa (409) nome repetido ("Já existe um cadastro no sistema com esse nome"):
+    lead só com o primeiro nome ("Carlos") bate com outra pessoa. Aí cria com o celular no nome, que é único.
+    """
+    digitos = {tel, tel[2:]}
+    for busca in (tel, tel[2:]):
+        try:
+            achadas = (ej.chamar("list_pessoas", telefone=busca, page_size=10) or {}).get("data") or []
+        except Exception:
+            achadas = []
+        achadas = [p for p in achadas if any(re.sub(r"\D", "", p.get(c) or "").endswith(tel[-8:])
+                                             for c in ("celular", "telefone", "whatsapp"))] or achadas
+        if len(achadas) == 1:
+            return achadas[0]["id"]
+        if achadas:
+            break
+    pessoas = (ej.chamar("list_pessoas", nome=nome, page_size=20) or {}).get("data", [])
+    mesma = [p for p in pessoas if (p.get("nome") or "").strip().lower() == nome.lower()
+             and re.sub(r"\D", "", p.get("celular") or "") in ({""} | digitos)]
+    if len(mesma) == 1:
+        return mesma[0]["id"]
+    # O EasyJur recusa (HTTP 422) o celular cru "5594991234567"; aceita "(94) 99123-4567".
+    try:
+        return id_de(ej.chamar("create_pessoa", nome=nome, fisica_juridica="F", celular=celular_br(tel), tipos=["lead"]))
+    except OrcamentoEasyJur:
+        raise
+    except Exception as erro:
+        if "409" not in str(erro) and "Já existe um cadastro" not in str(erro):
+            raise
+        log("pessoa com nome repetido no EasyJur: cria com o celular no nome")
+        return id_de(ej.chamar("create_pessoa", nome=f"{nome} {celular_br(tel)}", fisica_juridica="F",
+                               celular=celular_br(tel), tipos=["lead"]))
+
+
 def gravar_reuniao(zaia, ej, conv, nome, tel, adv, inicio, area, resumo, pendentes, agora, contagem, chave,
                    origem, marca="", modo="online", nova_tentativa=True):
     """Grava pessoa, oportunidade e ATENDIMENTO no EasyJur, agenda os lembretes e avisa o grupo.
@@ -1445,15 +1482,7 @@ def gravar_reuniao(zaia, ej, conv, nome, tel, adv, inicio, area, resumo, pendent
     try:
         pessoa_id = feito.get("pessoa")
         if not pessoa_id:
-            pessoas = ej.chamar("list_pessoas", nome=nome, page_size=20).get("data", [])
-            mesma = [p for p in pessoas if (p.get("nome") or "").strip().lower() == nome.lower()
-                     and re.sub(r"\D", "", p.get("celular") or "") in ("", tel, tel[2:])]
-            if len(mesma) == 1:
-                pessoa_id = mesma[0]["id"]
-            else:
-                # O EasyJur recusa (HTTP 422) o celular cru "5594991234567"; aceita "(94) 99123-4567".
-                pessoa_id = id_de(ej.chamar("create_pessoa", nome=nome, fisica_juridica="F",
-                                            celular=celular_br(tel), tipos=["lead"]))
+            pessoa_id = pessoa_do_lead(ej, nome, tel)
             feito["pessoa"] = pessoa_id
         oport_id = feito.get("oport")
         if not oport_id:

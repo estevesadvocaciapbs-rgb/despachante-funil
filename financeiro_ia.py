@@ -814,6 +814,21 @@ def rodada_grupo(s, cliente, e, agora):
         return
     novas = [m for m in msgs if ler_iso(m["createdAt"]) > ler_iso(visto)]
     dos_adv = [m for m in novas if quem_no_grupo(m)]
+    plano = e["planos"].get("grupo")
+    if plano and not dos_adv and not plano.get("revisto") and not sec.plano_vencido(plano, agora):
+        # Autocorreção (09/12): "sim" já dado depois do plano que ficou sem efeito (ex.: "1. Sim / 2. sim" que o
+        # código antigo não reconhecia). Confere uma vez e executa, sem a advogada precisar repetir.
+        plano["revisto"] = True
+        sims = [m for m in msgs if quem_no_grupo(m) and ler_iso(m["createdAt"]) > ler_iso(plano["criado"])
+                and sec.so_sim(sem_assinatura(sec.texto_msg(m)))]
+        if sims:
+            quem = quem_no_grupo(sims[-1])
+            e["planos"].pop("grupo", None)
+            sec.aprendizado.resultado_aprovado(e, plano, agora)
+            resposta = sec.executar_plano(s, plano.get("pedido_de") or quem, plano, e, agora, aprovado_por=quem)
+            if resposta:
+                s.zaia.chamar("enviar_mensagem_grupo", assinatura="ia", grupoId=GRUPO, texto=resposta[:4000])
+            return
     if dos_adv:
         if agora - ler_iso(dos_adv[-1]["createdAt"]) < sec.ESPERA_RAJADA:
             return
@@ -864,5 +879,7 @@ def atender_grupo(s, cliente, quem, msgs, novas, e, agora):
         return f"{sec.MARCA} Combinado, não lancei nada."
     if not plano and sec.so_sim(texto) and len(texto) <= 12:
         return None
+    if all(sec.ruido(m) for m in novas):
+        return None  # "ótimo", "obrigada", figurinha: cortesia solta não ganha resposta (caso de 09/12, 8h51)
     return sec.conversar(s, cliente, quem, msgs, novas, e, agora, canal="grupo",
                          contexto_pronto=contexto_grupo(msgs, novas, quem, e, agora))

@@ -194,15 +194,25 @@ def texto_msg(m):
     return t
 
 
+COMPLEMENTO_SIM = {"pode", "sim", "ok", "obrigado", "obg", "valeu", "os", "as", "dois", "duas", "tres", "ambos",
+                   "ambas", "todos", "todas", "tudo", "para", "pra", "pros", "nos", "nas", "lancar", "lanca", "dar",
+                   "baixa", "e", "item", "itens"}
+
+
 def so_sim(texto):
-    t = re.sub(r"[^\w\s👍✅]", " ", norm(texto))
+    """Só aprovação. Aceita lista numerada ("1. Sim / 2. sim": caso de 09/12 no grupo Financeiro, com um caractere
+    invisível antes do segundo "sim") e "sim para os dois"."""
+    t = re.sub(r"[​-‏⁠﻿]", "", norm(texto))
+    t = re.sub(r"[^\w\s👍✅]", " ", t)
     t = re.sub(r"\s+", " ", t).strip()
     if not t:
         return False
     if t in SIM:
         return True
-    partes = [p for p in re.split(r"\s+", t) if p]
-    return len(partes) <= 4 and all(p in SIM or p in ("pode", "sim", "ok", "obrigado", "obg", "valeu") for p in partes)
+    partes = [p for p in re.split(r"\s+", t) if p and not p.isdigit()]
+    if not partes or not any(p in SIM for p in partes):
+        return False
+    return len(partes) <= 8 and all(p in SIM or p in COMPLEMENTO_SIM for p in partes)
 
 
 def so_nao(texto):
@@ -1800,6 +1810,10 @@ FERRAMENTAS = [
                 "ele pediu para dizer junto à outra advogada. Nunca para cliente nem grupo.",
                 {"midia_ids": {"type": "array", "items": S, "minItems": 1, "maxItems": 5}, "para": ADV3,
                  "recado": S}, ["midia_ids"]),
+    _ferramenta("confirmar_plano", "O advogado APROVOU o plano que está esperando o sim, escrito do jeito dele "
+                "(\"1. sim 2. sim\", \"pode lançar os dois\", \"isso, manda\"). Chame só quando a última mensagem dele "
+                "aprova TODO o plano mostrado, sem pedir mudança. O programa executa na hora e avisa o resultado. "
+                "Nunca diga que vai executar sem chamar esta ferramenta.", {}, []),
     _ferramenta("registrar_licao", "Guarda uma regra geral aprendida com uma correção do advogado (sem dado de cliente).",
                 {"licao": S}, ["licao"]),
     _ferramenta("remover_licao", "Apaga uma lição pelo número.", {"numero": I}, ["numero"]),
@@ -1998,10 +2012,15 @@ def _conversar(s, cliente, adv, msgs, novas, e, agora, canal, contexto_pronto):
         usos = [b for b in resp.content if getattr(b, "type", "") == "tool_use"]
         texto = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text").strip()
         if resp.stop_reason != "tool_use" or not usos:
+            if _estado.pop("confirmado", False) and e["planos"].get(chave):  # sim em português livre (09/12)
+                plano = e["planos"].pop(chave)
+                aprendizado.resultado_aprovado(e, plano, agora)
+                return executar_plano(s, plano.get("pedido_de") or adv, plano, e, agora,
+                                      aprovado_por=adv if chave == "grupo" else None)
             if novo_plano is not None:
                 _guardar_novo(e, chave, novo_plano, fin, mensagens[0]["content"], novas, agora)
                 return f"{MARCA} {texto or 'Deixa eu ver se entendi:'}\n\n{render_plano(novo_plano, adv)}"
-            return f"{MARCA} {texto}" if texto else None
+            return f"{MARCA} {texto}" if texto and not sem_resposta(texto) else None
         mensagens.append({"role": "assistant", "content": resp.content})
         resultados = []
         for u in usos:
@@ -2041,6 +2060,12 @@ def executar_ferramenta(s, adv, nome, a, e, agora):
         if _estado.get("sombra"):
             return "ok (modo teste: nada foi feito)"
         return INTERNAS[nome](s, adv, a, e, agora)
+    if nome == "confirmar_plano":
+        if not re.search(r"\b(sim|pode|ok|isso|confirm\w*|lanc\w*|manda\w*|faz|faca|segue|certo|perfeito)\b",
+                         norm(_estado.get("pedido") or "")):
+            return "não confirmei: a mensagem dele não tem um sim claro; pergunte se pode executar"
+        _estado["confirmado"] = True
+        return "ok: o programa executa o plano ao fim desta volta; não escreva mais nada"
     if nome == "propor_plano":
         fin._estado["agora"] = agora
         acoes = a.get("acoes") or []
@@ -2087,11 +2112,19 @@ def e_pedido(m, quem):
 
 # ------------------------------------------------------------------ reativo (D108, 08/12)
 RE_RUIDO = re.compile(r"^(?:[kK]{2,}|(?:ha|he|hi|rs|ks){2,}|rs+|kkk\w*|\[sticker\]|ok+|t[aá] *(?:joia|bom|certo)|joia|"
-                      r"blz|beleza|poi?se?|aham|uhum|sim sim|maravilha|show|top|perfeito|obrigad[oa]|obg|valeu|"
+                      r"blz|beleza|poi?se?|aham|uhum|sim sim|maravilha|show|top|perfeito|otimo|excelente|massa|certinho|obrigad[oa]|obg|valeu|"
                       r"bom dia|boa tarde|boa noite|bom|boa|dia|tarde|noite|tudo|bem|dra|sim|ol[aá]+|oi+e?|tudo bem|mds+|rapaz|"
                       r"nossa|eita|aff)$")
 RE_CHAMA = re.compile(r"\b(?:annie|secret[aá]ri[oa]|ia)\b|🧭", re.I)
 CONVERSA_HUMANA = timedelta(minutes=20)
+
+
+def sem_resposta(texto):
+    """O modelo às vezes escreve "(sem resposta)" para dizer que fica calado: isso não vai ao advogado (09/12)."""
+    t = re.sub(r"[^\w\s]", " ", norm(texto))
+    t = re.sub(r"\s+", " ", t).strip()
+    return len(t) < 2 or t in ("sem resposta", "nenhuma resposta", "sem resposta necessaria", "nada a responder",
+                               "nao responder", "silencio", "sem acao", "nenhuma acao")
 
 
 def ruido(m):
