@@ -340,6 +340,9 @@ class MCP:
 
     def chamar_cru(self, ferramenta, **args):
         args = {k: v for k, v in args.items() if v is not None}
+        if self.nome.startswith("EasyJur"):  # 09/12: descrição em parágrafos e tópicos, nunca uma linha só
+            import texto_html
+            texto_html.ajustar(ferramenta, args)
         if self.nome == "Za.Ia":  # nada sai como "*Automação*:": Annie por regra, advogado só com o sim dele (07/12)
             import assinatura_envio
             desvio = assinatura_envio.ajustar(ferramenta, args)
