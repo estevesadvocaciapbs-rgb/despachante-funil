@@ -704,6 +704,21 @@ def validar_publicacao(s, acao, adv):
         raise ValueError(f"o_que inválido para publicacao: use {', '.join(O_QUE_PUB)}")
     if bool(acao.get("item")) == bool(acao.get("processo_numero")):
         raise ValueError("diga o item do resumo das 7h30 OU o número do processo (um dos dois)")
+    if o == "avisar_cliente" and re.match(r"^[TD]\d+$", secretaria.num_item(str(acao.get("item") or ""))):
+        # retorno mensal (T1...) e lista de documentos (D1...): o advogado pede em português ("manda a da Débora")
+        num = secretaria.num_item(str(acao["item"]))
+        rascunhos, enviados = rascunhos_resumo(s, adv)
+        r = rascunhos.get(num)
+        if not r:
+            raise ValueError(f"não há rascunho {num} vigente (itens: {', '.join(rascunhos) or 'nenhum'})")
+        if num in enviados:
+            raise ValueError("esse aviso já foi enviado ao cliente")
+        texto = (acao.get("texto") or "").strip() or r["texto"]
+        if not texto or "⟨" in texto:
+            raise ValueError("o rascunho tem trecho a completar (⟨ ⟩): pergunte ao advogado o que pôr")
+        acao["item"], acao["_resumo"] = num, f"retorno ao cliente {r['nome']}"
+        acao["_cliente"], acao["_texto"] = r["nome"], texto
+        return
     if acao.get("item"):
         if not _adv_secretaria(adv) or adv == "lucas":
             raise ValueError("o Dr. Lucas não recebe o resumo das 7h30: use o número do processo")
@@ -841,7 +856,9 @@ def executar_publicacao(s, acao, adv):
     agora = fin._estado.get("agora") or datetime.now(timezone.utc)
     hoje = agora.astimezone(BRT).date()
     advs = _adv_secretaria(adv)
-    if acao.get("item"):
+    if acao.get("item") and acao["o_que"] == "avisar_cliente" and acao["item"][:1] in ("T", "D"):
+        em, itens, num = None, {}, acao["item"]
+    elif acao.get("item"):
         em, itens = itens_resumo(s, adv, agora)
         num = acao["item"]
         if num not in itens:
@@ -885,13 +902,14 @@ def executar_publicacao(s, acao, adv):
 
 def contexto_controladoria(adv, msgs, agora):
     """Itens do resumo das 7h30 vigente, para o modelo entender "o 1", "o do João", "todas"."""
-    if adv == "lucas":
-        return []
     import matinal
     import secretaria
+    retorno = retorno_vigente(msgs, agora)
+    if adv == "lucas":
+        return retorno
     em, itens = secretaria.resumo_vigente(matinal.expandir(msgs), iso(agora + timedelta(seconds=1)))
     if not itens:
-        return []
+        return retorno
     corte = iso(agora + timedelta(seconds=1))
     rascunhos, enviados = secretaria.rascunhos_vigentes(matinal.expandir(msgs), corte)
     tipos = {"P": "publicação", "A": "andamento", "E": "só no PJe"}
@@ -904,6 +922,21 @@ def contexto_controladoria(adv, msgs, agora):
         aviso = ("" if not r else f" · aviso ao cliente {r['nome']} já enviado" if num in enviados else
                  f" · tem aviso pronto ao cliente {r['nome']}: \"{r['texto'][:160]}\"")
         linhas.append(f"- item {num} ({tipos.get(it['ref'][0], '?')}): {_texto_item(it)} · {sug}{aviso}")
+    return linhas + [""] + retorno
+
+
+def retorno_vigente(msgs, agora):
+    """Rascunhos do retorno mensal (T1, T2...) ainda não enviados, para entender "manda a da Débora" (09/12)."""
+    import matinal
+    import secretaria
+    rascunhos, enviados = secretaria.rascunhos_vigentes(matinal.expandir(msgs), iso(agora + timedelta(seconds=1)))
+    ts = {k: v for k, v in rascunhos.items() if k.startswith(("T", "D"))}
+    if not ts:
+        return []
+    linhas = ["RASCUNHOS AO CLIENTE (retorno mensal T / lista de documentos D) — para enviar, ação publicacao com "
+              "o_que avisar_cliente e item = o código (o advogado nunca precisa escrever o código):"]
+    for k, r in ts.items():
+        linhas.append(f"- {k}: {r['nome']}" + (" · já enviado" if k in enviados else f": \"{r['texto'][:220]}\""))
     return linhas + [""]
 
 
@@ -1679,6 +1712,10 @@ COMO VOCÊ TRABALHA
     avisar a Maria", "avisa o cliente" → ação publicacao com o_que avisar_cliente e o item; o texto que vai é o do
     rascunho. Se ele pedir mudança no texto, ponha o texto inteiro já mudado em texto. Rascunho com trecho ⟨ ⟩: pergunte
     o que pôr. Nada vai ao cliente sem o "sim" dele ao plano.
+  * Retorno mensal aos clientes (RASCUNHOS AO CLIENTE no contexto, itens T1, T2...; vale também para o Dr. Lucas):
+    qualquer frase dele sobre esse assunto ("manda a da Débora", "pode mandar todos", "na do João diz que já pedimos a
+    perícia", "a da Débora fala da juntada do laudo") → ação publicacao com o_que avisar_cliente, item = o código T do
+    cliente e, se ele mudou ou completou o texto, o texto inteiro já ajustado. Ele nunca precisa escrever código.
   * Datas: confira o dia da semana no cabeçalho ("sexta" = a próxima sexta). Na resposta, fale do cliente e do processo,
     nunca de número de item, de workflow ou de agenda_id.
   * Os comandos antigos (OK 2, LIDA 1 3, PRAZO 2 fatal 13/10, MANTER 2) quem executa é o programa; se chegarem a você no

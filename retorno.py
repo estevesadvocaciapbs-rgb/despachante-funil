@@ -4,7 +4,7 @@ Uma vez por dia útil, entre 9h e 11h (Belém), separa a fatia do dia dos client
 processo ativo no EasyJur (cada cliente cai num dia a cada 20 dias úteis, cerca de 4
 semanas). Para cada cliente da fatia que não recebeu mensagem assinada por advogado nos
 últimos 25 dias, manda ao advogado responsável, no privado, um rascunho de notícia
-(itens T1, T2...). Nada vai ao cliente sem a ordem "CLIENTE T1" do advogado, que a
+(itens T1, T2...). Nada vai ao cliente sem o "sim" do advogado, dito em português ao Secretário com IA (desde 09/12, sem código; o comando antigo "CLIENTE T1" ainda vale), que a
 secretaria executa.
 
 Gasto no EasyJur: 2 listagens de processos + 1 get_pessoa por cliente da fatia (~8 por dia);
@@ -128,15 +128,39 @@ def ja_enviado_hoje(zaia, adv, hoje):
     return False
 
 
+MAX_DETALHADOS = 12   # rascunhos com o andamento real (IA) por dia; o resto fica com a frase da tabela
+
+
+def detalhar(ej, id_cliente, nome, procs, cliente_ia=None):
+    """Rascunho concreto (09/12, caso do retorno "foram juntados documentos" que não dizia nada): lê no EasyJur os
+    andamentos do tribunal e as 2 últimas publicações de cada processo e pede ao modelo do andamento_cliente.py a
+    notícia em português simples, só com o que está nos dados. Devolve (rascunho, nota ao advogado) ou None."""
+    import andamento_cliente as ac
+    dados = ac.dados_do_easyjur(ej, id_cliente, procs)
+    pedido = (f"RETORNO MENSAL: o cliente {primeiro_nome(nome)} NÃO perguntou nada; o escritório manda, por iniciativa "
+              "própria, a notícia do mês. Considere e_pergunta_de_andamento = true. No rascunho, diga o que aconteceu "
+              "de concreto (o que foi juntado, por quem, para quê; o que o juiz decidiu; o que se espera agora) e "
+              "termine dizendo que seguimos acompanhando.")
+    r = ac.montar(pedido, dados, cliente_ia)
+    texto = (r.get("rascunho") or "").strip()
+    if not texto:
+        return None
+    nota = " · ".join(x for x in (r.get("o_que_achei"), r.get("aviso")) if x)
+    return texto, nota
+
+
 def mensagens(adv, itens):
     """Texto ao advogado, em partes de até 3.500 caracteres sem quebrar item."""
     blocos = []
-    for i, (nome, tel, procs) in enumerate(itens, 1):
+    for i, item in enumerate(itens, 1):
+        nome, tel, procs = item[:3]
+        det = item[3] if len(item) > 3 else None
         nums = ", ".join(p.get("numero") or "(sem número)" for p in procs[:3])
-        blocos.append(f"T{i}. *{nome}* — {nums}\n   📲 Para o cliente *{primeiro_nome(nome)}* (📞 {tel}):\n"
-                      f"   \"{rascunho(nome, procs)}\"")
-    rodape = ("_Responda:_ *CLIENTE T1 T3* envia o rascunho · *CLIENTE T2: seu texto* envia o seu texto · "
-              "*CLIENTE T TODOS* envia todos. Sem resposta, nada é enviado.")
+        texto, nota = det if det else (rascunho(nome, procs), "")
+        blocos.append(f"T{i}. *{nome}* — {nums}" + (f"\n   🔎 {nota}" if nota else "")
+                      + f"\n   📲 Para o cliente *{primeiro_nome(nome)}* (📞 {tel}):\n   \"{texto}\"")
+    rodape = ("_Para enviar, é só responder do seu jeito: \"manda a da Maria\", \"pode mandar todos\", \"na do João "
+              "diz que...\". Eu mostro antes e só envio depois do seu sim. Sem resposta, nada é enviado._")
     intro = (f"_{adv['nome']}, estes clientes têm processo ativo e não recebem mensagem de advogado há mais "
              f"de 25 dias. Rascunhos de notícia:_")
     partes, atual = [], [intro]
@@ -172,7 +196,7 @@ def rodada(zaia, ej_fn, agora=None, contagem=None):
     for p in processos:
         if p.get("id_cliente") and da_fatia(p["id_cliente"], hoje):
             por_cliente.setdefault(p["id_cliente"], []).append(p)
-    por_adv, sem_tel, recentes = {}, 0, 0
+    por_adv, sem_tel, recentes, detalhados = {}, 0, 0, 0
     for cid, procs in por_cliente.items():
         tel = telefone(ej, cid)
         if not tel:
@@ -184,7 +208,14 @@ def rodada(zaia, ej_fn, agora=None, contagem=None):
         resp = [p.get("id_advogado") for p in procs if p.get("id_advogado") in ADVOGADOS]
         adv = max(set(resp), key=resp.count) if resp else PADRAO
         nome = (procs[0].get("nome_cliente") or "").strip().title()
-        por_adv.setdefault(adv, []).append((nome, tel, procs))
+        det = None
+        if detalhados < MAX_DETALHADOS:
+            try:
+                det = detalhar(ej, cid, nome, procs)
+                detalhados += 1
+            except Exception as erro:
+                _log(f"rascunho detalhado falhou ({type(erro).__name__}); vai a frase da tabela")
+        por_adv.setdefault(adv, []).append((nome, tel, procs, det))
     for adv_id, itens in por_adv.items():
         adv = ADVOGADOS[adv_id]
         if ja_enviado_hoje(zaia, adv, hoje):
