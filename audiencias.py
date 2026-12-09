@@ -195,7 +195,8 @@ def tratar(zaia, ej, d, p, adv, hoje, contagem):
         return
     args = {"tipo": "AUDIENCIA", "id_advogado": adv["id"], "data": dia.isoformat(), "data_fim": dia.isoformat(),
             "hora_inicio": hora, "hora_fim": fim, "local": link or "Conferir na publicação", "descricao": descricao,
-            "codigo_publicacao": cod or None, "processo": processo.get("id")}
+            "codigo_publicacao": cod or None, "processo": processo.get("id"),
+            "enviar_google": True}  # audiência vai ao Google Agenda (Dr. Lucas, 09/12)
     novo = (ej.chamar("create_agenda", **args) or {}).get("data") or {}
     contagem["audiencias_cadastradas"] = contagem.get("audiencias_cadastradas", 0) + 1
     cliente = (processo.get("cliente") or processo.get("nome_cliente") or "") if isinstance(processo, dict) else ""

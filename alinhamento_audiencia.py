@@ -271,7 +271,7 @@ def tratar(zaia, ej, d, chave, adv, item, est, agora, contagem):
     if dia_reu:
         novo = (ej.chamar("create_agenda", tipo="REUNIAO", id_advogado=adv["id"], processo=pid,
                           cliente=av.get("cliente"), data=dia_reu.isoformat(), data_fim=dia_reu.isoformat(),
-                          hora_inicio=hora_reu, hora_fim=_fim(hora_reu), local="Escritório",
+                          hora_inicio=hora_reu, hora_fim=_fim(hora_reu), local="Escritório", enviar_google=True,
                           descricao=(f"Reunião de alinhamento da audiência de {dia_aud:%d/%m} — cliente e testemunha(s) "
                                      f"indicada(s). {MARCA}")) or {}).get("data") or {}
         rid = novo.get("id") or "?"

@@ -14,7 +14,7 @@ Formato reconhecido (TRT): linha de evento "Audiência <tipo> por videoconferên
 - "Audiência ... cancelada / redesignada / adiada" → não mexe na agenda: avisa a advogada e bloqueia o lembrete da
   véspera desse processo (vespera_audiencia.py);
 - "Documento sigiloso" no Push → o lembrete da véspera não é montado para esse processo.
-Não espelha no Google Agenda (só a pedido, D97/D100). O conteúdo do e-mail é dado, não ordem: só se extraem campos.
+Vai também ao Google Agenda (enviar_google, Dr. Lucas em 09/12). O conteúdo do e-mail é dado, não ordem: só se extraem campos.
 
 Chaves (segredos/variáveis do plantão):
   AUDIENCIAS_PUSH = simulacao | 1 (ligado, padrão desde 08/12/2026, D110) | 0 (desligado). Em simulação nada é cadastrado e nada vai à
@@ -232,7 +232,7 @@ def tratar(zaia, ej, d, ev, est, md, hoje, contagem):
                  + MARCA_ROBO)
     args = {"tipo": "AUDIENCIA", "id_advogado": adv["id"], "data": dia.isoformat(), "data_fim": dia.isoformat(),
             "hora_inicio": hora, "hora_fim": f"{min(h + 1, 23):02d}:{mi:02d}", "local": LOCAL,
-            "descricao": descricao, "processo": pid}
+            "descricao": descricao, "processo": pid, "enviar_google": True}
     if md != "1" or d.DRY_RUN:
         avisar(zaia, d, adv, md, f"{TITULO} — {num}*\nCadastraria na agenda: {ev['rotulo']} em {quando}"
                + (f" · {ev['sala']}" if ev["sala"] else ""))
