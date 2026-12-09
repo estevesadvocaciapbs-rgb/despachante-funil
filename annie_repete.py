@@ -378,10 +378,14 @@ def rodada(zaia, conversas, tarefas, pendentes, agora, contagem, d):
     # 3. agendamento repetido
     for p, motivo in agendamentos_repetidos(pendentes, enviadas, agora, d):
         if not d.DRY_RUN:
+            falhas = est.setdefault("falhas_cancelar", {})
+            if falhas.get(str(p["id"]), 0) >= 2:
+                continue  # já tentou 2 vezes (em geral já foi enviado ou cancelado por fora): não insiste a cada volta
             try:
                 zaia.chamar("cancelar_agendamento", agendamentoId=p["id"])
             except Exception as erro:
-                d.log(f"annie repete: agendamento não cancelado ({type(erro).__name__})")
+                falhas[str(p["id"])] = falhas.get(str(p["id"]), 0) + 1
+                d.log(f"annie repete: agendamento não cancelado ({type(erro).__name__}: {str(erro)[:120]})")
                 continue
         p["status"] = "CANCELLED"
         feitos += 1

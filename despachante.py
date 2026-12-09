@@ -1257,6 +1257,26 @@ def colegas(adv, lead):
     return [c for c in (DANIELLE, LUCAS) if c is not adv]
 
 
+RE_PEDE_NOVO_HORARIO = re.compile(r"\b(?:agend\w*|marca\w*|horario\w*|reuniao|atendimento|consulta|conversar com)\b")
+JA_ATENDIDO_D = 15
+
+
+def cliente_ja_atendido(msgs, quando):
+    """Autocorreção de 09/12 (caso do lead previdenciário que já tinha sido atendido no escritório em 02/12 e só
+    perguntou do relatório): se alguém da equipe escreveu na conversa nos 15 dias antes deste pedido e o contato
+    não pediu horário, não é lead novo; a oferta automática não sai (a pendência vai à equipe pelo informe)."""
+    antes = [m for m in msgs if quando - timedelta(days=JA_ATENDIDO_D) <= ler_iso(m["createdAt"]) < quando]
+    def da_equipe(m):  # assinada por alguém da equipe, ou mandada do celular (AGENT sem a assinatura da Annie)
+        c = (m.get("content") or "").lstrip()
+        return escrita_por_humano(m) or (m.get("sender") == "AGENT" and c and not c.startswith("*Annie*")
+                                         and m.get("contentType") not in ("STICKER",))
+    if not any(da_equipe(m) for m in antes):
+        return False
+    pedidos = " ".join(sem_acento(m.get("content") or "") for m in msgs
+                       if m.get("sender") == "CONTACT" and ler_iso(m["createdAt"]) >= quando - timedelta(minutes=30))
+    return not RE_PEDE_NOVO_HORARIO.search(pedidos)
+
+
 def ofertar(zaia, conversas, agenda_fn, leads, agora, contagem, grupo):
     todas = [m for l in leads for m in conversas.de(l["tel"])[1]]
     reservados = reservas_recentes(todas, agora)
@@ -1295,6 +1315,10 @@ def ofertar(zaia, conversas, agenda_fn, leads, agora, contagem, grupo):
         if any(m.get("sender") == "USER" for m in depois) and not liberado_f:
             contagem["pulados"] += 1
             log("lead pulado (alguém da equipe já está atendendo)")
+            continue
+        if cliente_ja_atendido(msgs, lead["quando"]) and not liberado_f and not liberado_pelo_grupo(lead, grupo):
+            contagem["pulados"] += 1
+            log("lead pulado (cliente já atendido pela equipe, não pediu novo horário)")
             continue
         import hesitacao
         if hesitacao.recusou(msgs, sys.modules[__name__]):
