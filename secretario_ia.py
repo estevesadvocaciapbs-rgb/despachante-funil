@@ -1832,7 +1832,7 @@ FERRAMENTAS = [
                 "receita_id, cliente_nome_completo, valor, pago_em, forma; repasse → receita_id? (vazio = receita do mesmo "
                 "plano), advogado (quem recebe o repasse), valor, pago_em?+forma, rateio; despesa_nova → favorecido_id (ou favorecido_novo=true), "
                 "favorecido_nome, plano_despesa, valor, vencimento, pago_em?+forma, advogado (responsável), "
-                "cliente_pessoa_id?, descricao; baixa_despesa → despesa_id, favorecido_nome?, pago_em, forma; processo → "
+                "cliente_pessoa_id?, descricao; baixa_despesa → despesa_id, favorecido_nome?, pago_em, forma, valor? (SÓ quando o que saiu do banco difere do valor da despesa: o valor pago), descricao? (só deste item); processo → "
                 "processo_id, tipo_processo, valor, vencimento, pago_em?+forma, descricao; cancelar_despesa → despesa_id). "
                 "Datas DD/MM/AAAA.",
                 {"acoes": {"type": "array", "items": ACAO, "minItems": 1, "maxItems": 8}}, ["acoes"]),

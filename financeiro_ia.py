@@ -320,7 +320,8 @@ def descrever(a):
                  f"(plano {a['plano_despesa']}): {_pagamento(a)}")
     elif op == "baixa_despesa":
         texto = (f"Dar baixa na despesa nº {a['despesa_id']}"
-                 f"{' de ' + (a.get('favorecido_nome') or '') if a.get('favorecido_nome') else ''}: {_pagamento(a)}")
+                 f"{' de ' + (a.get('favorecido_nome') or '') if a.get('favorecido_nome') else ''}"
+                 f"{' pelo valor pago de *' + reais(a['valor']) + '*' if a.get('valor') else ''}: {_pagamento(a)}")
     elif op == "processo":
         texto = (f"Pôr na aba Financeiro do processo ({TIPOS_PROCESSO[a['tipo_processo']]}): *{reais(a['valor'])}*, "
                  f"{_pagamento(a) if a.get('pago_em') else 'vencimento ' + _br(a['vencimento'])}")
@@ -376,8 +377,9 @@ def _linha(tipo, a):
                 + [f"responsavel {ADV_EJ[a['advogado']]}",
                    f"cliente {int(a['cliente_pessoa_id']) if a.get('cliente_pessoa_id') else '-'}",
                    f"desc {_limpo(a.get('descricao') or 'Despesa do escritório')}"])
-    if tipo == "baixa_despesa":
-        return ["BAIXA", f"despesa {int(a['despesa_id'])}"] + _pago(a)
+    if tipo == "baixa_despesa":  # 09/12: valor pago (quando difere do da despesa) e descrição do PRÓPRIO item
+        return (["BAIXA", f"despesa {int(a['despesa_id'])}"] + ([reais(a["valor"])] if a.get("valor") else [])
+                + _pago(a) + ([f"desc {_limpo(a['descricao'])}"] if a.get("descricao") else []))
     if tipo == "processo":
         return (["PROCESSO", f"processo {int(a['processo_id'])}", f"tipo {a['tipo_processo']}",
                  reais(a["valor"]), f"venc {_br(a['vencimento'])}"] + _pago(a)
