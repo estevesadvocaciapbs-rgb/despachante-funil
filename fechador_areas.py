@@ -802,9 +802,10 @@ def tese_do(texto_sa, area):
     """Tese pela linha ÁREA/roteiro do briefing (texto já sem acento), depois pelo texto todo."""
     teses = AREAS[area]["teses"]
     # o roteiro da Annie se chama "Cível / Consumidor / Tributário": o rótulo junto não diz que o caso é tributário
-    texto_sa = re.sub(r"civel\s*/\s*consumidor\s*/\s*tributario", "civel", texto_sa)
-    linha = re.search(r"(?:area:|novo lead\s*[·\-—]+|roteiro:?)\s*([^\n*]+)", texto_sa)
-    for alvo in ([linha.group(1)] if linha else []) + [texto_sa]:
+    # 12/12 (Rian, ingresso de cinema): o nome do departamento "triagem-civel-consumidor-e-tributario" também não diz
+    texto_sa = re.sub(r"civel\s*[/\-]\s*consumidor\s*[/\-]\s*(?:e\s*[/\-]\s*)?tributario", "civel", texto_sa)
+    linhas = re.findall(r"(?:area:|novo lead\s*[·\-—]+|roteiro:?)\s*([^\n*]+)", texto_sa)
+    for alvo in linhas + [texto_sa]:  # todas as linhas de área antes do texto todo
         for chave, rx, _, _ in teses[:-1]:
             if re.search(rx, alvo):
                 if chave == "bpc" and re.search(RX_TEA, texto_sa):  # BPC/LOAS na linha e autismo no relato

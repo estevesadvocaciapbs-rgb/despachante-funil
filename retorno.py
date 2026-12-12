@@ -143,8 +143,8 @@ def detalhar(ej, id_cliente, nome, procs, cliente_ia=None):
               "termine dizendo que seguimos acompanhando.")
     r = ac.montar(pedido, dados, cliente_ia)
     texto = (r.get("rascunho") or "").strip()
-    if not texto:
-        return None
+    if not texto or "⟨" in texto or r.get("falta_completar"):
+        return None  # 12/12 (Dr. Lucas): retorno mensal não sai com trecho ⟨ ⟩; vai a frase da tabela, já completa
     nota = " · ".join(x for x in (r.get("o_que_achei"), r.get("aviso")) if x)
     return texto, nota
 

@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 
 import pauta as p
+p.LIGADA = True  # o teste exercita a rotina (desligada em produção desde 12/12)
 import porteiro
 
 Q17 = datetime(2026, 11, 5, 20, 5, tzinfo=timezone.utc)   # quinta 05/11, 17h05 em Belém

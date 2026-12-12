@@ -88,7 +88,12 @@ def reuniao(ej, sexta):
     return next((i for i in itens if (i.get("descricao") or "").startswith(TITULO) and i.get("status") != "S"), None)
 
 
+LIGADA = False  # 12/12/2026 (Dr. Lucas): ninguém responde ao pedido de pauta; rotina desligada até segunda ordem
+
+
 def rodada(zaia, ej_fn, lidas, agora, log=print):
+    if not LIGADA:
+        return
     agora_brt = agora.astimezone(s.BRT)
     sexta = sexta_da_semana(agora_brt)
     if not sexta:

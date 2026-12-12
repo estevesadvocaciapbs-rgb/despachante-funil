@@ -2221,6 +2221,18 @@ def filtrar_reativo(msgs, novas, plano):
     return novas
 
 
+def _erro_legivel(erro):
+    """Erro técnico em português curto, para o resumo do dia (12/12)."""
+    nome, txt = type(erro).__name__, str(erro)
+    if "credit" in txt.lower() or "billing" in txt.lower():
+        return "sem crédito na API do Claude (o pedido ficou parado)"
+    if "overloaded" in txt.lower() or "529" in txt:
+        return "Claude sobrecarregado; tentei de novo"
+    if "Timeout" in nome or "timed out" in txt.lower():
+        return "demora de resposta (EasyJur ou Za.Ia)"
+    return f"{nome}: {txt[:100]}"
+
+
 def contar_pedido(e, agora):
     dia = agora.astimezone(BRT).strftime("%Y-%m-%d")
     e["uso"].setdefault(dia, {"in": 0, "out": 0, "cache_r": 0, "cache_w": 0, "pedidos": 0, "erros": 0})
@@ -2329,6 +2341,9 @@ def relatorio_diario(s, e, agora):
     linhas = [f"🧭 *Secretário com IA — {a:%d/%m}*",
               f"Pedidos atendidos: {x.get('pedidos', 0)} · erros: {x.get('erros', 0)}",
               f"Custo hoje: US$ {custo(x):.3f} · no mês: US$ {mes:.2f} ({MODELO}; financeiro {MODELO_FIN})"]
+    if x.get("erros_det"):  # 12/12: cada erro com hora, de quem era o pedido e o que houve
+        linhas.append("⚠️ *Erros do dia*:")
+        linhas += [f"• {d}" for d in x["erros_det"][:6]]
     linhas += e.pop("relatorio_extra", [])
     placar = aprendizado.placar_texto(e)
     if placar:
@@ -2392,6 +2407,9 @@ def rodada(s, cliente, e, agora):
             dia = agora.astimezone(BRT).strftime("%Y-%m-%d")
             e["uso"].setdefault(dia, {"in": 0, "out": 0, "cache_r": 0, "cache_w": 0, "pedidos": 0, "erros": 0})
             e["uso"][dia]["erros"] += 1
+            if n == 1:  # 12/12 (Dr. Lucas): o resumo do dia diz QUAL foi o erro, não só a contagem
+                e["uso"][dia].setdefault("erros_det", []).append(
+                    f"{agora.astimezone(BRT):%H:%M} · {adv} · {_erro_legivel(erro)}"[:160])
             if n >= MAX_FALHAS:
                 _estado["falhas"].pop(tel, None)
                 try:

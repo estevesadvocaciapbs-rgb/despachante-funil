@@ -225,7 +225,7 @@ def montar(conversa_txt, dados, cliente=None):
         import anthropic
         cliente = anthropic.Anthropic(max_retries=3)
     resp = cliente.messages.create(
-        model=MODELO, max_tokens=4000,
+        model=MODELO, max_tokens=8000,  # 12/12: 4000 cortava o retorno mensal (max_tokens → RuntimeError)
         output_config={"effort": ESFORCO, "format": {"type": "json_schema", "schema": ESQUEMA}},
         system=[{"type": "text", "text": INSTRUCOES}],
         messages=[{"role": "user", "content": f"CONVERSA RECENTE (mais antiga primeiro):\n{conversa_txt}\n\n"
