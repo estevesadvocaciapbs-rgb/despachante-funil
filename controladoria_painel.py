@@ -92,3 +92,22 @@ def protocolo(prots, nomes):
                        proc or "", acao, str(item.get("data_conclusao") or "")[:10],
                        SITUACAO_PROT.get(situacao, situacao), str(item.get("id") or "")])
     return linhas
+
+
+def preencher_agora(hoje=None):
+    """Grava todas as partes do dia de uma vez, sem mandar mensagem a ninguém. Uso no VPS:
+    ~/despachante/rotina.sh painel-ctrl controladoria_painel.py"""
+    from datetime import date, timedelta
+    import controladoria_alertas as ca
+    import despachante
+    hoje = hoje or date.today()
+    ej = despachante.MCP(despachante.EASYJUR_URL, os.environ.get("EASYJUR_TOKEN"), "EasyJur")
+    paradas, _ = ca.separar_tratadas(ej, ca.publicacoes_paradas(ca.publicacoes_da_janela(ej, hoje), hoje))
+    prots = ca.protocolos_sem_peca(ej, hoje - timedelta(days=ca.JANELA_PROT), hoje - timedelta(days=ca.FOLGA_PROT),
+                                   ca.drive_padrao)
+    ca.painel_do_dia(ej, hoje, paradas, prots, {k: v["nome"] for k, v in ca.ADVOGADOS.items()})
+    controladoria._log(f"painel preenchido: publicações {len(paradas)}, protocolo {len(prots)}")
+
+
+if __name__ == "__main__":
+    preencher_agora()
