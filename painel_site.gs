@@ -119,12 +119,18 @@ function dados(ficha) {
       Number(l[13]) || 0, String(l[14] || ''), sTexto(l[15])];
   });
   var pastas = sAba(pl, 'Pastas dos clientes');
+  // Controladoria (12/12): abas ocultas _ctrl_* gravadas pelo despachante (controladoria_painel.py)
+  var ctrl = { em: {} };
+  ['prazos', 'vencidos', 'publicacoes', 'protocolo', 'semana'].forEach(function (p) {
+    ctrl[p] = sAba(pl, '_ctrl_' + p).map(function (l) { return l.map(function (c) { return String(sTexto(c)); }); });
+  });
+  sAba(pl, '_ctrl_em').forEach(function (l) { ctrl.em[String(l[0])] = String(sTexto(l[1], 'yyyy-MM-dd HH:mm')); });
   return JSON.stringify({
     arquivos: arquivos, prazos: prazos, parados: parados, conversas: conversas, equipe: equipe,
     timesheet: timesheet, valorHora: valorHora, rentab: rentab, rendAdv: rendAdv, rendCaso: rendCaso,
     pastasAchadas: pastas.filter(function (l) { return l[2]; }).length, pastasTotal: pastas.length,
     deOutros: sAba(pl, 'Arquivos de outras contas').length,
-    clientesAtivos: sAba(pl, '_clientes_easyjur').length, atualizado: gravado,
+    clientesAtivos: sAba(pl, '_clientes_easyjur').length, atualizado: gravado, ctrl: ctrl,
     planilha: pl.getUrl()
   });
 }

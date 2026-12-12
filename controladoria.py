@@ -3,8 +3,9 @@
 Todo dia útil, entre 8h e 10h de Belém, lê no EasyJur os prazos (agenda tipo PRAZO) em aberto e manda:
 - a cada advogado, no privado, os prazos dele que vencem hoje, no próximo dia útil (D-1) ou daqui a 3 dias
   úteis (D-3), os que já passaram da data interna e os vencidos (data fatal já passou);
-- ao Dr. Lucas (controlador desde 30/09), o quadro de todos, separado por advogado, com os prazos sem
-  responsável à parte.
+- o quadro de todos (por advogado, com os prazos sem responsável à parte) vai para o Painel de Gestão, aba
+  Controladoria (controladoria_painel.py). Até 11/12 ia ao WhatsApp do Dr. Lucas; em 12/12 ele pediu o painel,
+  porque a mensagem virou ruído. No WhatsApp ele recebe só os prazos em que é o responsável, como os demais.
 
 Datas: "data" é a data interna (quando o escritório quer protocolar) e "data_fim" é a data fatal. Os avisos
 D-3/D-1/hoje contam pela data interna, em dias úteis (sem sábado, domingo e feriado do EasyJur).
@@ -131,6 +132,7 @@ def assunto(item):
     else:
         acao = re.sub(r"(?i)^publica[cç][aã]o\s+processo:?\s*", "", primeira)
         acao = RE_PROC.sub("", acao).strip(" -–:;,.")
+        acao = re.sub(r"^0+\s*[-–]\s*", "", acao)   # "0000 - Numero do processo: ..." (número vazio, 12/12)
         n = secretaria.norm(acao)
         if n.startswith(CABECALHO_PUB) or "data de disponibiliza" in n:   # cabeçalho cru da publicação (04/12)
             disp = re.search(r"(?i)disponibiliza\w*:?\s*(\d{2})[/-](\d{2})", texto)
@@ -144,7 +146,7 @@ def assunto(item):
 
 # começo de publicação copiada inteira para a descrição do prazo (não diz o que fazer)
 CABECALHO_PUB = ("orgao", "diario de justica", "no interesse do processo", "tipo de comunicacao",
-                 "data de disponibiliza", "poder judiciario")
+                 "data de disponibiliza", "poder judiciario", "numero do processo", "participacao")
 
 
 def situacao(item, grupo, hoje):
@@ -306,11 +308,12 @@ def rodada(zaia, ej_fn, agora=None, contagem=None, enviar=True):
     por_adv, sem_resp, nomes = montar(ej, hoje)
     envios = []
     for adv_id, grupos in por_adv.items():
-        if adv_id == LUCAS or adv_id not in ADVOGADOS:
-            continue  # os prazos do Dr. Lucas e de quem não tem WhatsApp cadastrado vão no quadro geral
+        if adv_id not in ADVOGADOS:
+            continue  # quem não tem WhatsApp cadastrado (Dra. Diva) e os sem responsável: só no painel
         envios.append((ADVOGADOS[adv_id]["tel"], mensagens_advogado(ADVOGADOS[adv_id], grupos, hoje)))
-    if por_adv or sem_resp:
-        envios.append((ADVOGADOS[LUCAS]["tel"], mensagens_controlador(por_adv, sem_resp, hoje, nomes)))
+    if enviar:   # quadro geral no Painel de Gestão (12/12), no lugar da mensagem ao Dr. Lucas
+        import controladoria_painel
+        controladoria_painel.gravar("prazos", controladoria_painel.prazos(por_adv, sem_resp, nomes))
     enviados = 0
     for tel, textos in envios:
         if not enviar or ja_enviado_hoje(zaia, tel, hoje):

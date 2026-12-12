@@ -112,6 +112,7 @@ input[type=search]{min-width:240px}
 </header>
 <nav id="menu" style="display:none">
   <button data-s="geral" class="on">Resumo</button>
+  <button data-s="ctrl">Controladoria</button>
   <button data-s="equipe">Equipe e valor da hora</button>
   <button data-s="clientes">Clientes e rentabilidade</button>
   <button data-s="prazos">Prazos</button>
@@ -139,6 +140,7 @@ input[type=search]{min-width:240px}
     </div>
 
     <section class="secao on" id="s-geral"></section>
+    <section class="secao" id="s-ctrl"></section>
     <section class="secao" id="s-prazos"></section>
     <section class="secao" id="s-clientes"></section>
     <section class="secao" id="s-parados"></section>
@@ -380,11 +382,47 @@ function clienteDetalhe(nome){
     '</div>';
 }
 
-var SECOES={geral:geral, prazos:prazos, clientes:clientes, parados:parados, equipe:equipe, whats:whats};
+/* ---------- controladoria (12/12): no lugar das mensagens ao Dr. Lucas no WhatsApp ---------- */
+var RESP='';
+function ctrlEm(p){ var e=(D.ctrl&&D.ctrl.em||{})[p]; return e? 'Atualizado em '+br(e)+' às '+String(e).slice(11,16)+'.' : 'Ainda não gravado.'; }
+function ctrlSit(s){ var c={'venceu':'crit','data interna passou':'warn','para hoje':'warn'}[s]||'neu'; return '<span class="st '+c+'">'+esc(s)+'</span>'; }
+function ctrl(){
+  var C=D.ctrl||{}, pz=C.prazos||[], vc=C.vencidos||[], pb=C.publicacoes||[], pt=C.protocolo||[], sm=C.semana||[];
+  var resps={}; [pz,vc,pt].forEach(function(L){L.forEach(function(l){resps[l[1]]=1;});}); pb.forEach(function(l){resps[l[0]]=1;});
+  var ok=function(r){return !RESP||r===RESP;};
+  pz=pz.filter(function(l){return ok(l[1]);}); vc=vc.filter(function(l){return ok(l[1]);});
+  pb=pb.filter(function(l){return ok(l[0]);}); pt=pt.filter(function(l){return ok(l[0]);});
+  var hoje=pz.filter(function(l){return l[0]==='para hoje';}).length, interno=pz.filter(function(l){return l[0]==='data interna passou';}).length;
+  var pb48=pb.filter(function(l){return Number(l[5])>=3;}).length;
+  var sel='<div class="filtros"><label>Responsável</label><select id="resp"><option value="">Todos</option>'+
+    Object.keys(resps).sort().map(function(r){return '<option'+(r===RESP?' selected':'')+'>'+esc(r)+'</option>';}).join('')+'</select></div>';
+  var linhaPz=function(l){ return {v:[l[0],l[1],l[2],l[4],l[5],l[6]], h:[ctrlSit(l[0]),esc(l[1]),'<b>'+esc(l[2])+'</b>'+(l[3]?'<div class="det" style="color:var(--muted);font-size:12px">'+esc(l[3])+'</div>':''),
+    '<div class="desc">'+esc(l[4])+'</div>',br(l[5]),br(l[6])]}; };
+  var cabPz=[{t:'situação'},{t:'responsável'},{t:'cliente / processo'},{t:'o que fazer'},{t:'data interna'},{t:'fatal'}];
+  var semana=sm.length? '<div class="card"><h2>Resumo da semana</h2><p class="nota">'+esc(ctrlEm('semana'))+' Gravado toda sexta à tarde.</p>'+
+    tabela('ctrlsem',[{t:'indicador'},{t:'valor',num:1}], sm.map(function(l){return {v:[l[0],l[1]], h:[esc(l[0]),'<b>'+esc(l[1])+'</b>']};}))+'</div>' : '';
+  return sel+'<div class="grid kpis">'+kpi('Vencidos em aberto',num(vc.length),'a data fatal passou e o prazo segue aberto no EasyJur')+
+      kpi('Data interna passou',num(interno),'ainda dentro do fatal')+kpi('Para hoje',num(hoje),'interno ou fatal hoje')+
+      kpi('Publicações sem providência',num(pb.length),pb48+' há mais de 48 h')+kpi('Protocolo a confirmar',num(pt.length),'concluídos sem juntada nos últimos 7 dias')+'</div>'+
+    '<div class="grid" style="margin-top:14px">'+
+    '<div class="card"><h2>Prazos que pedem atenção</h2><p class="nota">Vencidos, data interna passada, hoje, próximo dia útil e daqui a 3 dias úteis. '+esc(ctrlEm('prazos'))+'</p>'+
+      tabela('ctrlpz',cabPz,pz.map(linhaPz),{vazio:'Nenhum prazo pedindo atenção.'})+'</div>'+
+    '<div class="card"><h2>Publicações sem providência</h2><p class="nota">Chegaram há mais de 24 h e seguem sem leitura, prazo ou tarefa no EasyJur. As advogadas recebem as delas no WhatsApp às 18h15. '+esc(ctrlEm('publicacoes'))+'</p>'+
+      tabela('ctrlpb',[{t:'responsável'},{t:'processo'},{t:'partes'},{t:'vara'},{t:'cadastro'},{t:'dias parada',num:1}],
+        pb.map(function(l){var d=Number(l[5])||0; return {v:[l[0],l[1],l[2],l[3],l[4],d], h:[esc(l[0]),esc(l[1]),esc(l[2]),esc(l[3]),br(l[4]),(d>=3?'<span class="st crit">'+d+'</span>':num(d))]};}),{vazio:'Nenhuma publicação parada.'})+'</div>'+
+    '<div class="card"><h2>Protocolo a confirmar</h2><p class="nota">Prazos concluídos no EasyJur sem juntada no processo nem peça nova na pasta do cliente ou no GED. '+esc(ctrlEm('protocolo'))+'</p>'+
+      tabela('ctrlpt',[{t:'responsável'},{t:'cliente / processo'},{t:'o que era'},{t:'concluído'},{t:'situação'}],
+        pt.map(function(l){return {v:[l[0],l[1],l[3],l[4],l[5]], h:[esc(l[0]),'<b>'+esc(l[1])+'</b>'+(l[2]?'<div class="det" style="color:var(--muted);font-size:12px">'+esc(l[2])+'</div>':''),'<div class="desc">'+esc(l[3])+'</div>',br(l[4]),esc(l[5])]};}),{vazio:'Nada a confirmar.'})+'</div>'+
+    '<div class="card"><h2>Todos os vencidos em aberto</h2><p class="nota">Prazo com data fatal passada que segue aberto no EasyJur (pode ser só falta de baixa). '+esc(ctrlEm('vencidos'))+'</p>'+
+      tabela('ctrlvc',cabPz,vc.map(linhaPz),{vazio:'Nenhum vencido em aberto.'})+'</div>'+
+    semana+'</div>';
+}
+
+var SECOES={ctrl:ctrl, geral:geral, prazos:prazos, clientes:clientes, parados:parados, equipe:equipe, whats:whats};
 function desenhar(){
   document.querySelectorAll('.secao').forEach(function(s){s.classList.toggle('on', s.id==='s-'+SEC);});
   document.querySelectorAll('#menu button').forEach(function(b){b.classList.toggle('on', b.dataset.s===SEC);});
-  document.getElementById('filtros').style.display = (SEC==='prazos'||SEC==='parados'||(SEC==='clientes'&&CLIENTE===null))?'none':'flex';
+  document.getElementById('filtros').style.display = (SEC==='prazos'||SEC==='parados'||SEC==='ctrl'||(SEC==='clientes'&&CLIENTE===null))?'none':'flex';
   document.getElementById('origemCx').style.display = (SEC==='clientes')?'inline':'none';
   var foco=document.activeElement&&document.activeElement.id, pos=foco==='busca'?document.activeElement.selectionStart:null;
   document.getElementById('s-'+SEC).innerHTML=SECOES[SEC]();
@@ -401,7 +439,7 @@ document.addEventListener('click', function(e){
   t=e.target.closest('[data-cli]'); if(t) return ir('clientes', t.dataset.cli);
   t=e.target.closest('th[data-c]'); if(t){ var id=t.closest('table').dataset.tab, c=Number(t.dataset.c), o=ORD[id]; ORD[id]={c:c,d:o&&o.c===c?-o.d:1}; return desenhar(); }
 });
-document.addEventListener('change', function(e){ if(e.target.id==='origem'){F.origem=e.target.value; desenhar();} if(e.target.id==='dia') desenhar(); });
+document.addEventListener('change', function(e){ if(e.target.id==='resp'){RESP=e.target.value; desenhar();} if(e.target.id==='origem'){F.origem=e.target.value; desenhar();} if(e.target.id==='dia') desenhar(); });
 document.addEventListener('input', function(e){ if(e.target.id==='busca') desenhar(); });
 var dica=document.getElementById('dica');
 document.addEventListener('mousemove', function(e){
@@ -418,6 +456,8 @@ function iniciar(json){
   document.getElementById('topo').innerHTML='Atualizado em '+esc(br(D.atualizado)+' '+String(D.atualizado).slice(11,16))+'<br><a style="color:#fff;text-decoration:underline" href="'+esc(D.planilha)+'" target="_blank" rel="noopener">planilha</a> · <a style="color:#fff;text-decoration:underline" href="#" id="sair">sair</a>';
   var al=D.prazos.filter(function(p){var c=alertaClasse(p[9]); return c==='crit';}).length;
   if(al) document.querySelector('#menu [data-s=prazos]').insertAdjacentHTML('beforeend','<span class="badge">'+al+'</span>');
+  var cv=((D.ctrl&&D.ctrl.vencidos)||[]).length;
+  if(cv) document.querySelector('#menu [data-s=ctrl]').insertAdjacentHTML('beforeend','<span class="badge">'+cv+'</span>');
   document.getElementById('carregando').style.display='none'; document.getElementById('app').style.display='block'; document.getElementById('menu').style.display='flex';
   desenhar();
 }

@@ -415,6 +415,35 @@ function painelGravarEasyjur(prazos, clientes, extras) {
   return { ok: true, prazos: (prazos || []).length, clientes: (clientes || []).length, extras: total };
 }
 
+/**
+ * Ação "painel_controladoria" do doPost (12/12/2026): controladoria_painel.py manda uma parte por vez (prazos,
+ * vencidos, publicacoes, protocolo, semana). Cada parte troca inteira a aba oculta "_ctrl_<parte>"; a aba "_ctrl_em"
+ * guarda quando cada parte foi gravada. O site do painel lê essas abas na seção Controladoria.
+ */
+var CTRL_PARTES = ['prazos', 'vencidos', 'publicacoes', 'protocolo', 'semana'];
+function painelGravarControladoria(parte, colunas, linhas) {
+  if (CTRL_PARTES.indexOf(parte) < 0) return { ok: false, erro: 'parte desconhecida' };
+  colunas = colunas || [];
+  linhas = linhas || [];
+  if (!colunas.length) return { ok: false, erro: 'sem colunas' };
+  var sh = pAba('_ctrl_' + parte);
+  sh.clearContents();
+  sh.getRange(1, 1, 1, colunas.length).setValues([colunas]);
+  if (linhas.length) {
+    sh.getRange(2, 1, linhas.length, colunas.length).setNumberFormat('@')
+      .setValues(linhas.map(function (l) { return colunas.map(function (_, i) { return l[i] == null ? '' : String(l[i]); }); }));
+  }
+  sh.hideSheet();
+  var em = pAba('_ctrl_em'), v = em.getLastRow() ? em.getDataRange().getValues() : [['parte', 'gravado_em', 'linhas']];
+  var agora = Utilities.formatDate(new Date(), FUSO, 'yyyy-MM-dd HH:mm'), achou = false;
+  v.forEach(function (l) { if (l[0] === parte) { l[1] = agora; l[2] = linhas.length; achou = true; } });
+  if (!achou) v.push([parte, agora, linhas.length]);
+  em.clearContents();
+  em.getRange(1, 1, v.length, 3).setNumberFormat('@').setValues(v.map(function (l) { return [String(l[0]), String(l[1]), String(l[2])]; }));
+  em.hideSheet();
+  return { ok: true, parte: parte, linhas: linhas.length };
+}
+
 // ------------------------------------------------------------------ abas montadas pelo script
 
 function pEscrever(nome, cab, linhas, formatos) {

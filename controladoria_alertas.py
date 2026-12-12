@@ -22,8 +22,13 @@
    processo cadastrado depois dela (só quando o processo tem uma publicação parada). Ver separar_tratadas (5b);
    essa reação vai também para a base de decisões, com canal "easyjur" (5c, D70).
    Os itens 4 e 5 vão JUNTOS: uma mensagem por pessoa por dia útil, entre 15h e 18h de Belém, só se houver algo.
-6. Relatório semanal ao privado do Dr. Lucas, sexta entre 16h e 19h: prazos cumpridos (e quantos depois do fatal),
-   vencidos em aberto, sem responsável, publicações paradas e protocolo sem peça.
+   Desde 12/12 (pedido do Dr. Lucas: "virou ruído") ele NÃO recebe mais o bloco "paradas há mais de 48 h" nem as
+   pendências de quem não tem WhatsApp: tudo isso vai para o Painel de Gestão, aba Controladoria
+   (controladoria_painel.py), junto com o quadro de prazos e todos os vencidos em aberto. No WhatsApp dele fica só o
+   protocolo a confirmar dos prazos em que ele mesmo é o responsável. A mensagem das advogadas ganhou blocos
+   numerados, com o que é e o que fazer (12/12).
+6. Resumo da semana, sexta entre 16h e 19h: prazos cumpridos (e quantos depois do fatal), vencidos em aberto, sem
+   responsável, publicações paradas e protocolo sem peça. Desde 12/12 vai só para o painel (parte "semana").
 
 Toda mensagem começa com "📌 *Controladoria" e sai com a assinatura das outras automáticas (assinatura="ia").
 Antes de enviar, confere no privado se a de hoje (ou o aviso daquele prazo) já foi.
@@ -453,12 +458,10 @@ def linha_prot(item, situacao):
     concl = _data(item.get("data_conclusao"))
     cliente = controladoria.nome_proprio(item.get("nome_cliente")) or "Sem cliente vinculado"
     acao, proc = controladoria.assunto(item)
-    obs = (" Também não achei a pasta do cliente no Drive." if situacao == "sem_pasta" else "")
+    obs = (" Não achei a pasta do cliente no Drive." if situacao == "sem_pasta" else "")
     return (f"• *{cliente}*: {acao}" + (f" (processo {proc})" if proc else "")
             + ("" if acao.endswith("…") and not proc else ".")
-            + f" Foi concluído no EasyJur em {concl:%d/%m}, mas não achei juntada nem protocolo de petição no"
-            + " processo, nem peça nova na pasta do cliente ou no GED."
-            + obs)
+            + f" Concluído em {concl:%d/%m}." + obs)   # o porquê vai uma vez só, no "O que é" do bloco (12/12)
 
 
 def resp_do_prazo(item):
@@ -467,19 +470,25 @@ def resp_do_prazo(item):
 
 # ---------------------------------------------------------------- mensagem do dia
 def _lista(linhas):
-    extra = len(linhas) - MAX_LINHAS
-    return "\n".join(linhas[:MAX_LINHAS]) + (f"\n_… e mais {extra}._" if extra > 0 else "")
+    """Itens numerados (1), 2)...), no máximo MAX_LINHAS; o resto vira "… e mais N"."""
+    itens = [ln[2:] if ln.startswith("• ") else ln for ln in linhas]
+    extra = len(itens) - MAX_LINHAS
+    return ("\n".join(f"{k}) {t}" for k, t in enumerate(itens[:MAX_LINHAS], 1))
+            + (f"\n_… e mais {extra}._" if extra > 0 else ""))
 
 
 def mensagem_dia(adv_id, hoje, pubs, escalonadas, prots, nomes):
     blocos = []
     natural = controladoria.secretario_no_ar()
     if pubs:
-        blocos.append("⏳ *Publicações sem tratamento* (há mais de 24 h, sem leitura, prazo nem tarefa no EasyJur)\n" + _lista([linha_pub(x) for x in pubs])
-                      + ("\n_Me diga o que fazer com cada uma, do seu jeito (por exemplo: \"a do processo 0001234 é só "
-                         "ciência\", \"cadastra o prazo de contestação\" ou \"essa não é minha\") que eu cuido no "
-                         "EasyJur._" if natural else
-                         "\n_Responda LIDA ou PRAZO no resumo das 7h30, ou trate na tela de Publicações._"))
+        blocos.append(f"⏳ *Publicações sem providência ({len(pubs)})*\n"
+                      "_O que é: chegaram há mais de 24 h e seguem sem leitura, prazo ou tarefa no EasyJur._\n"
+                      + _lista([linha_pub(x) for x in pubs])
+                      + ("\n👉 _O que fazer: me diga o que fazer com cada uma, do seu jeito (por exemplo: \"a do "
+                         "processo 0001234 é só ciência\", \"cadastra o prazo de contestação\" ou \"essa não é "
+                         "minha\") que eu cuido no EasyJur._" if natural else
+                         "\n👉 _O que fazer: responda LIDA ou PRAZO no resumo das 7h30, ou trate na tela de "
+                         "Publicações._"))
     if escalonadas:
         por = {}
         for x in escalonadas:
@@ -488,16 +497,20 @@ def mensagem_dia(adv_id, hoje, pubs, escalonadas, prots, nomes):
                   for k, v in sorted(por.items(), key=lambda kv: nomes.get(kv[0], ""))]
         blocos.append("🔺 *Paradas há mais de 48 h* (a responsável já foi avisada)\n" + "\n".join(partes))
     if prots:
-        blocos.append("📁 *Protocolo a confirmar*\n" + _lista([linha_prot(i, s) for i, s in prots])
-                      + "\n_Se já protocolou, a juntada aparece sozinha no processo assim que o tribunal registrar"
-                      + " (ou salve a peça na pasta do cliente no Drive)."
-                      + (" Se o prazo foi concluído por engano, me diga que eu reabro." if natural else "")
+        blocos.append(f"📁 *Protocolo a confirmar ({len(prots)})*\n"
+                      "_O que é: prazos que você concluiu no EasyJur, mas o processo ainda não mostra juntada da "
+                      "peça e não há peça nova na pasta do cliente nem no GED._\n"
+                      + _lista([linha_prot(i, s) for i, s in prots])
+                      + "\n👉 _O que fazer: se já protocolou, nada; a juntada aparece sozinha quando o tribunal"
+                      + " registrar (ou salve a peça na pasta do cliente no Drive)."
+                      + (" Se concluiu por engano, me diga que eu reabro." if natural else "")
                       + " Este aviso vem uma vez só._")
     if not blocos:
         return None
     adv = ADVOGADOS[adv_id]
-    partes = controladoria.em_partes(f"{INICIO_DIA} de {hoje:%d/%m}*", f"{adv['nome']}, isto ainda espera por você:",
-                                     blocos, "")
+    qtd = "um assunto" if len(blocos) == 1 else f"{len(blocos)} assuntos"
+    partes = controladoria.em_partes(f"{INICIO_DIA} de {hoje:%d/%m}*",
+                                     f"{adv['nome']}, boa tarde. Ficou pendente com você ({qtd}):", blocos, "")
     return [p.rstrip() for p in partes]
 
 
@@ -522,14 +535,20 @@ def rodada_dia(zaia, ej, hoje, drive, enviar=True, agora=None):
     ja = set(estado["protocolo"])
     inicio = hoje - timedelta(days=JANELA_PROT)
     fim = hoje - timedelta(days=FOLGA_PROT)
-    prots = protocolos_sem_peca(ej, inicio, fim, drive, ja)
+    todos = protocolos_sem_peca(ej, inicio, fim, drive)   # o painel mostra todos; o WhatsApp, só os não avisados
+    prots = [(i, s) for i, s in todos if str(i.get("id")) not in ja]
     nao_conf = sum(1 for _, s in prots if s == "nao_conferido")
     prots = [(i, s) for i, s in prots if s != "nao_conferido"]
+    if enviar:
+        painel_do_dia(ej, hoje, paradas, todos, nomes)
     enviados = 0
     for adv_id, adv in ADVOGADOS.items():
-        meus = [x for x in paradas if x["dono"] == adv_id]
-        esc = [x for x in paradas if x["dono"] != LUCAS and x["dias"] >= 3] if adv_id == LUCAS else []
-        meus_prots = [(i, s) for i, s in prots if resp_do_prazo(i) == adv_id]
+        if adv_id == LUCAS:   # 12/12: ao Dr. Lucas, só o protocolo dos prazos dele; o resto está no painel
+            meus, esc = [], []
+            meus_prots = [(i, s) for i, s in prots if i.get("id_advogado") == LUCAS]
+        else:
+            meus, esc = [x for x in paradas if x["dono"] == adv_id], []
+            meus_prots = [(i, s) for i, s in prots if resp_do_prazo(i) == adv_id]
         textos = mensagem_dia(adv_id, hoje, meus, esc, meus_prots, nomes)
         if not textos or not enviar or ja_enviado(msgs[adv_id], INICIO_DIA, hoje):
             continue
@@ -552,6 +571,22 @@ def rodada_dia(zaia, ej, hoje, drive, enviar=True, agora=None):
          f"(mais de 48 h {sum(1 for x in paradas if x['dias'] >= 3)}); tratadas no EasyJur {len(tratadas)}; "
          f"reações do EasyJur anotadas {reg_ej}; protocolo sem peça {len(prots)}, não conferido {nao_conf}")
     return enviados
+
+
+def painel_do_dia(ej, hoje, paradas, prots, nomes):
+    """Controladoria no Painel de Gestão (12/12): prazos (o quadro da manhã, de novo à tarde), todos os vencidos em
+    aberto, publicações sem providência e protocolo a confirmar. Falha aqui não trava a rotina."""
+    import controladoria_painel as cp
+    try:
+        por_adv, sem_resp, nomes_pz = controladoria.montar(ej, hoje)
+        cp.gravar("prazos", cp.prazos(por_adv, sem_resp, {**nomes_pz, **nomes}))
+        cp.gravar("vencidos", cp.vencidos(vencidos_abertos(ej), nomes))
+    except Exception as erro:
+        if type(erro).__name__ == "OrcamentoEasyJur":
+            raise
+        _log(f"painel: prazos não lidos ({type(erro).__name__})")
+    cp.gravar("publicacoes", cp.publicacoes(paradas, nomes, LUCAS))
+    cp.gravar("protocolo", cp.protocolo(prots, nomes))
 
 
 # ---------------------------------------------------------------- 6. relatório semanal
@@ -609,12 +644,21 @@ def rodada_semana(zaia, ej, hoje, drive, enviar=True, agora=None):
     nao_conf = sum(1 for _, s in prots if s == "nao_conferido")
     prots = [(i, s) for i, s in prots if s != "nao_conferido"]
     texto = mensagem_semana(hoje, cumpridos, vencidos, sem_resp, paradas, prots, nao_conf, nomes)
-    tel = ADVOGADOS[LUCAS]["tel"]
     enviado = False
-    if enviar and not ja_enviado(mensagens_do_privado(zaia, tel), INICIO_SEMANA, hoje):
-        matinal.entregar(zaia, tel, "Controladoria da semana", texto, agora)
-        enviado = True
-    _log(f"relatório da semana {'enviado' if enviado else 'não enviado'}; cumpridos {len(cumpridos)}, vencidos "
+    if enviar:   # 12/12: no painel, não mais no WhatsApp do Dr. Lucas
+        import controladoria_painel as cp
+        atraso = sum(1 for i in cumpridos
+                     if (_data(i.get("data_conclusao")) or hoje) > (_data(i.get("data_fim")) or hoje))
+        enviado = bool(cp.gravar("semana", [
+            ["Semana", f"{segunda:%d/%m} a {hoje:%d/%m}"],
+            ["Prazos cumpridos", str(len(cumpridos))],
+            ["Cumpridos depois da data fatal", str(atraso)],
+            ["Vencidos em aberto", str(len(vencidos))],
+            ["Prazos sem responsável", str(len(sem_resp))],
+            ["Publicações paradas há mais de 24 h", str(len(paradas))],
+            ["Concluídos sem confirmação de protocolo", str(len(prots))],
+            ["Não deu para conferir no Drive", str(nao_conf)]]))
+    _log(f"resumo da semana {'no painel' if enviado else 'não gravado'}; cumpridos {len(cumpridos)}, vencidos "
          f"{len(vencidos)}, sem responsável {len(sem_resp)}, paradas {len(paradas)}, protocolo sem peça {len(prots)}")
     return texto
 

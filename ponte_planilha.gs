@@ -51,6 +51,7 @@ function doPost(e) {
       if (p.acao === 'gravar_clientes') return saida(gravarClientes(p.clientes));
       if (p.acao === 'teste') return saida(teste());
       if (p.acao === 'painel_easyjur') return saida(painelGravarEasyjur(p.prazos, p.clientes, p.extras));  // painel.gs
+      if (p.acao === 'painel_controladoria') return saida(painelGravarControladoria(p.parte, p.colunas, p.linhas));  // painel.gs
       return saida({ ok: false, erro: 'ação desconhecida' });
     } finally {
       trava.releaseLock();

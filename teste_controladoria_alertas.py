@@ -7,6 +7,7 @@ from datetime import date, datetime, timezone
 
 import controladoria
 import controladoria_alertas as ca
+import controladoria_painel
 controladoria.secretario_no_ar = lambda: True   # caminho principal: o Secretário com IA no ar (04/12)
 import secretaria
 import controladoria_decisoes as cd
@@ -54,6 +55,7 @@ CONCLUIDOS = [
     prazo(15, DANI, "2026-12-02", principal=99),           # etapa de workflow: fora
     prazo(16, None, "2026-12-02", cliente=""),             # sem responsável e sem cliente: Dr. Lucas
     prazo(17, DANI, "2026-12-02"),                         # já avisado (marca no privado): fora
+    prazo(22, LUC, "2026-12-02"),                          # do próprio Dr. Lucas: vai ao privado dele
 ]
 
 
@@ -188,6 +190,8 @@ def drive_misto(nome, desde):
     return {"pastas": 0 if nome == "Outro Cliente" else 1, "arquivos": []}
 
 
+PAINEL = []
+controladoria_painel.PONTE = lambda acao, **x: PAINEL.append((acao, x)) or {"ok": True}
 ca._estado.update(dia=None, semana=None)
 zaia = FakeZaia(avisados=("17",))
 saida = io.StringIO()
@@ -206,15 +210,22 @@ assert "nº 11" in dani and "nº 12" in dani and "nº 15" not in dani and "nº 1
 assert "PZ-" not in dani and "LIDA" not in dani and "PRAZO" not in dani   # sem código (04/12)
 fer = por_tel[tel_fer][0]
 assert "0000006-00" in fer and "0000004-00" not in fer and "0000005-00" not in fer and "0000008-00" not in fer
-assert "nº 13" in fer and "não achei a pasta do cliente" in fer and "nº 14" not in fer
+assert "nº 13" in fer and "Não achei a pasta do cliente" in fer and "nº 14" not in fer
+assert dani.count("1) ") == 2 and "O que é:" in dani and "O que fazer:" in dani and "(2 assuntos)" in dani
+# 12/12: nada de quadro geral, 48 h nem pendência de terceiros no WhatsApp do Dr. Lucas; tudo no painel
 luc = por_tel[tel_luc][0]
-assert "0000007-00" in luc and "Paradas há mais de 48 h" in luc and "0000002-00" in luc
-assert "0000001-00" not in luc          # só 2 dias: ainda é só da Dra. Danielle
-assert "nº 16" in luc and "Sem cliente vinculado" in luc
+assert "Paradas há mais de 48 h" not in luc and "0000007-00" not in luc and "nº 16" not in luc
+assert "nº 22" in luc, luc                                          # prazo do próprio Dr. Lucas
+partes = {x["parte"]: x["linhas"] for a, x in PAINEL}
+assert set(partes) == {"prazos", "vencidos", "publicacoes", "protocolo"}, partes.keys()
+assert len(partes["publicacoes"]) == 4 and any(l[0].startswith("sem dono") and l[1].startswith("0000007")
+                                                for l in partes["publicacoes"]), partes["publicacoes"]
+assert any(l[0] == "sem responsável" and l[1] == "Sem cliente vinculado" for l in partes["protocolo"])
+assert SEGREDO not in str(partes["publicacoes"])
 log = saida.getvalue()
 assert SEGREDO not in log and "0000001" not in log and "Réplica" not in log, log
 assert ("3 mensagem(ns); publicações paradas 4 (mais de 48 h 2); tratadas no EasyJur 0; reações do EasyJur "
-        "anotadas 0; protocolo sem peça 4, não conferido 0") in log, log
+        "anotadas 0; protocolo sem peça 5, não conferido 0") in log, log
 
 # segunda rodada no mesmo plantão: nada
 z2 = FakeZaia()
@@ -244,8 +255,8 @@ s5 = io.StringIO()
 with contextlib.redirect_stdout(s5):
     ca.rodada(z5, lambda: FakeEJ(), agora=AGORA, drive=drive_velha)
 assert z5.enviadas and all(f"nº {n}" not in t for _, t in z5.enviadas for n in (11, 12, 13, 17))
-assert "nº 16" in "".join(t for _, t in z5.enviadas)    # sem cliente: a ponte nem é chamada
-assert "não conferido 4" in s5.getvalue(), s5.getvalue()
+assert all("nº 16" not in t for _, t in z5.enviadas)      # sem responsável: só no painel (12/12)
+assert "não conferido 5" in s5.getvalue(), s5.getvalue()
 
 # fora do horário, fim de semana: nada
 for quando in (datetime(2026, 12, 3, 13, 0, tzinfo=timezone.utc),    # 10h
@@ -256,28 +267,20 @@ for quando in (datetime(2026, 12, 3, 13, 0, tzinfo=timezone.utc),    # 10h
         assert ca.rodada(z, lambda: FakeEJ(), agora=quando, drive=drive_misto) is None
     assert not z.enviadas, quando
 
-# --- relatório da sexta (04/12, 17h): só ao Dr. Lucas, uma vez
+# --- resumo da sexta (04/12, 17h): desde 12/12 só no painel, nada no WhatsApp
 ca._estado.update(dia=date(2026, 12, 4), semana=None, acomp=date(2026, 12, 4))   # acompanhamento: testado abaixo
 z6 = FakeZaia()
 s6 = io.StringIO()
+PAINEL.clear()
 with contextlib.redirect_stdout(s6):
     assert ca.rodada(z6, lambda: FakeEJ(), agora=datetime(2026, 12, 4, 20, 0, tzinfo=timezone.utc),
                      drive=drive_misto) == "semana"
-assert [t for t, _ in z6.enviadas] == [tel_luc], z6.enviadas
-sem = z6.enviadas[0][1]
-assert sem.startswith("📌 *Controladoria · semana de 30/11 a 04/12*"), sem[:80]
-assert "foram cumpridos *6* prazos, 4 depois da data fatal" in sem, sem
-assert "Ficaram *1* prazo vencido em aberto e *1* prazo sem responsável" in sem, sem
-assert "*5* publicações paradas há mais de 24 h" in sem and "*5* prazos foram concluídos sem peça" in sem, sem
-assert len(sem) < 4096
-assert SEGREDO not in s6.getvalue()
-z7 = FakeZaia(ja_hoje=())
-z7.enviadas = list(z6.enviadas)     # já está no privado: não repete
-z7.quando = "2026-12-04T20:00:00Z"
-ca._estado.update(semana=None)
-with contextlib.redirect_stdout(io.StringIO()):
-    ca.rodada(z7, lambda: FakeEJ(), agora=datetime(2026, 12, 4, 21, 0, tzinfo=timezone.utc), drive=drive_misto)
-assert len(z7.enviadas) == 1
+assert not z6.enviadas, z6.enviadas
+sem = dict(next(x["linhas"] for _, x in PAINEL if x["parte"] == "semana"))
+assert sem["Semana"] == "30/11 a 04/12" and sem["Prazos cumpridos"] == "7", sem
+assert sem["Cumpridos depois da data fatal"] == "5" and sem["Vencidos em aberto"] == "1", sem
+assert sem["Prazos sem responsável"] == "1" and sem["Publicações paradas há mais de 24 h"] == "5", sem
+assert "resumo da semana no painel" in s6.getvalue() and SEGREDO not in s6.getvalue()
 
 # --- acompanhamento pedido pelo Dr. Lucas: conferência do 1º envio (04/12) e balanço de 1 semana (11/12)
 ca._mem.clear()

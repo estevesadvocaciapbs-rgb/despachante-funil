@@ -4,7 +4,11 @@ import io
 from datetime import date, datetime, timezone
 
 import controladoria as c
+import controladoria_painel
 import secretaria
+
+PAINEL = []
+controladoria_painel.PONTE = lambda acao, **x: PAINEL.append((acao, x)) or {"ok": True}
 
 # segunda-feira 30/11/2026, 8h10 em Belém (11h10 UTC); 02/12 é feriado inventado
 AGORA = datetime(2026, 11, 30, 11, 10, tzinfo=timezone.utc)
@@ -92,11 +96,17 @@ fer = "\n".join(por_tel[tel_fer])
 assert "*Para hoje*" in fer and "Vence hoje (data fatal)" in fer and "Vence amanhã" in fer
 assert "próximo dia útil" in fer and "venceram" not in fer
 assert "OK " not in fer and "PRAZO " not in fer and "Responda" not in fer   # sem código (04/12)
-geral = "\n".join(por_tel[tel_luc])
-assert "Sem responsável" in geral and "Sem cliente vinculado" in geral
-assert "Daqui a 3 dias úteis" in geral and "04/12" in geral and "03/12" not in geral
-assert "Manifestação" in geral and "Fulano Teste" in geral   # responsável sem WhatsApp aparece no geral
-assert "1 já venceu, 1 passou da data interna, 2 são para hoje, 2 são para o próximo dia útil e 1 vence em 3 dias "        "úteis" in geral, geral[:300]
+# 12/12: o Dr. Lucas recebe só os prazos dele (como as advogadas); o quadro geral vai para o painel
+luc = "\n".join(por_tel[tel_luc])
+assert "Daqui a 3 dias úteis" in luc and "Controladoria geral" not in luc and "Fernanda" not in luc
+assert "Sem responsável" not in luc and "Manifestação" not in luc
+assert [a for a, _ in PAINEL] == ["painel_controladoria"] and PAINEL[0][1]["parte"] == "prazos", PAINEL
+linhas = PAINEL[0][1]["linhas"]
+assert len(linhas) == 7 and all(len(l) == len(PAINEL[0][1]["colunas"]) for l in linhas), linhas
+assert [l[0] for l in linhas] == ["venceu", "data interna passou", "para hoje", "para hoje", "próximo dia útil",
+                                  "próximo dia útil", "em 3 dias úteis"], linhas
+assert any(l[1] == "sem responsável" and l[2] == "Sem cliente vinculado" for l in linhas), linhas
+assert any(l[1] == "Fulano Teste" and l[4].startswith("Manifestação") for l in linhas), linhas   # sem WhatsApp
 log = saida.getvalue()
 assert SEGREDO not in log and "Réplica" not in log, log
 assert "3 mensagem(ns); vencidos 1, interno passou 1, hoje 2, D-1 2, D-3 1, sem responsável 1" in log, log
@@ -140,5 +150,6 @@ c.secretario_no_ar = lambda: False
 cru = c.linha(item(20, FER, "2026-12-07", "2026-12-09", desc="Orgao: 9ª Vara Inventada Data de disponibilizacao: "
                    "30/11/2026 Tipo de comunicacao: Intimacao"), "d1", HOJE)
 assert "Prazo da publicação de 30/11." in cru and "Orgao" not in cru, cru
+assert c.assunto({"descricao": "0000 - Numero do processo: Participacao: REQUERENTE Nome: TRIBUNAL"})[0] == "Prazo da publicação"
 assert "Prazo contrarrazões." in c.linha(item(21, FER, "2026-12-07", desc="PRAZO CONTRARRAZÕES"), "d1", HOJE)
 print("ok — controladoria")
