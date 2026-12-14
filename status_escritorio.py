@@ -373,14 +373,39 @@ def _gravar_padrao(conteudo):
     return git_ramo.gravar(RAMO, ARQUIVO, conteudo, "status do escritório", historico=False)
 
 
+def _arq_ultimo():
+    p = _pasta_estado()
+    return os.path.join(p, "status_escritorio_ultimo.txt") if p else ""
+
+
+def _ler_ultimo():
+    """14/12: o plantão reinicia o Python a cada volta; o intervalo de 5 min fica num arquivo, não só na memória."""
+    try:
+        with open(_arq_ultimo(), encoding="utf-8") as f:
+            return datetime.fromisoformat(f.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _guardar_ultimo(agora):
+    if _arq_ultimo():
+        try:
+            with open(_arq_ultimo(), "w", encoding="utf-8") as f:
+                f.write(agora.isoformat())
+        except OSError:
+            pass
+
+
 def rodada(agora=None, log=print, gravar=None, **kw):
     """Chamada a cada rodada do plantão; trabalha no máximo a cada 5 min. Devolve o dicionário gravado (ou None)."""
     agora = (agora or datetime.now(timezone.utc)).astimezone(timezone.utc)
     if not ligado():
         return None
-    if _mem["ultimo"] and agora - _mem["ultimo"] < INTERVALO:
+    ultimo = _mem["ultimo"] or _ler_ultimo()
+    if ultimo and agora - ultimo < INTERVALO:
         return None
     _mem["ultimo"] = agora
+    _guardar_ultimo(agora)
     status = montar(agora, **kw)
     conteudo = json.dumps(status, ensure_ascii=False, indent=1) + "\n"
     if not seguro(conteudo):

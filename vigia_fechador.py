@@ -34,13 +34,34 @@ def achar_erros(pasta=None):
     return achados
 
 
+def _arq_dia():
+    p = os.environ.get("ESTADO_DIR") or (os.path.expanduser("~/despachante/estado")
+                                         if os.environ.get("PLANTAO_LOCAL") == "vps" else "")
+    return os.path.join(p, "vigia_fechador_dia.txt") if p else ""
+
+
+def _ja_rodou(marca, dia):
+    try:
+        with open(marca, encoding="utf-8") as f:
+            return f.read().strip() == dia.isoformat()
+    except OSError:
+        return False
+
+
 def rodada(zaia, agora=None, log=print, pasta=None):
     agora = (agora or datetime.now(timezone.utc)).astimezone(BRT)
     if os.environ.get("VIGIA_FECHADOR", "1") == "0" or agora.date() > FIM or agora.time() < time(8, 0):
         return None
-    if _mem["dia"] == agora.date():
-        return None
+    marca = _arq_dia()
+    if _mem["dia"] == agora.date() or _ja_rodou(marca, agora.date()):
+        return None  # 14/12: o plantão reinicia o Python a cada volta; o "uma vez por dia" fica num arquivo
     _mem["dia"] = agora.date()
+    if marca:
+        try:
+            with open(marca, "w", encoding="utf-8") as f:
+                f.write(agora.date().isoformat())
+        except OSError:
+            pass
     erros = achar_erros(pasta)
     log(f"vigia do fechador: {len(erros)} linhas de erro")
     if not erros:
