@@ -1,4 +1,4 @@
-"""Agenda do dia no grupo Firma 2026, sem Claude (14/12/2026, D118, pedido do Dr. Lucas para poupar tokens).
+"""Agenda do dia no grupo Firma 2026, sem Claude (14/12/2026, D119, pedido do Dr. Lucas para poupar tokens).
 
 Substitui a rotina na nuvem "Agenda do dia no grupo Firma 2026" (trig ...9hhDnG). Dias úteis, a partir das 8h
 (Belém), uma vez por dia: lê a agenda do EasyJur (data interna = hoje e data fatal = hoje, geral e por advogado) e

@@ -1,4 +1,4 @@
-"""Vigia do fechador de previdenciário e cível, sem Claude (14/12/2026, D118).
+"""Vigia do fechador de previdenciário e cível, sem Claude (14/12/2026, D119).
 
 Substitui a tarefa do PC "vigia-fechador-areas". Uma vez por dia, a partir das 8h (Belém), procura nos 2 logs de
 plantão mais recentes linhas do fechador prev/cível com erro e, só se houver, avisa no grupo AUTOMAÇÃO.
