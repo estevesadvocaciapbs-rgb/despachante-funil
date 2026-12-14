@@ -2915,6 +2915,11 @@ def main():
             _avisar_orcamento(zaia, erro)
         except Exception as erro:
             log(f"agenda do secretário falhou: {type(erro).__name__}")
+    try:  # status ao vivo do painel ESTEVES CRAFT, sem Claude (14/12): JSON no ramo "painel" a cada 5 min
+        import status_escritorio
+        status_escritorio.rodada(datetime.now(timezone.utc), log)
+    except Exception as erro:
+        log(f"status do escritório falhou: {type(erro).__name__}")
     contagem["easyjur_no_plantao"] = ESTADO_EJ["chamadas"]
     log(f"resumo: {contagem}")
 
