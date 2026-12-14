@@ -2839,6 +2839,18 @@ def main():
             _avisar_orcamento(zaia, erro)
         except Exception as erro:
             log(f"fase processual falhou: {type(erro).__name__}")
+        try:  # agenda do dia no Firma 2026, sem Claude (14/12, D118; substitui a rotina na nuvem)
+            import agenda_dia
+            agenda_dia.rodada(zaia, easyjur_fn, datetime.now(timezone.utc), contagem, log)
+        except OrcamentoEasyJur as erro:
+            _avisar_orcamento(zaia, erro)
+        except Exception as erro:
+            log(f"agenda do dia falhou: {type(erro).__name__}")
+        try:  # vigia do fechador prev/cível, sem Claude (14/12, D118; substitui a tarefa do PC)
+            import vigia_fechador
+            vigia_fechador.rodada(zaia, datetime.now(timezone.utc), log)
+        except Exception as erro:
+            log(f"vigia do fechador falhou: {type(erro).__name__}")
         try:  # andamentos vagos explicados pelo DJEN (05/12, D100): respostas do PC → seção "O que foi (DJEN)"
             import detalhe_andamentos
             detalhe_andamentos.rodada(zaia, datetime.now(timezone.utc), contagem, sys.modules[__name__])
