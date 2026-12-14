@@ -254,7 +254,7 @@ def area_do(lead, d):
         return lead["area"]
     return refinar(d.classificar(lead.get("texto", ""))[0] or "trabalhista", lead, d)
 
-_estado = {"falhas": {}, "devolvidos": set(), "iniciados": set(), "eventos": [], "erros": 0}
+_estado = {"falhas": {}, "devolvidos": set(), "iniciados": set(), "parados": set(), "eventos": [], "erros": 0}
 
 
 def _log(msg):
@@ -1665,8 +1665,42 @@ def libera_oferta(lead, msgs, grupo):
     return any(MARCA_DEVOLVIDO in texto(m) and f"({lead['tel']})" in texto(m) for m in (grupo or {}).get("mensagens", []))
 
 
+ETIQUETAS_CLIENTE = {"claude-etiqueta-7", "claude-etiqueta-3"}  # Cliente, Bloquear IA
+JANELA_EQUIPE = timedelta(days=30)
+
+
+def equipe_falou(m):
+    """Mensagem de gente do escritório (não da Annie nem de automação): digitada no painel (USER) ou no celular
+    (AGENT com texto, sem o "*Annie*" na frente; áudio da Annie vem sem texto)."""
+    t = texto(m).strip()
+    if not t or t.startswith("*Annie*"):
+        return False
+    if m.get("sender") == "USER":  # pela API (automação) o remetente é a Annie, mesmo assinando como advogado
+        return bool(m.get("senderName")) and m.get("senderName") != "Annie"
+    return m.get("sender") == "AGENT"
+
+
+def cliente_em_andamento(L):
+    """Caso Francisco (14/12): cliente antigo, com etiqueta Cliente/Bloquear IA e a equipe já cuidando do caso do
+    irmão, recebeu as perguntas de lead do fechador. Quem tem essas etiquetas, ou com quem a equipe falou nos últimos
+    30 dias, não é lead novo: o fechador não entra."""
+    etiquetas = {e.get("id") for e in ((L.conv.get("contact") or {}).get("labels") or []) if isinstance(e, dict)}
+    if etiquetas & ETIQUETAS_CLIENTE:
+        return True
+    desde = L.lead["quando"] - JANELA_EQUIPE
+    return any(equipe_falou(m) and L.d.ler_iso(m["createdAt"]) >= desde for m in L.msgs)
+
+
+def equipe_assumiu(L):
+    """Alguém do escritório escreveu depois do briefing (fora a Annie): o atendimento é humano a partir dali."""
+    corte = L.lead["quando"] - timedelta(minutes=5)
+    return any(equipe_falou(m) and L.d.ler_iso(m["createdAt"]) >= corte for m in L.msgs)
+
+
 def pode_iniciar(L, grupo, d):
     if L.tel in d.EQUIPE or L.agora - L.lead["quando"] < ESPERA_ANNIE:
+        return False
+    if cliente_em_andamento(L):
         return False
     depois = [m for m in L.msgs if d.ler_iso(m["createdAt"]) >= L.lead["quando"] - timedelta(minutes=5)]
     if any(m.get("sender") == "USER" and not texto(m).startswith("*Annie*") for m in depois):
@@ -1912,6 +1946,15 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
             continue
         L = Lead(zaia, d, lead, conv, msgs, agora, cliente)
         e = etapa(msgs)
+        if e not in (None, "fim") and not L.teste and equipe_assumiu(L):
+            try:  # caso Francisco (14/12): a equipe entrou na conversa, o fechador sai calado e a etiqueta cai
+                L.etiqueta(False)
+            except Exception:
+                pass
+            if tel not in _estado["parados"]:
+                _estado["parados"].add(tel)
+                L.evento("parou: a equipe assumiu a conversa")
+            continue
         try:
             if e is None:
                 pronto = L.teste and (not L.completo or L.agora - L.lead["quando"] >= ESPERA_ANNIE)
@@ -1997,6 +2040,8 @@ def relatorio(zaia, conversas, leads, agora, d):
         fim = resultado_final(msgs) if e == "fim" else None
         if lead["tel"] in _estado["devolvidos"]:
             fim = "devolvido ao fluxo antigo"
+        elif lead["tel"] in _estado["parados"]:
+            fim = "a equipe assumiu a conversa; o fechador parou"
         area = area_do(lead, d)
         linhas.append(f"• {nome} ({codigo(lead['tel'])}, {cfg(area)['nome'] if area in ligadas() else area}): "
                       f"{fim or NOMES_ETAPA.get(e, e)}")

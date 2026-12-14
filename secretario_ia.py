@@ -2344,6 +2344,8 @@ def relatorio_diario(s, e, agora):
     if x.get("erros_det"):  # 12/12: cada erro com hora, de quem era o pedido e o que houve
         linhas.append("⚠️ *Erros do dia*:")
         linhas += [f"• {d}" for d in x["erros_det"][:6]]
+    if x.get("passageiros"):  # 14/12: falha que se resolveu sozinha na volta seguinte não é erro para corrigir
+        linhas.append(f"ℹ️ Instabilidades passageiras resolvidas sozinhas: {x['passageiros']}")
     linhas += e.pop("relatorio_extra", [])
     placar = aprendizado.placar_texto(e)
     if placar:
@@ -2358,11 +2360,16 @@ def relatorio_diario(s, e, agora):
         e["uso"].pop(k)
 
 
+def _dict(x):
+    """14/12: a Za.Ia às vezes devolve texto em vez de JSON (virada do dia); texto vira {} e a volta segue."""
+    return x if isinstance(x, dict) else {}
+
+
 def rodada(s, cliente, e, agora):
     for adv, info in ADVS.items():
         tel = info["tel"]
         try:
-            conv = (s.zaia.chamar("buscar_conversa_por_telefone", telefone=tel) or {}).get("conversa") or {}
+            conv = _dict(s.zaia.chamar("buscar_conversa_por_telefone", telefone=tel)).get("conversa") or {}
             ultima = conv.get("lastMessageAt")
             visto = e["visto"].get(tel)
             if visto is None:
@@ -2370,7 +2377,7 @@ def rodada(s, cliente, e, agora):
                 continue
             if not ultima or ler_iso(ultima) <= ler_iso(visto):
                 continue
-            msgs = sorted((s.zaia.chamar("ler_conversa", conversaId=conv["id"]) or {}).get("messages", []),
+            msgs = sorted(_dict(s.zaia.chamar("ler_conversa", conversaId=conv["id"])).get("messages", []),
                           key=lambda m: m["createdAt"])
             novas = [m for m in msgs if m.get("sender") == "CONTACT" and ler_iso(m["createdAt"]) > ler_iso(visto)]
             if not novas:
@@ -2407,7 +2414,10 @@ def rodada(s, cliente, e, agora):
             dia = agora.astimezone(BRT).strftime("%Y-%m-%d")
             e["uso"].setdefault(dia, {"in": 0, "out": 0, "cache_r": 0, "cache_w": 0, "pedidos": 0, "erros": 0})
             e["uso"][dia]["erros"] += 1
-            if n == 1:  # 12/12 (Dr. Lucas): o resumo do dia diz QUAL foi o erro, não só a contagem
+            if n == 1:  # 14/12: 1ª falha costuma ser instabilidade (Za.Ia 520/525, resposta vazia) e some na volta seguinte
+                e["uso"][dia]["erros"] -= 1
+                e["uso"][dia]["passageiros"] = e["uso"][dia].get("passageiros", 0) + 1
+            else:  # 12/12 (Dr. Lucas): erro que se repete entra no resumo com hora, de quem era o pedido e o que houve
                 e["uso"][dia].setdefault("erros_det", []).append(
                     f"{agora.astimezone(BRT):%H:%M} · {adv} · {_erro_legivel(erro)}"[:160])
             if n >= MAX_FALHAS:

@@ -343,6 +343,11 @@ class MCP:
         if self.nome.startswith("EasyJur"):  # 09/12: descrição em parágrafos e tópicos, nunca uma linha só
             import texto_html
             texto_html.ajustar(ferramenta, args)
+            # 14/12 (caso Andressa 💖): o EasyJur quebra ("'latin-1' codec can't encode") com emoji no nome
+            # buscado ou cadastrado. Nome e filtros de busca saem só com letras, números e acentos.
+            for k in [k for k, v in args.items() if isinstance(v, str)]:
+                if k in ("nome", "apelido") or (ferramenta.startswith("list_") and k not in ("descricao",)):
+                    args[k] = nome_sem_emoji(args[k]) or args[k]
         if self.nome == "Za.Ia":  # nada sai como "*Automação*:": Annie por regra, advogado só com o sim dele (07/12)
             import assinatura_envio
             desvio = assinatura_envio.ajustar(ferramenta, args)
@@ -373,8 +378,14 @@ class MCP:
                 return self._chamar_uma_vez(ferramenta, args)
             except RuntimeError as e:
                 m = RE_LIMITE_ZAIA.search(str(e))
-                if not m or tentativa == 2:
+                instavel = re.search(r"HTTP (50[234]|52\d)\b", str(e))  # 14/12: Cloudflare da Za.Ia (520/525) some em segundos
+                if not (m or instavel) or tentativa == 2:
                     raise
+                if instavel:
+                    log(f"Za.Ia: instabilidade ({instavel.group(0)}) em {ferramenta}, tento de novo em 8 s")
+                    import time
+                    time.sleep(8)
+                    continue
                 espera = min(int(m.group(1)) + 2, 65)
                 log(f"Za.Ia: limite por minuto em {ferramenta}, espero {espera} s e tento de novo")
                 import time
@@ -1439,6 +1450,12 @@ def descricao_atendimento(nome, tel, area, origem, resumo, link="", presencial=F
               f"<p><b>O CASO</b><br>{_html(resumo)}</p>",
               f"<p><b>ORIGEM</b><br>Agendada automaticamente ({_html(origem)}).</p>"]
     return "".join(blocos)
+
+
+def nome_sem_emoji(texto):
+    """Tira emoji e símbolos fora do latin-1 (o EasyJur não aceita); mantém letras acentuadas e números."""
+    limpo = "".join(c for c in str(texto or "") if ord(c) < 256 and (c.isalnum() or c in " .,'-&/()@_"))
+    return re.sub(r"\s+", " ", limpo).strip()
 
 
 def pessoa_do_lead(ej, nome, tel):
