@@ -354,6 +354,27 @@ function pAcharPasta2(texto, pastas) {
   return melhor && !empate ? { p: melhor, como: 'nome e sobrenome' } : null;
 }
 
+/** Como pAcharPasta, mas só responde se o texto casar com UMA pasta (conversa do Claude que cita dois clientes
+ * não é de nenhum). */
+function pAcharUnica(texto, pastas) {
+  var alvo = {}, achadas = [];
+  pPalavras(texto).forEach(function (w) { alvo[w] = 1; });
+  pastas.forEach(function (p) {
+    var ok = p.partes.some(function (parte) {
+      return !(parte.length === 1 && parte[0].length < 6) && parte.every(function (w) { return alvo[w]; });
+    });
+    if (ok) achadas.push(p);
+  });
+  return achadas.length === 1 ? achadas[0] : null;
+}
+
+/** Nome da pessoa como está no EasyJur ('Lucas Seoane' -> responsável da agenda que tem essas palavras). */
+function pNomeAdv(nome, advs) {
+  var w = pPalavras(nome || '');
+  var ach = Object.keys(advs).filter(function (a) { var x = pPalavras(a); return w.length && w.every(function (y) { return x.indexOf(y) >= 0; }); });
+  return ach.length === 1 ? ach[0] : String(nome || '');
+}
+
 var P_ACHADAS = {};
 /** Pasta de um cliente pelo nome: aba Ajustes de pasta primeiro, depois as duas buscas automáticas. */
 function pPastaDe(nome, pastas, porId, ajustes) {
@@ -420,7 +441,7 @@ function painelGravarEasyjur(prazos, clientes, extras) {
  * vencidos, publicacoes, protocolo, semana). Cada parte troca inteira a aba oculta "_ctrl_<parte>"; a aba "_ctrl_em"
  * guarda quando cada parte foi gravada. O site do painel lê essas abas na seção Controladoria.
  */
-var CTRL_PARTES = ['prazos', 'vencidos', 'publicacoes', 'protocolo', 'semana'];
+var CTRL_PARTES = ['prazos', 'vencidos', 'publicacoes', 'protocolo', 'semana', 'computador'];  // computador: tempo_computador.py (15/12)
 function painelGravarControladoria(parte, colunas, linhas) {
   if (CTRL_PARTES.indexOf(parte) < 0) return { ok: false, erro: 'parte desconhecida' };
   colunas = colunas || [];
@@ -643,6 +664,17 @@ function pTimesheet(pastas, porId, ajustes, arqs) {
       pessoa: em && em !== escritorio && equipe[em] ? equipe[em].nome : '', usada: false });
   });
 
+  // tempo medido no computador (tempo_computador.py, 15/12/2026): Word, PDF, pasta, PJe, EasyJur e conversas do Claude.
+  // Vira sessão da pasta do cliente só quando o texto aponta UM cliente; o resto é trabalho geral e não entra.
+  var advs = {};
+  agenda.forEach(function (it) { if (it['advogado']) advs[it['advogado']] = 1; });
+  pLerTabela('_ctrl_computador').forEach(function (c) {
+    var min = Number(c['minutos']) || 0, pa = min > 0 ? pAcharUnica(String(c['texto'] || ''), pastas) : null;
+    if (!pa) return;
+    (sess[pa.id] = sess[pa.id] || []).push({ dia: String(c['dia']).slice(0, 10), min: min, arquivo: c['origem'],
+      ini: String(c['inicio'] || ''), fim: String(c['fim'] || ''), pessoa: pNomeAdv(c['pessoa'], advs), usada: false });
+  });
+
   // itens concluídos: janela, pasta e categoria
   var itens = agenda.filter(function (it) { return /^\d{4}-/.test(String(it['conclusao'])); }).map(function (it) {
     var nome = it['nome_cliente'] || nomeCli[String(it['id_cliente'])] || '';
@@ -683,7 +715,7 @@ function pTimesheet(pastas, porId, ajustes, arqs) {
     });
     var fonte, partes, inf = ej[String(it['id'])];
     if (medido > 0) {
-      fonte = 'medido no Drive';
+      fonte = 'medido (Drive/computador)';
       partes = Object.keys(porPessoa).filter(function (p) { return porPessoa[p] > 0; })
         .map(function (p) { return [p, porPessoa[p], pResumoSessoes(sessDe[p])]; });
     } else if (inf) {
@@ -719,7 +751,7 @@ function pTimesheet(pastas, porId, ajustes, arqs) {
   Object.keys(porPasta).forEach(function (k) {
     var g = porPasta[k], pa = porId[g.pid], cl = cliDaPasta[g.pid] || [pa ? pa.nome : '', ''];
     linhas.push([pData(g.dia), g.pessoa || 'sem responsável (conta do escritório)', cl[0], cl[1], '', 'DRIVE',
-      'trabalho na pasta sem prazo ou tarefa concluída no EasyJur', 'cliente', g.min, 'medido no Drive', '', '', '', '',
+      'trabalho na pasta sem prazo ou tarefa concluída no EasyJur', 'cliente', g.min, 'medido (Drive/computador)', '', '', '', '',
       pa ? pa.nome : ''].concat(pResumoSessoes(g.sess), ['']));
   });
   linhas.sort(function (a, b) { return b[0] - a[0]; });

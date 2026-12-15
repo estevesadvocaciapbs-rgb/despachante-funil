@@ -63,7 +63,7 @@ ctx.pTimesheet([pasta], { P1: pasta }, {}, arqs);
 const ts = escritas['Timesheet'];
 const por = id => ts.filter(l => l[13] === String(id));
 igual(por(1).map(l => [l[1], l[8], l[9], l[10]]).sort(),
-  [['Ana Inventada Lima', 40, 'medido no Drive', 'sim'], ['Beatriz Inventada Souza', 20, 'medido no Drive', 'sim']]);
+  [['Ana Inventada Lima', 40, 'medido (Drive/computador)', 'sim'], ['Beatriz Inventada Souza', 20, 'medido (Drive/computador)', 'sim']]);
 igual(por(2).map(l => [l[8], l[9]]), [[90, 'duração da agenda']]);
 igual(por(3).map(l => [l[8], l[9]]), [[120, 'lançado no timesheet do EasyJur']]);
 const anaReplica = por(1).find(l => l[1] === 'Ana Inventada Lima');
@@ -74,6 +74,18 @@ assert.strictEqual(por(5)[0][7], 'corrigir (prazo sem cliente)');
 assert.strictEqual(por(6).length, 0);
 const solta = ts.filter(l => l[5] === 'DRIVE');
 igual(solta.map(l => [l[8], l[2], l[3]]), [[30, 'Cliente Teste da Silva', '900']]);
+
+// tempo do computador (15/12): Word da réplica conta para a Ana; conversa do Claude que cita 2 clientes não conta
+const outra = { id: 'P2', nome: 'Outro Cliente Inventado', area: 'CIVEL' };
+outra.partes = ctx.pPartes(outra.nome);
+tabela('_ctrl_computador', [
+  { dia: '2026-11-07', inicio: '10:00', fim: '10:25', minutos: '25', origem: 'Word', pessoa: 'Ana Lima', texto: 'Réplica - Cliente Teste x Empresa v3' },
+  { dia: '2026-11-07', inicio: '11:00', fim: '11:30', minutos: '30', origem: 'Claude', pessoa: 'Ana Lima', texto: 'Cliente Teste e Outro Cliente Inventado' }]);
+ctx.pTimesheet([pasta, outra], { P1: pasta, P2: outra }, {}, arqs);
+igual(escritas['Timesheet'].filter(l => l[13] === '1').map(l => [l[1], l[8]]).sort(),
+  [['Ana Inventada Lima', 65], ['Beatriz Inventada Souza', 20]]);
+tabela('_ctrl_computador', []);
+ctx.pTimesheet([pasta], { P1: pasta }, {}, arqs);
 
 tabela('_andamentos_easyjur', [{ id_pessoa: '900', andamentos: '30', andamentos_12m: '6' }]);
 ctx.pLerConversas = () => [{ id_pessoa_easyjur: '900', msgs_cliente: 4, msgs_equipe: 2, msgs_annie: 1 },
