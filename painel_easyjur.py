@@ -97,6 +97,17 @@ def agenda_concluida(ej):
     return lista
 
 
+def agenda_aberta(ej):
+    """Itens em aberto na agenda (16/12): dizem se o cliente tem algo marcado e, portanto, não está parado."""
+    lista = []
+    for a in _todas(ej, "list_agenda", status="A"):
+        if (a.get("tipo") or "") in FORA_TIMESHEET or not a.get("cliente"):
+            continue
+        lista.append({"id": a.get("id"), "tipo": a.get("tipo") or "", "id_cliente": a.get("cliente") or "",
+                      "data": a.get("data") or "", "fatal": a.get("data_fim") or a.get("data") or ""})
+    return lista
+
+
 def receitas_pagas(ej):
     lista = []
     for r in _todas(ej, "list_receitas", status="P"):
@@ -162,7 +173,7 @@ def rodada(ej, ponte=ponte_padrao, agora=None, gravar=True):
     hoje = (agora or datetime.now(timezone.utc)).astimezone(BRT).date()
     pz, cl = prazos(ej, hoje), clientes_ativos(ej)
     extras = {"equipe": equipe(ej), "agenda": agenda_concluida(ej), "receitas": receitas_pagas(ej),
-              "repasses": repasses(ej), "timesheets": timesheets(ej)}
+              "repasses": repasses(ej), "timesheets": timesheets(ej), "abertos": agenda_aberta(ej)}
     abertos = sum(1 for p in pz if p["status"] not in ("C", "S"))
     _log(f"{len(pz)} prazo(s) entre {hoje - timedelta(days=JANELA_DIAS):%d/%m} e "
          f"{hoje + timedelta(days=JANELA_DIAS):%d/%m} ({abertos} em aberto); {len(cl)} cliente(s) com processo ativo")

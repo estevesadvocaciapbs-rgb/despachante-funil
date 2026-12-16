@@ -86,9 +86,11 @@ function dados(ficha) {
     return [sTexto(l[0]), l[1], l[2], l[3], l[4], l[5], l[6], l[7], l[8], l[9], l[10], sTexto(l[11]), sTexto(l[12]),
       String(l[13] || ''), String(l[14] || '')];
   });
-  // Parados: cliente, área, último trabalho, dias, processos ativos, última conversa, pasta
+  // Parados (regra de 16/12): cliente, área, última ação, dias sem ação, processos ativos, última conversa, pasta,
+  // situação (parado/aguardando), próximo item em aberto, movimentações 12 meses, de onde vem a última ação, id
   var parados = sAba(pl, 'Clientes parados').map(function (l) {
-    return [l[0], l[1], String(sTexto(l[2])), l[3], l[4], sTexto(l[5]), l[6]];
+    return [l[0], l[1], String(sTexto(l[2])), l[3], l[4], sTexto(l[5]), l[6], String(l[7] || 'parado'), String(l[8] || ''),
+      l[9] === '' || l[9] == null ? '' : Number(l[9]), String(l[10] || ''), String(l[11] || '')];
   });
   // Conversas: data, nome, tipo, total msgs, sem resposta, quem respondeu, 1ª msg, última msg (telefone fica de fora)
   var conversas = sAba(pl, 'Conversas (WhatsApp)').map(function (l) {

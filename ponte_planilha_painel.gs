@@ -29,7 +29,7 @@ var PAINEL_ID = '';
 var PAINEL_DIAS_DIARIO = 3;      // cada rodada refaz os 3 últimos dias (pega edição tardia sem duplicar)
 var PAINEL_GAP_MIN = 30;         // pausa que fecha uma sessão de edição (decisão de 27/11: menos de 30 min)
 var PAINEL_MIN_SESSAO = 5;       // minutos mínimos de uma sessão (uma versão só não tem duração no Drive)
-var PAINEL_PARADO_DIAS = 7;
+var PAINEL_PARADO_DIAS = 30;     // 16/12: sem ação do escritório há mais de 30 dias e nada em aberto = parado
 var PAINEL_RAIZES = {            // pasta-raiz -> como achar o cliente no caminho
   '12fAiFgU-TracmvfpMvoDGJ6QVqqMOiBw': 'processos',   // Processos › ÁREA › Cliente
   '1x8EkMbdFFHt8Bl4uF-QRHxi8t9jfbYH8': 'whatsapp',    // Mídias - Whatsapp › telefone (salvo pela Za.Ia)
@@ -414,7 +414,8 @@ function painelGravarEasyjur(prazos, clientes, extras) {
   var total = 0;
   [['_prazos_easyjur', prazos], ['_clientes_easyjur', clientes], ['_equipe_easyjur', extras.equipe],
     ['_agenda_easyjur', extras.agenda], ['_receitas_easyjur', extras.receitas],
-    ['_repasses_easyjur', extras.repasses], ['_timesheet_easyjur', extras.timesheets], ['_andamentos_easyjur', extras.andamentos]].forEach(function (par, i) {
+    ['_repasses_easyjur', extras.repasses], ['_timesheet_easyjur', extras.timesheets], ['_andamentos_easyjur', extras.andamentos],
+    ['_abertos_easyjur', extras.abertos]].forEach(function (par, i) {
     if (i > 1) total += (par[1] || []).length;
     var linhas = par[1] || [];
     if (!linhas.length) return;
@@ -525,22 +526,45 @@ function painelMontar() {
       [[1, 'dd/MM/yyyy'], [3, '@'], [5, '@']]);
   } catch (e) { Logger.log('planilha das conversas não lida: ' + e); }
 
-  // Clientes parados: com processo ativo ou com trabalho registrado, sem trabalho da equipe há mais de 7 dias
-  var inicio = arqs.length ? arqs.reduce(function (m, a) { var d = new Date(a['data']); return d < m ? d : m; },
-    new Date()) : hoje;
-  var parados = [];
-  pastas.forEach(function (p) {
-    var u = ultimo[p.id], at = ativos[p.id];
-    if (!at && !u) return;
-    var dias = u ? Math.round((hoje - pData(pDia(u))) / 864e5) : null;
-    if (dias !== null && dias <= PAINEL_PARADO_DIAS) return;
-    var c = at && conversa[String(at.id_pessoa)];
-    parados.push([p.nome, p.area, u || 'antes de ' + Utilities.formatDate(inicio, FUSO, 'dd/MM/yyyy'),
-      dias === null ? '' : dias, at ? at.processos : 0, c || '', p.link]);
+  // Clientes parados (regra de 16/12, pedido do Dr. Lucas). Antes: qualquer pasta sem arquivo novo em 7 dias (107 de 107).
+  // Agora, para cada cliente com processo ativo no EasyJur:
+  //   última ação do escritório = item concluído no EasyJur (prazo, tarefa, audiência, reunião...) ou arquivo da equipe na pasta;
+  //   "parado" = nada disso há mais de PAINEL_PARADO_DIAS e nenhum item em aberto marcado no EasyJur;
+  //   "aguardando" = sem ação recente, mas com prazo/audiência/tarefa em aberto (não conta como parado).
+  // Movimentações do processo nos últimos 12 meses vão junto (0 = processo sem andamento no tribunal: pede impulso).
+  var acaoEj = {}, abertos = {}, mov12 = {};
+  pLerTabela('_agenda_easyjur').forEach(function (a) {
+    var k = String(a['id_cliente'] || ''), d = String(a['conclusao'] || a['data'] || '').slice(0, 10);
+    if (k && d && (!acaoEj[k] || d > acaoEj[k])) acaoEj[k] = d;
   });
-  parados.sort(function (a, b) { return (b[3] === '' ? 9999 : b[3]) - (a[3] === '' ? 9999 : a[3]); });
-  pEscrever('Clientes parados', ['cliente (pasta)', 'área', 'último trabalho da equipe', 'dias parado',
-    'processos ativos', 'última conversa WhatsApp', 'pasta'], parados, [[6, 'dd/MM/yyyy']]);
+  pLerTabela('_abertos_easyjur').forEach(function (a) {
+    var k = String(a['id_cliente'] || ''), d = String(a['fatal'] || a['data'] || '').slice(0, 10);
+    if (!k) return;
+    var x = abertos[k] || (abertos[k] = { n: 0, prox: '', tipo: '' });
+    x.n++;
+    if (d && (!x.prox || d < x.prox)) { x.prox = d; x.tipo = String(a['tipo'] || ''); }
+  });
+  pLerTabela('_andamentos_easyjur').forEach(function (a) { mov12[String(a['id_pessoa'])] = Number(a['andamentos_12m']) || 0; });
+  var parados = [], hojeTxt = pDia(hoje);
+  pLerTabela('_clientes_easyjur').forEach(function (c) {
+    var id = String(c['id_pessoa']), r = pPastaDe(c['nome'], pastas, porId, ajustes), p = r && r.p;
+    var dEj = acaoEj[id] || '', dDr = p && ultimo[p.id] ? pDia(ultimo[p.id]) : '';
+    var ult = dEj > dDr ? dEj : dDr, onde = !ult ? '' : (ult === dEj ? 'EasyJur' : 'pasta no Drive');
+    var dias = ult ? Math.round((hoje - pData(ult)) / 864e5) : '';
+    if (dias !== '' && dias <= PAINEL_PARADO_DIAS) return;
+    var ab = abertos[id], sit = ab && ab.n ? 'aguardando' : 'parado';
+    var prox = ab && ab.prox ? ab.prox.split('-').reverse().join('/') + ' · ' + String(ab.tipo).toLowerCase() +
+      (ab.prox < hojeTxt ? ' (vencido)' : '') + (ab.n > 1 ? ' · ' + ab.n + ' em aberto' : '') : '';
+    var cv = conversa[id];
+    parados.push([c['nome'], p ? p.area : '', ult ? pData(ult) : 'sem registro', dias, Number(c['processos']) || 0, cv || '',
+      p ? p.link : '', sit, prox, id in mov12 ? mov12[id] : '', onde, id]);
+  });
+  parados.sort(function (a, b) { return (a[7] === b[7] ? 0 : a[7] === 'parado' ? -1 : 1) ||
+    (b[3] === '' ? 9999 : b[3]) - (a[3] === '' ? 9999 : a[3]); });
+  pEscrever('Clientes parados', ['cliente (EasyJur)', 'área', 'última ação do escritório', 'dias sem ação',
+    'processos ativos', 'última conversa WhatsApp', 'pasta', 'situação', 'próximo item em aberto',
+    'movimentações no tribunal (12 meses)', 'de onde vem a última ação', 'id_cliente'], parados,
+    [[3, 'dd/MM/yyyy'], [6, 'dd/MM/yyyy']]);
 
   // Prazos da semana x documento novo na pasta
   var linhas = [];

@@ -370,7 +370,7 @@ function geral(){
   var venc=pz.filter(function(s){return s.g==='vencido'||s.g==='hoje';}).length, abertos=pz.filter(function(s){return /vencido|hoje|proximo|folga/.test(s.g);}).length;
   var ra=(D.rendAdv||[]).filter(function(r){return ADVS.indexOf(adv(r[RA.pessoa]))>=0 && okAdv(r[RA.pessoa]);});
   var atrib12=soma(ra,function(r){return r[RA.atrib12];}), ent12=soma(ra,function(r){return r[RA.prazos]+r[RA.aud]+r[RA.outras];});
-  var parados=D.parados.filter(function(p){return okBusca(p[0]);});
+  var parados=soParados().filter(function(p){return okBusca(p[0]);});
   var C=D.ctrl||{}, vcCtrl=(C.vencidos||[]).filter(function(l){return okAdv(l[1]);}).length, pubCtrl=(C.publicacoes||[]).filter(function(l){return okAdv(l[0]);}).length;
   var q=[];
   if(vcCtrl) q.push(ins('crit','Vencidos em aberto', '<b>'+num(vcCtrl)+'</b> prazo(s) com o fatal já passado e ainda abertos no EasyJur.', 'ctrl'));
@@ -378,7 +378,7 @@ function geral(){
   if(pubCtrl) q.push(ins('warn','Publicações paradas', '<b>'+num(pubCtrl)+'</b> publicação(ões) há mais de 24 h sem leitura, prazo ou tarefa.', 'ctrl'));
   var semPr=pz.filter(function(s){return s.g==='semprova';}).length;
   if(semPr) q.push(ins('warn','Concluídos sem documento', '<b>'+num(semPr)+'</b> prazo(s) baixados no EasyJur sem peça nova na pasta do cliente.', 'prazos'));
-  if(parados.length) q.push(ins('warn','Clientes parados', '<b>'+num(parados.length)+'</b> cliente(s) com processo ativo e sem trabalho há mais de 7 dias.', 'parados'));
+  if(parados.length) q.push(ins('warn','Clientes parados', '<b>'+num(parados.length)+'</b> cliente(s) com processo ativo, sem ação há mais de 30 dias e nada marcado no EasyJur.', 'parados'));
   var cliT=porChave(L.filter(function(l){return l[T.cat]==='cliente';}),function(l){return l[T.cliente];},function(l){return l[T.min];});
   if(cliT[0]) q.push(ins('neu','Quem mais tomou tempo', '<b>'+esc(cliT[0].k)+'</b> levou '+fmtH(cliT[0].v)+' '+periodoTxt()+'.', 'clientes'));
   var hoje=hojeISO(), semResp=D.conversas.filter(function(c){return c[0]===hoje && /sim|true/i.test(String(c[4]));}).length;
@@ -399,7 +399,7 @@ function geral(){
     kpi('Honorários atribuídos', brl(atrib12), 'últimos 12 meses'+(F.adv?' · '+F.adv:' · advogados'), {ir:'equipe', cor:'var(--good)'})+
     kpi('R$ por entrega', ent12?brl(atrib12/ent12):'—', 'honorários ÷ entregas, 12 meses', {ir:'equipe', cor:'var(--a4)'})+
     kpi('Prazos em aberto', num(abertos), '<span style="color:var(--crit-ink)">'+num(venc)+' vencem hoje ou venceram</span>', {ir:'prazos', cor:'var(--crit)'})+
-    kpi('Clientes parados', num(parados.length), 'mais de 7 dias sem trabalho', {ir:'parados', cor:'var(--warn)'})+
+    kpi('Clientes parados', num(parados.length), '30+ dias sem ação e nada marcado', {ir:'parados', cor:'var(--warn)'})+
   '</div>'+
   '<h2 class="sec-t">O que pede atenção <small>clique num cartão para ver os detalhes</small></h2><div class="grid tres" id="atencao">'+(q.join('')||'<div class="vazio">Nada fora do normal.</div>')+'</div>'+
   '<div class="grid dois" style="margin-top:16px">'+
@@ -567,9 +567,9 @@ function clienteDetalhe(nome){
   var palavras=norm(nome.split(' - ')[0].split(' x ')[0]).split(/\s+/).filter(function(w){return w.length>2;}).slice(0,2);
   var casa=function(t){ t=norm(t); return palavras.length && palavras.every(function(w){return t.indexOf(w)>=0;}); };
   var pz=D.prazos.filter(function(p){return casa(p[P.cli]);}), conv=D.conversas.filter(function(c){return casa(c[1]);});
-  var parado=D.parados.filter(function(p){return casa(p[0]);})[0];
+  var parado=soParados().filter(function(p){return casa(p[0]);})[0];
   return '<button class="voltar" id="voltar">← todos os clientes</button>'+
-    '<div class="card" style="margin-bottom:16px"><h2 style="font-size:19px">'+esc(nome)+'</h2><p class="nota">'+(rc&&rc[RC.quem]?'Trabalharam: '+esc(rc[RC.quem]):'')+(parado?' · '+st('warn','parado há mais de 7 dias'):'')+'</p>'+
+    '<div class="card" style="margin-bottom:16px"><h2 style="font-size:19px">'+esc(nome)+'</h2><p class="nota">'+(rc&&rc[RC.quem]?'Trabalharam: '+esc(rc[RC.quem]):'')+(parado?' · '+st('warn','parado: 30+ dias sem ação'):'')+'</p>'+
     '<div class="grid kpis">'+kpi('Honorários recebidos',brl(rc?rc[RC.hon]:(r?r[R.hon]:0)))+kpi('Líquido para o escritório',brl(rc?rc[RC.liq]:0))+kpi('R$ por entrega',rc&&rc[RC.porEnt]?brl(rc[RC.porEnt]):'—')+kpi('Caso anda há',rc&&rc[RC.meses]?num(rc[RC.meses])+' meses':'—')+
       kpi('Prazos e manifestações',num(r?r[R.prazos]:(rc?rc[RC.prazos]:0)))+kpi('Movimentações',num(r?r[R.mov]:0))+kpi('Conversas no WhatsApp',num(r?r[R.conv]:0))+kpi('Horas registradas',num(r?r[R.h]:0)+' h')+'</div></div>'+
     '<div class="grid dois">'+
@@ -583,15 +583,27 @@ function clienteDetalhe(nome){
 }
 
 /* ================= Parados e WhatsApp ================= */
+function soParados(){ return D.parados.filter(function(p){return p[7]!=='aguardando';}); }
 function parados(){
   if(!ORD.parados) ORD.parados={c:3,d:-1};
-  var L=D.parados.filter(function(p){return okBusca(p[0]);});
-  var faixa={'8 a 15 dias':0,'16 a 30 dias':0,'mais de 30 dias':0}; L.forEach(function(p){var d=Number(p[3])||31; faixa[d<=15?'8 a 15 dias':d<=30?'16 a 30 dias':'mais de 30 dias']++;});
-  return '<div class="grid kpis">'+kpi('Clientes parados',num(L.length),'processo ativo e nada há mais de 7 dias',{cor:'var(--warn)'})+kpi('Há mais de 30 dias',num(faixa['mais de 30 dias']),'pedem um contato',{cor:'var(--crit)'})+'</div>'+
-    '<div class="card" style="margin-top:16px"><h2>Há quanto tempo estão parados</h2><p class="nota">Pelo último arquivo da equipe na pasta do cliente.</p>'+pilha([{k:'8 a 15 dias',v:faixa['8 a 15 dias'],cor:'var(--warn)'},{k:'16 a 30 dias',v:faixa['16 a 30 dias'],cor:'var(--serious)'},{k:'mais de 30 dias',v:faixa['mais de 30 dias'],cor:'var(--crit)'}])+'</div>'+
-    '<div class="card" style="margin-top:16px"><h2>Lista</h2><p class="nota">Clique numa linha para abrir o cliente. O painel só mostra; quem manda mensagem é o retorno mensal.</p>'+
-    tabela('parados',[{t:'cliente'},{t:'área'},{t:'último trabalho'},{t:'dias parado',num:1},{t:'processos',num:1},{t:'última conversa'},{t:'pasta'}], L.map(function(p){ var dias=Number(p[3])||0;
-      return {cli:p[0], v:[p[0],p[1],p[2],dias||999,Number(p[4])||0,p[5],''], h:[esc(p[0]),esc(p[1]),esc(/^\d{4}-/.test(p[2])?br(p[2]):p[2]),dias?num(dias):'+30',num(p[4]),br(p[5])||'—',linkPasta(p[6])]}; }))+'</div>';
+  var Lt=D.parados.filter(function(p){return okBusca(p[0]);}), par=Lt.filter(function(p){return p[7]!=='aguardando';}), ag=Lt.filter(function(p){return p[7]==='aguardando';});
+  var sem=Lt.filter(function(p){return p[9]===0;});
+  var sel=SUB.parados||'parado', L= sel==='parado'?par : sel==='aguardando'?ag : sem;
+  var faixa={'1 a 2 meses':0,'2 a 6 meses':0,'mais de 6 meses ou sem registro':0}; par.forEach(function(p){var d=Number(p[3]); faixa[!d||d>180?'mais de 6 meses ou sem registro':d>60?'2 a 6 meses':'1 a 2 meses']++;});
+  var chip=function(k,t,n){return '<span class="chip'+(sel===k?' on':'')+'" data-par="'+k+'">'+t+' <b>'+num(n)+'</b></span>';};
+  return ajuda('Quando um cliente conta como parado', '<ul><li>Para cada cliente com processo ativo no EasyJur, o painel acha a <b>última ação do escritório</b>: o último prazo, tarefa, audiência ou reunião concluídos no EasyJur, ou o último arquivo da equipe na pasta do cliente no Drive (o que for mais recente).</li>'+
+      '<li><b>Parado</b>: nenhuma ação há mais de 30 dias <b>e nada em aberto</b> na agenda do EasyJur. É o caso que pode ter sido esquecido: vale abrir o processo e ver se falta alguma providência.</li>'+
+      '<li><b>Aguardando</b>: também sem ação há mais de 30 dias, mas com prazo, audiência ou tarefa marcada. É normal (esperando audiência, sentença, perícia) e não conta como parado.</li>'+
+      '<li><b>Sem movimentação no tribunal</b>: o processo não teve nenhum andamento nos últimos 12 meses. Pode pedir uma petição de impulso.</li></ul>', !localStorage.getItem('painelParadosVisto'))+
+    '<div class="grid kpis">'+kpi('Parados',num(par.length),'sem ação há 30+ dias e nada em aberto',{cor:'var(--crit)'})+kpi('Aguardando',num(ag.length),'sem ação recente, mas com algo marcado',{cor:'var(--s1)'})+
+      kpi('Sem movimentação no tribunal',num(sem.length),'nenhum andamento em 12 meses',{cor:'var(--warn)'})+'</div>'+
+    '<div class="card" style="margin-top:16px"><h2>Há quanto tempo os parados estão sem ação</h2><p class="nota">Só os parados (nada em aberto no EasyJur).</p>'+pilha([{k:'1 a 2 meses',v:faixa['1 a 2 meses'],cor:'var(--warn)'},{k:'2 a 6 meses',v:faixa['2 a 6 meses'],cor:'var(--serious)'},{k:'mais de 6 meses ou sem registro',v:faixa['mais de 6 meses ou sem registro'],cor:'var(--crit)'}])+'</div>'+
+    '<div class="card" style="margin-top:16px"><div class="chips">'+chip('parado','Parados',par.length)+chip('aguardando','Aguardando',ag.length)+chip('semmov','Sem movimentação no tribunal',sem.length)+'</div>'+
+    '<p class="nota">Clique numa linha para abrir o cliente. O painel só mostra; quem manda mensagem é o retorno mensal.</p>'+
+    tabela('parados',[{t:'cliente'},{t:'área'},{t:'última ação'},{t:'dias sem ação',num:1},{t:'próximo em aberto'},{t:'movimentações 12m',num:1},{t:'última conversa'},{t:'pasta'}], L.map(function(p){ var dias=p[3]===''?99999:Number(p[3]);
+      return {cli:p[0], v:[p[0],p[1],String(p[2]),dias,p[8],p[9]===''?-1:p[9],p[5],''], h:['<b>'+esc(p[0])+'</b>'+(p[4]>1?'<div class="det">'+num(p[4])+' processos ativos</div>':''),esc(p[1]),
+        (/^\d{4}-/.test(p[2])?br(p[2]):esc(p[2]))+(p[10]?'<div class="det">'+esc(p[10])+'</div>':''), p[3]===''?'<span class="det">sem registro</span>':num(p[3]),
+        p[8]?esc(p[8]):'<span class="det">nada marcado</span>', p[9]===''?'<span class="det">—</span>':(p[9]===0?st('warn','0'):num(p[9])), br(p[5])||'—', linkPasta(p[6])]}; }),{vazio:'Nenhum cliente nesta situação.'})+'</div>';
 }
 function whats(){
   var de=diaISO(Math.min(F.dias,60)-1), C=D.conversas.filter(function(c){return c[0]>=de && okBusca(c[1]);});
@@ -632,7 +644,7 @@ var SECOES=[
   {s:'comercial',t:'Comercial (SDR / fechador)',sub:'Custo da hora de quem capta e o retorno em leads e casos novos.',f:'p',fn:comercial},
   {s:'clientes',t:'Clientes e rentabilidade',sub:'Quanto cada caso rende e quanto trabalho dá.',f:'ab',fn:clientes},
   {g:'Relacionamento'},
-  {s:'parados',t:'Clientes parados',sub:'Clientes com processo ativo e sem trabalho da equipe há mais de 7 dias.',f:'b',fn:parados},
+  {s:'parados',t:'Clientes parados',sub:'Clientes com processo ativo, sem ação do escritório há mais de 30 dias e nada marcado no EasyJur.',f:'b',fn:parados},
   {s:'whats',t:'WhatsApp',sub:'Conversas do dia na Za.Ia: clientes, leads e respostas.',f:'pb',fn:whats},
   {g:'Conhecimento'},
   {s:'djen',t:'Teses do DJEN',sub:'O que ganha e o que perde nas sentenças publicadas, por área e tribunal.',f:'',fn:djen}];
@@ -668,6 +680,7 @@ document.addEventListener('click', function(e){
   t=e.target.closest('[data-fadv]'); if(t) return filtrarAdv(F.adv===t.dataset.fadv?'':t.dataset.fadv);
   t=e.target.closest('[data-sub]'); if(t){ SUB.ctrl=t.dataset.sub; return desenhar(); }
   t=e.target.closest('[data-pz]'); if(t){ SUB.prazos=t.dataset.pz; return desenhar(); }
+  t=e.target.closest('[data-par]'); if(t){ SUB.parados=t.dataset.par; return desenhar(); }
   t=e.target.closest('[data-mais]'); if(t){ LIM[t.dataset.mais]=(LIM[t.dataset.mais]||60)+100; return desenhar(); }
   t=e.target.closest('[data-ir]'); if(t) return ir(t.dataset.ir);
   if(e.target.id==='voltar') return ir('clientes');
@@ -676,7 +689,7 @@ document.addEventListener('click', function(e){
   t=e.target.closest('[data-cli]'); if(t) return ir('clientes', t.dataset.cli);
   t=e.target.closest('th[data-c]'); if(t){ var id=t.closest('table').dataset.tab, c=Number(t.dataset.c), o=ORD[id]; ORD[id]={c:c,d:o&&o.c===c?-o.d:1}; return desenhar(); }
 });
-document.addEventListener('toggle', function(e){ if(e.target.classList&&e.target.classList.contains('ajuda')&&SEC==='prazos'){ try{localStorage.setItem('painelPrazosVisto','1');}catch(x){} } }, true);
+document.addEventListener('toggle', function(e){ if(e.target.classList&&e.target.classList.contains('ajuda')&&(SEC==='prazos'||SEC==='parados')){ try{localStorage.setItem(SEC==='prazos'?'painelPrazosVisto':'painelParadosVisto','1');}catch(x){} } }, true);
 function filtrarAdv(a){ F.adv=a; document.querySelectorAll('#advs button').forEach(function(b){b.classList.toggle('on',b.dataset.adv===a);}); desenhar(); }
 var tBusca=null;
 document.addEventListener('input', function(e){ if(e.target.id==='busca'){ clearTimeout(tBusca); tBusca=setTimeout(function(){ F.q=e.target.value.trim(); if(CLIENTE!==null) CLIENTE=null; desenhar(); }, 200); } });
@@ -745,6 +758,7 @@ function iniciar(json){
   D.arquivos.sort(function(a,b){ return (b[A.data]+b[A.ini]).localeCompare(a[A.data]+a[A.ini]); });
   D.conversas.sort(function(a,b){ return String(b[0]+b[7]).localeCompare(String(a[0]+a[7])); });
   D.prazos.forEach(function(p){ while(p.length<15) p.push(''); });
+  D.parados.forEach(function(p){ while(p.length<12) p.push(''); if(!p[7]) p[7]='parado'; });
   document.getElementById('atualizado').innerHTML='Dados de '+esc(br(D.atualizado)+' às '+String(D.atualizado).slice(11,16));
   document.getElementById('lkPlanilha').href=D.planilha;
   montarMenu();
