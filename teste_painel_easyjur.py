@@ -20,6 +20,10 @@ class FakeEJ:
                               "nome_cliente": SEGREDO, "data_cadastro": "2026-11-01", "data_fim": "2026-11-10",
                               "data_conclusao": "2026-11-12", "descricao": "Réplica"},
                              {"id": 8, "tipo": "PARTICULAR", "descricao": "médico"}], "meta": {"total_pages": 1}}
+        if ferr == "list_agenda" and x.get("status") == "A":   # agenda em aberto (16/12): diz quem não está parado
+            return {"data": [{"id": 9, "tipo": "AUDIENCIA", "cliente": 900, "data": "2026-12-20"},
+                             {"id": 10, "tipo": "TAREFA", "cliente": None, "data": "2026-12-21"},
+                             {"id": 11, "tipo": "PARTICULAR", "cliente": 900}], "meta": {"total_pages": 1}}
         if ferr == "list_users":
             return {"data": [{"id": 11, "nome": "Adv Teste", "email": " Adv@Exemplo.com ", "tipo": "advogado"}]}
         if ferr == "list_receitas":
@@ -73,6 +77,7 @@ assert sorted((c["id_pessoa"], c["processos"]) for c in cl) == [("900", 2), ("90
 assert gravado["painel_easyjur"]["prazos"] == pz
 ex = gravado["painel_easyjur"]["extras"]
 assert [a["id"] for a in ex["agenda"]] == [7] and ex["agenda"][0]["fatal"] == "2026-11-10", ex["agenda"]
+assert [a["id"] for a in ex["abertos"]] == [9] and ex["abertos"][0]["fatal"] == "2026-12-20", ex["abertos"]
 assert ex["equipe"] == [{"id": 11, "nome": "Adv Teste", "email": "adv@exemplo.com", "tipo": "advogado"}]
 assert ex["receitas"][0]["valor"] == 2900 and ex["receitas"][0]["plano"].startswith("1.1.01")
 assert [(r["id"], r["grupo"], r["recebedor"], r["id_receita"]) for r in ex["repasses"]] == [(60, "associados", "Adv Teste", 50)]
