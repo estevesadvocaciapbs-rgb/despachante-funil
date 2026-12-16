@@ -353,7 +353,7 @@ function sitPrazo(p){
     return {g:'semprova', cls:'warn', t:'Concluído sem documento novo', x:quando+'. Nenhum arquivo novo na pasta do cliente: conferir se a peça foi protocolada.'};
   }
   var d=fatal? difDias(fatal,hoje) : null;
-  if(d!==null && d<0) return {g:'vencido', cls:'crit', t:'Vencido há '+(-d)+' dia(s)', x:'O fatal foi '+br(fatal)+' e o prazo segue aberto no EasyJur. Pode ser só falta de dar baixa.'};
+  if(d!==null && d<0) return {g:'vencido', cls:'crit', t:'Vencido há '+(-d)+' dia(s)', x:'O fatal foi '+br(fatal)+' e o prazo segue aberto no EasyJur.'+(novos?' A pasta do cliente já ganhou '+num(novos)+' arquivo(s): provavelmente foi feito e falta só dar baixa.':' Nenhum arquivo novo na pasta: conferir com quem é o responsável.')};
   if(d===0) return {g:'hoje', cls:'crit', t:'Vence hoje', x:'Fatal hoje'+(novos?'; já há documento novo na pasta.':'; ainda sem documento novo na pasta.')};
   var interno=interna && interna<hoje;
   if(d!==null && d<=3) return {g:'proximo', cls:'warn', t:'Vence em '+d+' dia(s)', x:'Fatal '+br(fatal)+(interno?'; a data interna ('+br(interna)+') já passou':'')+(novos?'; já há documento novo na pasta.':'.')};
