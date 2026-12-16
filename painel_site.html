@@ -3,126 +3,225 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel de Gestão · Esteves Advocacia</title>
 <style>
+/* Painel de Gestão v2 (16/12/2026): menu lateral, filtros globais (período, advogado, cliente), placar da
+   controladoria por advogado, prazos explicados, comercial, teses do DJEN e passo a passo do primeiro acesso. */
 :root{
   color-scheme:light;
-  --bg:#f4f3f0; --surface:#fcfcfb; --surface-2:#f0efec; --line:#e2e0da;
-  --text:#0b0b0b; --text-2:#52514e; --muted:#7a7873;
-  --s1:#2a78d6; --s1-soft:#cde2fb; --brand:#1d2b3a;
-  --good:#0ca30c; --warn:#fab219; --serious:#ec835a; --crit:#d03b3b;
-  --good-ink:#006300; --crit-ink:#a32323; --warn-ink:#7a5200;
+  --bg:#f3f2ee; --surface:#ffffff; --surface-2:#f2f1ed; --surface-3:#e9e7e1; --line:#e3e1da;
+  --text:#14161a; --text-2:#4f525a; --muted:#80838b;
+  --brand:#16232f; --brand-2:#22384b; --gold:#c9a45c;
+  --s1:#2a78d6; --s1-soft:#e3eefc;
+  --good:#1f9d55; --warn:#e3a008; --serious:#e07a3c; --crit:#d03b3b;
+  --good-ink:#13703c; --warn-ink:#8a5d00; --serious-ink:#a5491a; --crit-ink:#a32323;
+  --good-soft:#e5f5ec; --warn-soft:#fdf3d8; --crit-soft:#fbe7e7;
+  --a1:#2a78d6; --a2:#e07a1f; --a3:#159a8c; --a4:#8b5cc4; --a5:#7d8590;
+  --sombra:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.06);
 }
 @media (prefers-color-scheme:dark){
   :root{
     color-scheme:dark;
-    --bg:#121211; --surface:#1a1a19; --surface-2:#242422; --line:#33332f;
-    --text:#f0efec; --text-2:#c3c2b7; --muted:#9a998f;
-    --s1:#3987e5; --s1-soft:#1c3a5e; --brand:#0d1620;
-    --good-ink:#5fd35f; --crit-ink:#ff8a8a; --warn-ink:#fab219;
+    --bg:#101112; --surface:#1a1b1d; --surface-2:#222326; --surface-3:#2b2c30; --line:#303136;
+    --text:#f0efec; --text-2:#c3c2bb; --muted:#8f9098;
+    --brand:#0c1219; --brand-2:#17222d;
+    --s1:#4a90e8; --s1-soft:#1b3048;
+    --good-ink:#5fd38a; --warn-ink:#f2c14e; --serious-ink:#f2a27a; --crit-ink:#ff8a8a;
+    --good-soft:#163222; --warn-soft:#3a2f12; --crit-soft:#3d1c1c;
+    --a1:#4a90e8; --a2:#f08c35; --a3:#2bb3a4; --a4:#a47ddc; --a5:#8f9098;
+    --sombra:none;
   }
 }
 *{box-sizing:border-box}
-body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+html,body{margin:0}
+body{font:14px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:var(--bg);color:var(--text)}
 a{color:var(--s1);text-decoration:none} a:hover{text-decoration:underline}
-header{background:var(--brand);color:#fff;padding:14px 24px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
-header h1{font-size:17px;margin:0;font-weight:600;letter-spacing:.2px}
-header .sub{font-size:12px;opacity:.75}
-header .dir{margin-left:auto;font-size:12px;opacity:.8;text-align:right}
-nav{display:flex;gap:2px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--line);overflow-x:auto;position:sticky;top:0;z-index:5}
-nav button{border:0;background:none;color:var(--text-2);font:inherit;padding:12px 14px;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
-nav button.on{color:var(--text);border-bottom-color:var(--s1);font-weight:600}
-nav .badge{display:inline-block;min-width:18px;padding:0 5px;margin-left:5px;border-radius:9px;font-size:11px;line-height:18px;text-align:center;background:var(--crit);color:#fff}
-main{max-width:1280px;margin:0 auto;padding:18px 20px 60px}
-.filtros{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
-.filtros label{font-size:12px;color:var(--text-2)}
-select,input[type=search]{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
-input[type=search]{min-width:240px}
-.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
-.seg button{border:0;background:none;font:inherit;padding:7px 12px;color:var(--text-2);cursor:pointer}
+button{font:inherit}
+/* ---- estrutura ---- */
+#lado{position:fixed;inset:0 auto 0 0;width:232px;background:var(--brand);color:#e9edf2;display:flex;flex-direction:column;z-index:30}
+#lado .marca{padding:20px 20px 16px;border-bottom:1px solid rgba(255,255,255,.08)}
+#lado .marca b{display:block;font-size:16px;letter-spacing:.2px}
+#lado .marca span{font-size:12px;opacity:.65}
+#menu{flex:1;overflow:auto;padding:10px 10px}
+#menu .grupo{font-size:10.5px;text-transform:uppercase;letter-spacing:.8px;opacity:.45;margin:14px 10px 6px}
+#menu button{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;color:#cfd6de;text-align:left;padding:9px 10px;border-radius:8px;cursor:pointer;font-size:13.5px}
+#menu button svg{width:17px;height:17px;flex:none;opacity:.8}
+#menu button:hover{background:rgba(255,255,255,.06);color:#fff}
+#menu button.on{background:var(--brand-2);color:#fff;box-shadow:inset 3px 0 0 var(--gold)}
+#menu .badge{margin-left:auto;min-width:20px;padding:0 6px;border-radius:10px;font-size:11px;line-height:19px;text-align:center;background:var(--crit);color:#fff;font-weight:600}
+#lado .pe{padding:12px 16px 16px;border-top:1px solid rgba(255,255,255,.08);font-size:12px;color:#aab4bf}
+#lado .pe button,#lado .pe a{display:block;border:0;background:none;color:#dfe5ec;padding:5px 0;cursor:pointer;font-size:12.5px;text-align:left}
+#lado .pe .att{opacity:.7;margin-top:6px;line-height:1.4}
+#corpo{margin-left:232px;min-height:100vh}
+#topo{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:14px 28px 12px}
+#topo h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.2px}
+#topo .sub{font-size:12.5px;color:var(--text-2);margin-top:2px}
+#filtros{display:flex;gap:10px 16px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.fgrupo{display:flex;align-items:center;gap:8px}
+.fgrupo>label{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:none;padding:6px 11px;color:var(--text-2);cursor:pointer;font-size:13px;display:flex;align-items:center;gap:6px}
+.seg button+button{border-left:1px solid var(--line)}
 .seg button.on{background:var(--s1);color:#fff}
-.grid{display:grid;gap:14px}
-.kpis{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
-.dois{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
-.card h2{font-size:14px;margin:0 0 2px;font-weight:600}
-.card .nota{font-size:12px;color:var(--muted);margin:0 0 12px}
-.kpi .rot{font-size:12px;color:var(--text-2)}
-.kpi .val{font-size:28px;font-weight:650;margin-top:4px;font-variant-numeric:tabular-nums}
-.kpi .det{font-size:12px;color:var(--muted)}
-.kpi.clic{cursor:pointer} .kpi.clic:hover{border-color:var(--s1)}
-/* barras verticais */
-.colunas{display:flex;align-items:flex-end;gap:2px;height:180px;border-bottom:1px solid var(--line);position:relative}
-.colunas .c{flex:1;height:100%;display:flex;align-items:flex-end;cursor:default}
-.colunas .c i{display:block;width:100%;background:var(--s1);border-radius:4px 4px 0 0;min-height:0}
-.colunas .c:hover i{filter:brightness(1.15)}
-.eixo{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:4px}
-/* barras horizontais */
-.hb{display:grid;grid-template-columns:minmax(120px,38%) 1fr auto;gap:6px 10px;align-items:center;font-size:13px}
-.hb .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
-.hb .t{background:var(--surface-2);border-radius:4px;height:12px}
-.hb .t i{display:block;height:100%;background:var(--s1);border-radius:0 4px 4px 0}
-.hb .v{font-variant-numeric:tabular-nums;color:var(--text-2);text-align:right;min-width:40px}
-.hb .clic{cursor:pointer} .hb .clic:hover{color:var(--s1)}
-/* tabelas */
-.tab{width:100%;border-collapse:collapse;font-size:13px}
-.tab th{text-align:left;font-weight:600;color:var(--text-2);font-size:12px;border-bottom:1px solid var(--line);padding:8px;cursor:pointer;white-space:nowrap;position:sticky;top:0;background:var(--surface)}
-.tab td{border-bottom:1px solid var(--line);padding:8px;vertical-align:top}
-.tab tr.clic{cursor:pointer} .tab tr.clic:hover td{background:var(--surface-2)}
-.tab .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.rolar{max-height:620px;overflow:auto}
-.st{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;white-space:nowrap;padding:2px 8px;border-radius:10px;background:var(--surface-2)}
-.st::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
-.st.crit{color:var(--crit-ink)} .st.crit::before{background:var(--crit)}
-.st.warn{color:var(--warn-ink)} .st.warn::before{background:var(--warn)}
-.st.good{color:var(--good-ink)} .st.good::before{background:var(--good)}
-.st.neu{color:var(--text-2)} .st.neu::before{background:var(--muted)}
-.pill{display:inline-block;font-size:11px;padding:1px 7px;border-radius:9px;background:var(--surface-2);color:var(--text-2)}
-.aviso{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:8px;padding:10px 14px;font-size:13px;color:var(--text-2);margin-bottom:14px}
-.desc{color:var(--text-2);max-width:520px}
-.vazio{color:var(--muted);font-size:13px;padding:14px 0}
-#dica{position:fixed;pointer-events:none;background:var(--text);color:var(--surface);font-size:12px;padding:6px 9px;border-radius:6px;opacity:0;transition:opacity .1s;z-index:20;white-space:nowrap}
-#carregando{padding:80px 20px;text-align:center;color:var(--text-2)}
-#login{max-width:380px;margin:60px auto;flex-direction:column;gap:10px}
-#login input{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
-#login button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:10px;background:var(--s1);color:#fff;cursor:pointer}
-#login button:disabled{opacity:.6}
-.voltar{border:0;background:none;color:var(--s1);font:inherit;cursor:pointer;padding:0;margin-bottom:10px}
+.seg button .bol{width:8px;height:8px;border-radius:50%}
+.seg button.on .bol{box-shadow:0 0 0 2px #fff}
+input[type=search],select{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:6px 11px;font-size:13px}
+input[type=search]{width:230px}
+main{padding:20px 28px 70px;max-width:1440px}
 .secao{display:none} .secao.on{display:block}
-.sec-t{font-size:15px;margin:22px 0 10px;font-weight:650}
-.insg{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
-.ins{border-left:4px solid var(--muted);padding:12px 14px}
+/* ---- blocos ---- */
+.grid{display:grid;gap:14px}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}
+#cardsEquipe{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.dois{grid-template-columns:repeat(auto-fit,minmax(420px,1fr))}
+.tres{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:var(--sombra);min-width:0}
+.card h2{font-size:14.5px;margin:0;font-weight:650}
+.card .nota{font-size:12.5px;color:var(--muted);margin:3px 0 14px;max-width:900px}
+.cab{display:flex;align-items:flex-start;gap:12px;justify-content:space-between;flex-wrap:wrap}
+.span{grid-column:1/-1}
+.kpi{position:relative;overflow:hidden}
+.kpi .rot{font-size:12.5px;color:var(--text-2);display:flex;align-items:center;gap:6px}
+.kpi .val{font-size:28px;font-weight:680;margin-top:6px;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+.kpi .det{font-size:12px;color:var(--muted);margin-top:2px}
+.kpi .delta{font-size:12px;font-weight:600;margin-left:6px}
+.kpi .delta.sobe{color:var(--good-ink)} .kpi .delta.desce{color:var(--crit-ink)}
+.kpi.clic{cursor:pointer} .kpi.clic:hover{border-color:var(--s1)}
+.kpi .faixa{position:absolute;left:0;top:0;bottom:0;width:4px}
+.sec-t{font-size:15px;margin:26px 0 12px;font-weight:650;display:flex;align-items:center;gap:8px}
+.sec-t small{font-weight:400;color:var(--muted);font-size:12.5px}
+.ajuda{background:var(--s1-soft);border:1px solid color-mix(in srgb,var(--s1) 25%,transparent);border-radius:12px;padding:12px 16px;font-size:13px;color:var(--text);margin-bottom:16px;line-height:1.55}
+.ajuda summary{cursor:pointer;font-weight:600;list-style:none;display:flex;align-items:center;gap:8px}
+.ajuda summary::-webkit-details-marker{display:none}
+.ajuda summary::before{content:"?";display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--s1);color:#fff;font-size:11px;font-weight:700}
+.ajuda[open] summary{margin-bottom:8px}
+.ajuda ul{margin:6px 0 0;padding-left:18px} .ajuda li{margin:3px 0}
+/* ---- status ---- */
+.st{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;white-space:nowrap;padding:2px 9px;border-radius:10px;background:var(--surface-2);color:var(--text-2)}
+.st::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--muted);flex:none}
+.st.crit{color:var(--crit-ink);background:var(--crit-soft)} .st.crit::before{background:var(--crit)}
+.st.warn{color:var(--warn-ink);background:var(--warn-soft)} .st.warn::before{background:var(--warn)}
+.st.good{color:var(--good-ink);background:var(--good-soft)} .st.good::before{background:var(--good)}
+.st.neu::before{background:var(--s1)}
+.pill{display:inline-block;font-size:11.5px;padding:1px 8px;border-radius:9px;background:var(--surface-2);color:var(--text-2);white-space:nowrap}
+.adv{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.adv i{width:8px;height:8px;border-radius:50%;flex:none}
+.det{color:var(--muted);font-size:12px;margin-top:2px}
+.desc{color:var(--text-2);max-width:520px}
+.vazio{color:var(--muted);font-size:13px;padding:16px 0}
+/* ---- insights ---- */
+.ins{border-left:4px solid var(--muted);padding:14px 16px;cursor:default}
 .ins.crit{border-left-color:var(--crit)} .ins.warn{border-left-color:var(--warn)} .ins.good{border-left-color:var(--good)} .ins.neu{border-left-color:var(--s1)}
 .ins.clic{cursor:pointer} .ins.clic:hover{background:var(--surface-2)}
-.ins-t{margin-bottom:6px} .ins-x{font-size:14px;color:var(--text);line-height:1.5}
-.ins .st.neu{color:var(--text-2)}
-.pessoas{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
-.pessoa .p-n{font-weight:650;font-size:15px}
-.pessoa .p-v{font-size:26px;font-weight:650;margin:6px 0 10px;font-variant-numeric:tabular-nums}
-.pessoa .p-v span{font-size:12px;font-weight:400;color:var(--text-2);margin-left:6px}
-.pessoa .p-l{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:5px 0;border-top:1px solid var(--line)}
+.ins .x{font-size:13.5px;margin-top:8px;line-height:1.5}
+.ins .ir{font-size:12px;color:var(--s1);margin-top:8px}
+/* ---- gráficos ---- */
+.barras{display:flex;align-items:flex-end;gap:6px;height:200px;padding-top:8px;border-bottom:1px solid var(--line)}
+.barras .c{flex:1;height:100%;display:flex;flex-direction:column-reverse;gap:2px;cursor:default;min-width:0}
+.barras .c i{display:block;width:100%;min-height:0}
+.barras .c i:first-child{border-radius:0 0 0 0}
+.barras .c i:last-child{border-radius:4px 4px 0 0}
+.barras .c:hover i{filter:brightness(1.12)}
+.eixo{display:flex;gap:6px;font-size:11px;color:var(--muted);margin-top:5px}
+.eixo span{flex:1;text-align:center;white-space:nowrap;overflow:hidden}
+.legenda{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text-2);margin-top:10px}
+.legenda span{display:inline-flex;align-items:center;gap:6px}
+.legenda i{width:10px;height:10px;border-radius:3px}
+.hb{display:grid;grid-template-columns:minmax(110px,34%) 1fr auto;gap:8px 12px;align-items:center;font-size:13px}
+.hb .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hb .t{background:var(--surface-2);border-radius:5px;height:14px;overflow:hidden}
+.hb .t i{display:block;height:100%;border-radius:0 5px 5px 0}
+.hb .v{font-variant-numeric:tabular-nums;color:var(--text-2);text-align:right;min-width:54px}
+.hb .clic{cursor:pointer} .hb .clic:hover{color:var(--s1)}
+.pilha{display:flex;height:16px;border-radius:8px;overflow:hidden;gap:2px;background:var(--surface-2)}
+.pilha i{display:block;height:100%}
+/* ---- placar da controladoria ---- */
+.placar{width:100%;border-collapse:separate;border-spacing:0 6px;font-size:13px}
+.placar th{font-size:11.5px;color:var(--muted);font-weight:600;text-align:center;padding:0 6px 2px;white-space:nowrap}
+.placar th:first-child{text-align:left}
+.placar td{background:var(--surface-2);padding:10px 8px;text-align:center;font-variant-numeric:tabular-nums;font-weight:600}
+.placar td:first-child{border-radius:10px 0 0 10px;text-align:left;font-weight:650}
+.placar td:last-child{border-radius:0 10px 10px 0}
+.placar tr.clic{cursor:pointer} .placar tr.clic:hover td{background:var(--surface-3)}
+.placar tr.sel td{background:var(--s1-soft)}
+.placar .zero{color:var(--muted);font-weight:400}
+.placar .q{display:inline-block;min-width:30px;padding:2px 8px;border-radius:8px}
+.placar .q.crit{background:var(--crit-soft);color:var(--crit-ink)} .placar .q.warn{background:var(--warn-soft);color:var(--warn-ink)}
+/* ---- abas internas ---- */
+.abas{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:-4px 0 14px;overflow-x:auto}
+.abas button{border:0;background:none;padding:9px 12px;color:var(--text-2);cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;font-size:13px}
+.abas button.on{color:var(--text);border-bottom-color:var(--s1);font-weight:600}
+.abas .n{display:inline-block;margin-left:6px;padding:0 6px;border-radius:8px;background:var(--surface-2);font-size:11px;color:var(--text-2)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:16px;padding:4px 11px;font-size:12.5px;color:var(--text-2);cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.chip.on{border-color:var(--s1);background:var(--s1-soft);color:var(--text);font-weight:600}
+.chip b{font-weight:600}
+/* ---- tabelas ---- */
+.tab{width:100%;border-collapse:collapse;font-size:13px}
+.tab th{text-align:left;font-weight:600;color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.4px;border-bottom:1px solid var(--line);padding:9px 10px;cursor:pointer;white-space:nowrap;position:sticky;top:0;background:var(--surface);z-index:1}
+.tab td{border-bottom:1px solid var(--line);padding:10px;vertical-align:top}
+.tab tr:last-child td{border-bottom:0}
+.tab tr.clic{cursor:pointer} .tab tr.clic:hover td{background:var(--surface-2)}
+.tab .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rolar{max-height:640px;overflow:auto;border-radius:8px}
+.mais{border:0;background:none;color:var(--s1);cursor:pointer;padding:10px 0 0;font-size:13px}
+/* ---- pessoas ---- */
+.pessoa{border-top:4px solid var(--a5)}
+.pessoa .p-n{font-weight:650;font-size:15px;display:flex;justify-content:space-between;align-items:center}
+.pessoa .p-v{font-size:26px;font-weight:680;margin:8px 0 2px;font-variant-numeric:tabular-nums}
+.pessoa .p-s{font-size:12px;color:var(--muted);margin-bottom:10px}
+.pessoa .p-l{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:6px 0;border-top:1px solid var(--line)}
 .pessoa .p-l span{color:var(--text-2)} .pessoa .p-l b{font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
-.det{color:var(--text-2);font-size:12px}
-@media (max-width:640px){ main{padding:12px} .dois{grid-template-columns:1fr} input[type=search]{min-width:0;width:100%} header .dir{margin-left:0;text-align:left} .kpi .val{font-size:23px} }
+/* ---- outros ---- */
+#dica{position:fixed;pointer-events:none;background:var(--text);color:var(--surface);font-size:12px;padding:7px 10px;border-radius:7px;opacity:0;transition:opacity .1s;z-index:60;max-width:320px;line-height:1.4}
+#carregando{padding:120px 20px;text-align:center;color:var(--text-2)}
+#login{max-width:400px;margin:90px auto;display:flex;flex-direction:column;gap:10px}
+#login input{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:11px 12px}
+#login button{font-weight:600;border:0;border-radius:9px;padding:11px;background:var(--s1);color:#fff;cursor:pointer}
+#login button:disabled{opacity:.6}
+.voltar{border:0;background:none;color:var(--s1);cursor:pointer;padding:0;margin-bottom:12px}
+#djenQuadro{width:100%;height:calc(100vh - 150px);border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+/* ---- passo a passo ---- */
+#tourFoco{position:fixed;z-index:70;border-radius:12px;box-shadow:0 0 0 9999px rgba(8,12,18,.55);pointer-events:none;transition:all .25s ease;display:none;outline:2px solid var(--gold)}
+#tourCx{position:fixed;z-index:71;width:340px;max-width:calc(100vw - 24px);background:var(--surface);color:var(--text);border-radius:14px;padding:18px 18px 14px;box-shadow:0 12px 40px rgba(0,0,0,.3);display:none}
+#tourCx .tp{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+#tourCx h3{margin:4px 0 6px;font-size:16px}
+#tourCx p{margin:0;font-size:13.5px;line-height:1.55;color:var(--text-2)}
+#tourCx .bts{display:flex;justify-content:space-between;align-items:center;margin-top:14px}
+#tourCx .bts button{border:0;border-radius:8px;padding:7px 14px;cursor:pointer}
+#tourCx .ok{background:var(--s1);color:#fff;font-weight:600}
+#tourCx .vt{background:var(--surface-2);color:var(--text-2);margin-right:6px}
+#tourCx .pular{background:none;color:var(--muted);padding:7px 0}
+@media (max-width:900px){
+  #lado{position:static;width:auto;flex-direction:column}
+  #lado .marca{padding:12px 16px}
+  #menu{display:flex;overflow-x:auto;padding:6px}
+  #menu .grupo{display:none}
+  #menu button{width:auto;white-space:nowrap}
+  #lado .pe{display:flex;gap:14px;flex-wrap:wrap;padding:8px 16px}
+  #corpo{margin-left:0}
+  #topo,main{padding-left:14px;padding-right:14px}
+  .dois{grid-template-columns:1fr}
+  input[type=search]{width:100%}
+}
 </style>
 </head>
 <body>
-<header>
-  <div><h1>Painel de Gestão</h1><div class="sub">Esteves Advocacia · tempo, prazos e quanto vale a hora</div></div>
-  <div class="dir" id="topo"></div>
-</header>
-<nav id="menu" style="display:none">
-  <button data-s="geral" class="on">Resumo</button>
-  <button data-s="ctrl">Controladoria</button>
-  <button data-s="equipe">Equipe e valor da hora</button>
-  <button data-s="clientes">Clientes e rentabilidade</button>
-  <button data-s="prazos">Prazos</button>
-  <button data-s="parados">Clientes parados</button>
-  <button data-s="whats">WhatsApp</button>
-</nav>
-<main>
+<aside id="lado" style="display:none">
+  <div class="marca"><b>Painel de Gestão</b><span>Esteves Advocacia</span></div>
+  <nav id="menu"></nav>
+  <div class="pe">
+    <button id="btTour">▶ Como usar o painel</button>
+    <a id="lkPlanilha" href="#" target="_blank" rel="noopener">Abrir a planilha</a>
+    <button id="sair">Sair</button>
+    <div class="att" id="atualizado"></div>
+  </div>
+</aside>
+<div id="corpo">
   <div id="carregando">Carregando os dados do escritório…</div>
   <form id="login" style="display:none" class="card" autocomplete="on">
-    <h2 style="font-size:17px">Entrar no painel</h2>
+    <h2 style="font-size:18px">Entrar no painel</h2>
     <p class="nota">Digite a senha do painel. Ela fica guardada só neste aparelho.</p>
     <input type="text" name="username" value="painel" autocomplete="username" style="display:none">
     <input type="password" id="senha" autocomplete="current-password" placeholder="Senha do painel" required>
@@ -130,336 +229,530 @@ input[type=search]{min-width:240px}
     <p id="loginErro" class="nota" style="color:var(--crit-ink);margin-top:10px"></p>
   </form>
   <div id="app" style="display:none">
-    <div class="filtros" id="filtros">
-      <label>Período</label>
-      <div class="seg" id="periodo">
-        <button data-d="1">Hoje</button><button data-d="7">7 dias</button><button data-d="30" class="on">30 dias</button><button data-d="90">90 dias</button>
+    <header id="topo">
+      <h1 id="titulo"></h1><div class="sub" id="subtitulo"></div>
+      <div id="filtros">
+        <div class="fgrupo" id="fPeriodo"><label>Período</label>
+          <div class="seg" id="periodo"><button data-d="7">7 dias</button><button data-d="30" class="on">30 dias</button><button data-d="90">90 dias</button><button data-d="365">12 meses</button></div></div>
+        <div class="fgrupo" id="fAdv"><label>Advogado</label><div class="seg" id="advs"></div></div>
+        <div class="fgrupo" id="fBusca"><input type="search" id="busca" placeholder="Buscar cliente…"></div>
       </div>
-      <span id="origemCx" style="display:none"><label>Arquivos</label>
-      <select id="origem"><option value="equipe">Trabalho da equipe</option><option value="">Tudo (inclui WhatsApp automático e terceiros)</option></select></span>
-    </div>
-
-    <section class="secao on" id="s-geral"></section>
-    <section class="secao" id="s-ctrl"></section>
-    <section class="secao" id="s-prazos"></section>
-    <section class="secao" id="s-clientes"></section>
-    <section class="secao" id="s-parados"></section>
-    <section class="secao" id="s-equipe"></section>
-    <section class="secao" id="s-whats"></section>
+    </header>
+    <main>
+      <section class="secao" id="s-geral"></section>
+      <section class="secao" id="s-ctrl"></section>
+      <section class="secao" id="s-prazos"></section>
+      <section class="secao" id="s-equipe"></section>
+      <section class="secao" id="s-comercial"></section>
+      <section class="secao" id="s-clientes"></section>
+      <section class="secao" id="s-parados"></section>
+      <section class="secao" id="s-whats"></section>
+      <section class="secao" id="s-djen"></section>
+    </main>
   </div>
-</main>
+</div>
 <div id="dica"></div>
+<div id="tourFoco"></div>
+<div id="tourCx"><div class="tp" id="tourN"></div><h3 id="tourT"></h3><p id="tourX"></p>
+  <div class="bts"><button class="pular" id="tourPular">Pular</button><span><button class="vt" id="tourVolta">Voltar</button><button class="ok" id="tourVai">Próximo</button></span></div></div>
 
 <script>
-var D = null, F = { dias: 30, origem: 'equipe' }, SEC = 'geral', CLIENTE = null, ORD = {};
-var A = { data:0, cliente:1, area:2, origem:3, pessoa:4, acao:5, ini:6, fim:7, min:8, custo:9, arq:10, tipo:11, link:12 };
-
-function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
-function num(n){ return Number(n||0).toLocaleString('pt-BR'); }
-function brl(n){ return Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}); }
-function horas(min){ min=Math.round(min||0); if(min<60) return min+' min'; var h=Math.floor(min/60), m=min%60; return h+' h'+(m?' '+m+' min':''); }
-function br(d){ if(!d) return ''; var p=String(d).slice(0,10).split('-'); return p.length===3? p[2]+'/'+p[1]+'/'+p[0] : String(d); }
-function hojeISO(){ var d=new Date(Date.now()-3*3600e3); return d.toISOString().slice(0,10); }
-function diaISO(off){ var d=new Date(Date.now()-3*3600e3-off*864e5); return d.toISOString().slice(0,10); }
-function norm(s){ return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(); }
-function linkPasta(u, txt){ return u? '<a href="'+esc(u)+'" target="_blank" rel="noopener">'+esc(txt||'abrir pasta')+'</a>' : ''; }
-
-function noPeriodo(){ var de=diaISO(F.dias-1); return D.arquivos.filter(function(l){ return l[A.data]>=de && (!F.origem || l[A.origem]===F.origem); }); }
-
-function agrupa(linhas, chave){
-  var m={}; linhas.forEach(function(l){ var k=typeof chave==='function'?chave(l):l[chave]; if(k===''||k==null) k='(sem cliente)';
-    var g=m[k]||(m[k]={k:k,n:0,min:0,custo:0,ult:'',area:l[A.area]}); g.n++; g.min+=l[A.min]; g.custo+=l[A.custo]; if(l[A.data]>g.ult) g.ult=l[A.data]; });
-  return Object.keys(m).map(function(k){return m[k];});
-}
-
-function alertaClasse(a){ a=String(a||''); if(a.indexOf('🔴')>=0) return 'crit'; if(a.indexOf('⚠')>=0) return 'warn'; if(a.indexOf('🟢')>=0||a.indexOf('✔')>=0) return 'good'; return 'neu'; }
-function alertaTexto(a){ return String(a||'').replace(/^[🔴⚠️🟢✔️\s]+/u,''); }
-function status(a){ return '<span class="st '+alertaClasse(a)+'">'+esc(alertaTexto(a)||'—')+'</span>'; }
-
-/* ---------- gráficos ---------- */
-function colunas(serie, rotulo){ // serie: [{x, y, extra}]
-  var max=Math.max.apply(null, serie.map(function(s){return s.y;}).concat([1]));
-  var h='<div class="colunas">'+serie.map(function(s){
-    var pct=s.y? Math.max(2, s.y/max*100):0;
-    return '<div class="c" data-dica="'+esc(s.dica)+'"><i style="height:'+pct+'%"></i></div>'; }).join('')+'</div>';
-  var ini=serie[0], fim=serie[serie.length-1];
-  return h+'<div class="eixo"><span>'+esc(ini?ini.xl:'')+'</span><span>máx. '+num(max)+' '+esc(rotulo)+'</span><span>'+esc(fim?fim.xl:'')+'</span></div>';
-}
-function hbarras(itens, fmt, acao){
-  if(!itens.length) return '<div class="vazio">Nada neste período.</div>';
-  var max=Math.max.apply(null, itens.map(function(i){return i.v;}).concat([1]));
-  return '<div class="hb">'+itens.map(function(i){
-    return '<div class="n'+(acao?' clic':'')+'" '+(acao?'data-cli="'+esc(i.k)+'"':'')+' title="'+esc(i.k)+'">'+esc(i.k)+'</div>'+
-      '<div class="t" data-dica="'+esc(i.k+': '+fmt(i.v))+'"><i style="width:'+Math.max(1,i.v/max*100)+'%"></i></div><div class="v">'+esc(fmt(i.v))+'</div>'; }).join('')+'</div>';
-}
-function tabela(id, cab, linhas, opc){
-  opc=opc||{}; var o=ORD[id];
-  if(o){ linhas=linhas.slice().sort(function(a,b){ var x=a.v[o.c], y=b.v[o.c]; if(typeof x==='number'&&typeof y==='number') return o.d*(x-y); return o.d*String(x).localeCompare(String(y),'pt-BR'); }); }
-  if(!linhas.length) return '<div class="vazio">'+(opc.vazio||'Nada por aqui.')+'</div>';
-  return '<div class="rolar"><table class="tab" data-tab="'+id+'"><thead><tr>'+cab.map(function(c,i){
-      return '<th data-c="'+i+'" class="'+(c.num?'num':'')+'">'+esc(c.t)+(o&&o.c===i?(o.d>0?' ▲':' ▼'):'')+'</th>'; }).join('')+
-    '</tr></thead><tbody>'+linhas.map(function(l){
-      return '<tr'+(l.cli?' class="clic" data-cli="'+esc(l.cli)+'"':'')+'>'+l.h.map(function(c,i){ return '<td class="'+(cab[i].num?'num':'')+'">'+c+'</td>'; }).join('')+'</tr>'; }).join('')+
-    '</tbody></table></div>';
-}
-
-/* ---------- seções ---------- */
-function kpi(rot, val, det, ir){ return '<div class="card kpi'+(ir?' clic" data-ir="'+ir:'')+'"><div class="rot">'+esc(rot)+'</div><div class="val">'+val+'</div><div class="det">'+(det||'')+'</div></div>'; }
-
-function prazos(){
-  return '<div class="card"><h2>Prazos da semana (EasyJur)</h2><p class="nota">De 7 dias atrás a 7 dias à frente. A coluna situação confere se a pasta do cliente ganhou documento depois que o prazo foi lançado.</p>'+
-    tabela('prazos',[{t:'prazo'},{t:'status'},{t:'cliente'},{t:'advogado'},{t:'descrição'},{t:'peça'},{t:'arquivos novos',num:1},{t:'situação'},{t:'pasta'}],
-      D.prazos.map(function(p){ var st={A:'em aberto',C:'concluído',S:'suspenso'}[p[1]]||p[1];
-        return {v:[p[0],st,p[3],p[2],p[4],p[5],Number(p[7])||0,p[9],''], h:[br(p[0]), '<span class="pill">'+esc(st)+'</span>', esc(p[3]), esc(p[2]),
-          '<div class="desc">'+esc(p[4])+(p[8]?'<div class="det" style="color:var(--muted);font-size:12px;margin-top:4px">'+esc(p[8])+'</div>':'')+'</div>',
-          esc(p[5]), num(p[7]), status(p[9]), linkPasta(p[10])]}; }))+'</div>';
-}
-
-function parados(){
-  if(!ORD.parados) ORD.parados={c:4,d:-1};
-  return '<div class="card"><h2>Clientes com processo ativo e sem trabalho da equipe há mais de 7 dias</h2><p class="nota">'+num(D.parados.length)+' cliente(s). Ordene pela coluna que quiser.</p>'+
-    tabela('parados',[{t:'cliente'},{t:'área'},{t:'último trabalho'},{t:'dias parado',num:1},{t:'processos',num:1},{t:'última conversa'},{t:'pasta'}], D.parados.map(function(p){
-      var dias=Number(p[3])||0;
-      return {cli:p[0], v:[p[0],p[1],p[2],dias,Number(p[4])||0,p[5],''], h:[esc(p[0]),esc(p[1]),esc(/^\d{4}-/.test(p[2])?br(p[2]):p[2]),dias?num(dias):'+30',num(p[4]),br(p[5])||'—',linkPasta(p[6])]}; }))+'</div>';
-}
-
-function whats(){
-  var de=diaISO(F.dias-1), C=D.conversas.filter(function(c){return c[0]>=de;});
-  var semResp=C.filter(function(c){return /sim|true/i.test(String(c[4]));}).length;
-  var tipos=agrupa(C.map(function(c){var l=[];l[A.cliente]=c[2]||'outro';l[A.data]=c[0];l[A.min]=0;l[A.custo]=0;return l;}),A.cliente).sort(function(a,b){return b.n-a.n;}).map(function(g){return {k:g.k,v:g.n};});
-  var porDia={}, dias=[]; C.forEach(function(c){porDia[c[0]]=(porDia[c[0]]||0)+1;});
-  for(var i=Math.max(F.dias,14)-1;i>=0;i--){ var d=diaISO(i); dias.push({xl:br(d).slice(0,5), y:porDia[d]||0, dica:br(d)+' · '+(porDia[d]||0)+' conversa(s)'}); }
-  return '<div class="grid kpis">'+kpi('Conversas',num(C.length),'no período')+kpi('Mensagens',num(C.reduce(function(s,c){return s+c[3];},0)),'recebidas e enviadas')+kpi('Sem resposta',num(semResp),'conversas do dia sem retorno')+'</div>'+
-    '<div class="grid dois" style="margin-top:14px"><div class="card"><h2>Conversas por dia</h2><p class="nota">Base: planilha das conversas do dia (Za.Ia), últimos 60 dias.</p>'+colunas(dias,'no dia')+'</div>'+
-    '<div class="card"><h2>Por tipo de contato</h2><p class="nota">Cliente ativo, lead ou outro.</p>'+hbarras(tipos,function(v){return num(v);})+'</div>'+
-    '<div class="card" style="grid-column:1/-1"><h2>Conversas</h2><p class="nota">Mais recentes primeiro.</p>'+
-      tabela('conv',[{t:'dia'},{t:'contato'},{t:'tipo'},{t:'mensagens',num:1},{t:'sem resposta'},{t:'respondeu'},{t:'1ª msg'},{t:'última'}], C.map(function(c){
-        return {v:c, h:[br(c[0]),esc(c[1]),'<span class="pill">'+esc(c[2])+'</span>',num(c[3]),esc(c[4]),esc(c[5]),esc(c[6]),esc(c[7])]}; }))+'</div></div>';
-}
-
-/* ---------- timesheet e valor da hora (28/11) ---------- */
+/* ================= estado e utilidades ================= */
+var D=null, F={dias:30, adv:'', q:''}, SEC='geral', CLIENTE=null, ORD={}, SUB={ctrl:'atencao', prazos:''}, LIM={};
+var ADVS=['Danielle','Fernanda','Diva','Lucas'], COR={Danielle:'var(--a1)',Fernanda:'var(--a2)',Diva:'var(--a3)',Lucas:'var(--a4)',Comercial:'var(--a5)',Outros:'var(--a5)'};
+var A={data:0,cliente:1,area:2,origem:3,pessoa:4,acao:5,ini:6,fim:7,min:8,custo:9,arq:10,tipo:11,link:12};
 var T={dia:0,pessoa:1,cliente:2,idcli:3,tipo:4,desc:5,cat:6,min:7,fonte:8,atraso:9,fatal:10,ini:11,fim:12,dias:13,sess:14,valor:15};
 var V={pessoa:0,h:1,h90:2,itens:3,atraso:4,gerado:5,geradoH:6,recebido:7,recebidoH:8,hCom:9,hInt:10};
 var R={cli:0,id:1,hon:2,hon12:3,h:4,vh:5,rep:6,vhLiq:7,itens:8,quem:9,ult:10,prazos:11,outros:12,mov:13,mov12:14,conv:15,msgCli:16,msgEsc:17,dias:18,porPrazo:19,porMov:20};
-function tsPeriodo(d){ var de=diaISO((d||F.dias)-1); return (D.timesheet||[]).filter(function(l){return l[T.dia]>=de;}); }
+var RA={pessoa:0,prazos:1,aud:2,outras:3,atraso:4,cli:5,principal:6,atrib:7,atrib12:8,porEnt:9,porMes:10,rep12:11,repEnt:12};
+var RC={cli:0,id:1,ativo:2,hon:3,hon12:4,rep:5,liq:6,ini:7,meses:8,prazos:9,aud:10,outras:11,porEnt:12,porMes:13,quem:14,ult:15};
+var P={data:0,status:1,adv:2,cli:3,desc:4,peca:5,pasta:6,novos:7,ex:8,alerta:9,link:10,fatal:11,concl:12,proc:13,id:14};
+
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function num(n){ return Number(n||0).toLocaleString('pt-BR'); }
+function brl(n){ return Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0}); }
+function br(d){ if(!d) return ''; var p=String(d).slice(0,10).split('-'); return p.length===3? p[2]+'/'+p[1]+'/'+p[0] : String(d); }
+function brc(d){ return br(d).slice(0,5); }
+function hojeISO(){ return new Date(Date.now()-3*3600e3).toISOString().slice(0,10); }
+function diaISO(off){ return new Date(Date.now()-3*3600e3-off*864e5).toISOString().slice(0,10); }
+function difDias(a,b){ return Math.round((new Date(a+'T12:00:00Z')-new Date(b+'T12:00:00Z'))/864e5); }
+function norm(s){ return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(); }
+function pct(x){ return Math.round((x||0)*100)+'%'; }
+function fmtH(min){ var h=(min||0)/60; return h>=10? num(Math.round(h))+' h' : (Math.round(h*10)/10).toLocaleString('pt-BR')+' h'; }
 function soma(L,f){ return L.reduce(function(s,l){return s+(Number(f(l))||0);},0); }
 function semanaDe(iso){ var d=new Date(iso+'T12:00:00Z'), dw=(d.getUTCDay()+6)%7; return new Date(d.getTime()-dw*864e5).toISOString().slice(0,10); }
-function pct(x){ return Math.round((x||0)*100)+'%'; }
-function primeiro(n){ return String(n||'').split(' ').slice(0,2).join(' '); }
-function porChave(L, k){ var m={}; L.forEach(function(l){ var c=l[k]||'(sem nome)'; m[c]=(m[c]||0)+l[T.min]; }); return Object.keys(m).map(function(c){return {k:c,v:m[c]};}).sort(function(a,b){return b.v-a.v;}); }
-function ins(cls, titulo, texto, ir){ return '<div class="ins card '+cls+(ir?' clic" data-ir="'+ir:'')+'"><div class="ins-t"><span class="st '+cls+'">'+esc(titulo)+'</span></div><div class="ins-x">'+texto+'</div></div>'; }
-function fmtH(min){ var h=(min||0)/60; return h>=10? Math.round(h)+' h' : (Math.round(h*10)/10).toLocaleString('pt-BR')+' h'; }
+function linkPasta(u,t){ return u? '<a href="'+esc(u)+'" target="_blank" rel="noopener">'+esc(t||'abrir pasta')+'</a>' : ''; }
+/* quem é quem: os nomes chegam de jeitos diferentes ("Dra. Fernanda", "Diva Brito de Andrade") */
+function adv(n){ n=norm(n); if(/daniel/.test(n)) return 'Danielle'; if(/fernanda/.test(n)) return 'Fernanda'; if(/diva/.test(n)) return 'Diva';
+  if(/lucas/.test(n)) return 'Lucas'; if(/thalyta|thalita/.test(n)) return 'Comercial'; return 'Outros'; }
+function advTag(n){ var a=ADVS.indexOf(n)>=0? n : adv(n); if(ADVS.indexOf(a)<0) return '<span class="adv"><i style="background:var(--a5)"></i>'+esc(n||'sem responsável')+'</span>';
+  return '<span class="adv"><i style="background:'+COR[a]+'"></i>'+esc(a)+'</span>'; }
+function okAdv(n){ return !F.adv || adv(n)===F.adv; }
+function okQuem(txt){ if(!F.adv) return true; return String(txt||'').split(/[,;]/).some(function(x){return adv(x)===F.adv;}); }
+function okBusca(nome){ return !F.q || norm(nome).indexOf(norm(F.q))>=0; }
+function periodoTxt(){ return F.dias===365?'nos últimos 12 meses':'nos últimos '+F.dias+' dias'; }
 
+/* ================= peças visuais ================= */
+function kpi(rot, val, det, o){ o=o||{};
+  return '<div class="card kpi'+(o.ir?' clic" data-ir="'+o.ir:'')+'"'+(o.dica?' data-dica="'+esc(o.dica)+'"':'')+'>'+(o.cor?'<span class="faixa" style="background:'+o.cor+'"></span>':'')+
+    '<div class="rot">'+esc(rot)+'</div><div class="val">'+val+(o.delta||'')+'</div><div class="det">'+(det||'')+'</div></div>'; }
+function delta(atual, antes, inverso){ if(!antes) return ''; var d=(atual-antes)/antes; if(Math.abs(d)<0.03) return '<span class="delta" style="color:var(--muted)">=</span>';
+  var bom=inverso? d<0 : d>0; return '<span class="delta '+(bom?'sobe':'desce')+'">'+(d>0?'▲ ':'▼ ')+pct(Math.abs(d))+'</span>'; }
+function card(titulo, nota, corpo, o){ o=o||{}; return '<div class="card'+(o.span?' span':'')+'"'+(o.id?' id="'+o.id+'"':'')+'><div class="cab"><div><h2>'+esc(titulo)+'</h2>'+(nota?'<p class="nota">'+nota+'</p>':'')+'</div>'+(o.dir||'')+'</div>'+corpo+'</div>'; }
+function ajuda(titulo, html, aberto){ return '<details class="ajuda"'+(aberto?' open':'')+'><summary>'+esc(titulo)+'</summary>'+html+'</details>'; }
+function st(cls, txt){ return '<span class="st '+cls+'">'+esc(txt)+'</span>'; }
+function ins(cls, titulo, texto, ir){ return '<div class="card ins '+cls+(ir?' clic" data-ir="'+ir:'')+'">'+st(cls,titulo)+'<div class="x">'+texto+'</div>'+(ir?'<div class="ir">Ver detalhes →</div>':'')+'</div>'; }
+/* barras empilhadas por semana: series = [{nome,cor}], dados = [{xl, vals:{nome:v}, dica}] */
+function barrasPilha(dados, series, fmt){
+  var max=Math.max.apply(null, dados.map(function(d){return series.reduce(function(s,x){return s+(d.vals[x.nome]||0);},0);}).concat([1]));
+  return '<div class="barras">'+dados.map(function(d){
+    var tot=series.reduce(function(s,x){return s+(d.vals[x.nome]||0);},0);
+    var dica=d.xl+' · total '+fmt(tot)+series.filter(function(x){return d.vals[x.nome];}).map(function(x){return ' · '+x.nome+' '+fmt(d.vals[x.nome]);}).join('');
+    return '<div class="c" data-dica="'+esc(dica)+'">'+series.map(function(x){ var v=d.vals[x.nome]||0; return v?'<i style="height:'+(v/max*100)+'%;background:'+x.cor+'"></i>':''; }).join('')+'</div>'; }).join('')+'</div>'+
+    '<div class="eixo">'+dados.map(function(d,i){return '<span>'+(i%2&&dados.length>8?'':esc(d.xl))+'</span>';}).join('')+'</div>'+
+    (series.length>1?'<div class="legenda">'+series.map(function(x){return '<span><i style="background:'+x.cor+'"></i>'+esc(x.nome)+'</span>';}).join('')+'</div>':'');
+}
+function hbarras(itens, fmt, o){ o=o||{};
+  if(!itens.length) return '<div class="vazio">Nada neste período.</div>';
+  var max=Math.max.apply(null, itens.map(function(i){return i.v;}).concat([1]));
+  return '<div class="hb">'+itens.map(function(i){
+    return '<div class="n'+(o.cli?' clic':'')+'" '+(o.cli?'data-cli="'+esc(i.k)+'"':'')+' title="'+esc(i.k)+'">'+(i.tag||esc(i.k))+'</div>'+
+      '<div class="t" data-dica="'+esc(i.k+': '+fmt(i.v)+(i.dica?' · '+i.dica:''))+'"><i style="width:'+Math.max(1,i.v/max*100)+'%;background:'+(i.cor||'var(--s1)')+'"></i></div><div class="v">'+esc(fmt(i.v))+'</div>'; }).join('')+'</div>';
+}
+function pilha(partes){ var tot=soma(partes,function(p){return p.v;})||1;
+  return '<div class="pilha">'+partes.filter(function(p){return p.v;}).map(function(p){return '<i style="width:'+(p.v/tot*100)+'%;background:'+p.cor+'" data-dica="'+esc(p.k+': '+num(p.v))+'"></i>';}).join('')+'</div>'+
+    '<div class="legenda">'+partes.map(function(p){return '<span><i style="background:'+p.cor+'"></i>'+esc(p.k)+' <b>'+num(p.v)+'</b></span>';}).join('')+'</div>'; }
+function tabela(id, cab, linhas, o){
+  o=o||{}; var ord=ORD[id];
+  if(ord){ linhas=linhas.slice().sort(function(a,b){ var x=a.v[ord.c], y=b.v[ord.c]; if(typeof x==='number'&&typeof y==='number') return ord.d*(x-y); return ord.d*String(x).localeCompare(String(y),'pt-BR'); }); }
+  if(!linhas.length) return '<div class="vazio">'+(o.vazio||'Nada por aqui.')+'</div>';
+  var lim=LIM[id]||o.lim||60, total=linhas.length; linhas=linhas.slice(0,lim);
+  return '<div class="rolar"><table class="tab" data-tab="'+id+'"><thead><tr>'+cab.map(function(c,i){
+      return '<th data-c="'+i+'" class="'+(c.num?'num':'')+'" title="Clique para ordenar">'+esc(c.t)+(ord&&ord.c===i?(ord.d>0?' ▲':' ▼'):'')+'</th>'; }).join('')+
+    '</tr></thead><tbody>'+linhas.map(function(l){
+      return '<tr'+(l.cli?' class="clic" data-cli="'+esc(l.cli)+'"':'')+'>'+l.h.map(function(c,i){ return '<td class="'+(cab[i].num?'num':'')+'">'+c+'</td>'; }).join('')+'</tr>'; }).join('')+
+    '</tbody></table></div>'+(total>lim?'<button class="mais" data-mais="'+id+'">Mostrar mais ('+num(total-lim)+' restantes)</button>':'');
+}
+
+/* ================= dados derivados ================= */
+function tsDe(de, ate){ return (D.timesheet||[]).filter(function(l){return l[T.dia]>=de && (!ate||l[T.dia]<=ate);}); }
+function tsPeriodo(){ return tsDe(diaISO(F.dias-1)).filter(function(l){return okAdv(l[T.pessoa]) && okBusca(l[T.cliente]);}); }
+function tsAnterior(){ return tsDe(diaISO(2*F.dias-1), diaISO(F.dias)).filter(function(l){return okAdv(l[T.pessoa]) && okBusca(l[T.cliente]);}); }
+function entregas(L){ return L.filter(function(l){return l[T.tipo]!=='DRIVE';}); }
+function porChave(L, f, val){ var m={}; L.forEach(function(l){ var c=f(l)||'(sem nome)'; m[c]=(m[c]||0)+(val?val(l):1); }); return Object.keys(m).map(function(c){return {k:c,v:m[c]};}).sort(function(a,b){return b.v-a.v;}); }
+function tipoNome(t){ return ({PRAZO:'Prazos',TAREFA:'Tarefas',AUDIENCIA:'Audiências',REUNIAO:'Reuniões',ATENDIMENTO:'Atendimentos',AUDITORIA:'Revisões',DRIVE:'Pasta do cliente sem prazo',LIGACAO:'Ligações',DILIGENCIA:'Diligências',SOLICITACAO:'Solicitações',PERICIA:'Perícias',JULGAMENTO:'Julgamentos',OUTROS:'Outros'})[t]||t; }
+
+/* situação de cada prazo da semana, explicada */
+function sitPrazo(p){
+  var hoje=hojeISO(), fatal=String(p[P.fatal]||p[P.data]||'').slice(0,10), interna=String(p[P.data]||'').slice(0,10), concl=String(p[P.concl]||'').slice(0,10), novos=Number(p[P.novos])||0;
+  if(p[P.status]==='S') return {g:'cancelado', cls:'neu', t:'Cancelado', x:'Cancelado no EasyJur.'};
+  if(p[P.status]==='C'){
+    var quando=concl? 'Concluído em '+br(concl)+(fatal? (concl<=fatal?' · '+(difDias(fatal,concl)>0?difDias(fatal,concl)+' dia(s) antes do fatal':'no dia do fatal'):' · '+difDias(concl,fatal)+' dia(s) depois do fatal'):'') : 'Concluído no EasyJur';
+    if(novos) return {g:'ok', cls:'good', t:'Concluído e com documento', x:quando+'. A pasta do cliente ganhou '+num(novos)+' arquivo(s) depois do lançamento.'};
+    if(!p[P.pasta]) return {g:'semprova', cls:'warn', t:'Concluído, pasta não achada', x:quando+'. Não achei a pasta do cliente no Drive para conferir a peça.'};
+    return {g:'semprova', cls:'warn', t:'Concluído sem documento novo', x:quando+'. Nenhum arquivo novo na pasta do cliente: conferir se a peça foi protocolada.'};
+  }
+  var d=fatal? difDias(fatal,hoje) : null;
+  if(d!==null && d<0) return {g:'vencido', cls:'crit', t:'Vencido há '+(-d)+' dia(s)', x:'O fatal foi '+br(fatal)+' e o prazo segue aberto no EasyJur. Pode ser só falta de dar baixa.'};
+  if(d===0) return {g:'hoje', cls:'crit', t:'Vence hoje', x:'Fatal hoje'+(novos?'; já há documento novo na pasta.':'; ainda sem documento novo na pasta.')};
+  var interno=interna && interna<hoje;
+  if(d!==null && d<=3) return {g:'proximo', cls:'warn', t:'Vence em '+d+' dia(s)', x:'Fatal '+br(fatal)+(interno?'; a data interna ('+br(interna)+') já passou':'')+(novos?'; já há documento novo na pasta.':'.')};
+  return {g:'folga', cls:'neu', t:d!==null?'No prazo · '+d+' dias':'Em aberto', x:'Fatal '+br(fatal)+(interno?'; a data interna ('+br(interna)+') já passou':'')+'.'};
+}
+var GRUPOS_PZ=[{g:'vencido',t:'Vencidos em aberto',cor:'var(--crit)'},{g:'hoje',t:'Vencem hoje',cor:'var(--serious)'},{g:'proximo',t:'Vencem em até 3 dias',cor:'var(--warn)'},
+  {g:'folga',t:'Em aberto, no prazo',cor:'var(--s1)'},{g:'semprova',t:'Concluídos sem documento novo',cor:'#b9a46a'},{g:'ok',t:'Concluídos com documento',cor:'var(--good)'},{g:'cancelado',t:'Cancelados',cor:'var(--a5)'}];
+
+/* ================= Resumo ================= */
 function geral(){
-  var L=tsPeriodo(), min=soma(L,function(l){return l[T.min];});
-  var est=soma(L.filter(function(l){return /tabela/.test(l[T.fonte]);}),function(l){return l[T.min];});
-  var itens=L.filter(function(l){return l[T.tipo]!=='DRIVE';}), atras=itens.filter(function(l){return l[T.atraso]==='sim';});
-  var abertos=D.prazos.filter(function(p){return p[1]!=='C'&&p[1]!=='S';});
-  var risco=D.prazos.filter(function(p){return alertaClasse(p[9])==='crit';});
-  var hon12=soma(D.rentab,function(r){return r[R.hon12];}), honT=soma(D.rentab,function(r){return r[R.hon];}), hT=soma(D.rentab,function(r){return r[R.h];});
-  var media=hT? honT/hT : 0;
-  var cliT=porChave(L.filter(function(l){return l[T.cat]==='cliente';}),T.cliente);
-  var bons=D.rentab.filter(function(r){return r[R.h]>=3&&r[R.hon]>0;}).sort(function(a,b){return b[R.vh]-a[R.vh];});
-  var caros=D.rentab.filter(function(r){return r[R.h]>=5;}).sort(function(a,b){return a[R.vh]-b[R.vh];});
-  var hoje=hojeISO(), semResp=D.conversas.filter(function(c){return c[0]===hoje && /sim|true/i.test(String(c[4]));}).length;
-  var parado=D.parados.slice().sort(function(a,b){return (Number(b[3])||999)-(Number(a[3])||999);})[0];
+  var L=tsPeriodo(), La=tsAnterior(), E=entregas(L), Ea=entregas(La);
+  var min=soma(L,function(l){return l[T.min];}), minA=soma(La,function(l){return l[T.min];});
+  var pz=D.prazos.filter(function(p){return okAdv(p[P.adv])&&okBusca(p[P.cli]);}).map(function(p){return sitPrazo(p);});
+  var venc=pz.filter(function(s){return s.g==='vencido'||s.g==='hoje';}).length, abertos=pz.filter(function(s){return /vencido|hoje|proximo|folga/.test(s.g);}).length;
+  var ra=(D.rendAdv||[]).filter(function(r){return ADVS.indexOf(adv(r[RA.pessoa]))>=0 && okAdv(r[RA.pessoa]);});
+  var atrib12=soma(ra,function(r){return r[RA.atrib12];}), ent12=soma(ra,function(r){return r[RA.prazos]+r[RA.aud]+r[RA.outras];});
+  var parados=D.parados.filter(function(p){return okBusca(p[0]);});
+  var C=D.ctrl||{}, vcCtrl=(C.vencidos||[]).filter(function(l){return okAdv(l[1]);}).length, pubCtrl=(C.publicacoes||[]).filter(function(l){return okAdv(l[0]);}).length;
   var q=[];
-  if(risco.length) q.push(ins('crit','Prazos em risco', '<b>'+num(risco.length)+'</b> prazo(s) da semana ainda sem documento novo na pasta do cliente.', 'prazos'));
-  if(D.parados.length) q.push(ins('warn','Clientes parados', '<b>'+num(D.parados.length)+'</b> cliente(s) com processo ativo sem trabalho há mais de 7 dias'+(parado?'. O mais antigo é <b>'+esc(parado[0])+'</b>.':'.'), 'parados'));
-  if(cliT[0]) q.push(ins('neu','Quem mais tomou tempo', '<b>'+esc(cliT[0].k)+'</b> levou '+fmtH(cliT[0].v)+' nos últimos '+F.dias+' dias'+(cliT[1]?', seguido de '+esc(cliT[1].k)+' ('+fmtH(cliT[1].v)+')':'')+'.', 'clientes'));
-  if(bons[0]) q.push(ins('good','Melhor hora', '<b>'+esc(bons[0][R.cli])+'</b> paga '+brl(bons[0][R.vh])+' por hora de trabalho, desde o início do caso.', 'clientes'));
-  if(caros[0] && caros[0][R.vh] < media*0.5) q.push(ins('warn','Hora mais barata', '<b>'+esc(caros[0][R.cli])+'</b> já consumiu '+num(Math.round(caros[0][R.h]))+' h e rendeu '+brl(caros[0][R.vh])+' por hora. A média do escritório é '+brl(media)+'.', 'clientes'));
-  if(itens.length>=5) q.push(ins(atras.length/itens.length>0.2?'warn':'good','Prazos concluídos com atraso', pct(atras.length/itens.length)+' dos prazos e tarefas fechados nos últimos '+F.dias+' dias passaram da data fatal no EasyJur.', 'equipe'));
+  if(vcCtrl) q.push(ins('crit','Vencidos em aberto', '<b>'+num(vcCtrl)+'</b> prazo(s) com o fatal já passado e ainda abertos no EasyJur.', 'ctrl'));
+  if(venc) q.push(ins('crit','Prazos da semana', '<b>'+num(venc)+'</b> prazo(s) vencem hoje ou já venceram sem baixa.', 'prazos'));
+  if(pubCtrl) q.push(ins('warn','Publicações paradas', '<b>'+num(pubCtrl)+'</b> publicação(ões) há mais de 24 h sem leitura, prazo ou tarefa.', 'ctrl'));
+  var semPr=pz.filter(function(s){return s.g==='semprova';}).length;
+  if(semPr) q.push(ins('warn','Concluídos sem documento', '<b>'+num(semPr)+'</b> prazo(s) baixados no EasyJur sem peça nova na pasta do cliente.', 'prazos'));
+  if(parados.length) q.push(ins('warn','Clientes parados', '<b>'+num(parados.length)+'</b> cliente(s) com processo ativo e sem trabalho há mais de 7 dias.', 'parados'));
+  var cliT=porChave(L.filter(function(l){return l[T.cat]==='cliente';}),function(l){return l[T.cliente];},function(l){return l[T.min];});
+  if(cliT[0]) q.push(ins('neu','Quem mais tomou tempo', '<b>'+esc(cliT[0].k)+'</b> levou '+fmtH(cliT[0].v)+' '+periodoTxt()+'.', 'clientes'));
+  var hoje=hojeISO(), semResp=D.conversas.filter(function(c){return c[0]===hoje && /sim|true/i.test(String(c[4]));}).length;
   if(semResp) q.push(ins('crit','WhatsApp', '<b>'+num(semResp)+'</b> conversa(s) de hoje ainda sem resposta.', 'whats'));
-  if(min && est/min>0.5) q.push(ins('neu','De onde vem o tempo', pct(est/min)+' das horas deste período são estimadas pela tabela de tempo padrão. O número fica mais exato quando cada um salva as peças pelo Google Drive com o próprio login.'));
 
-  var sem=[], porSem={}; (D.timesheet||[]).forEach(function(l){ var s=semanaDe(l[T.dia]); porSem[s]=(porSem[s]||0)+l[T.min]; });
-  var s0=semanaDe(hojeISO()); for(var i=11;i>=0;i--){ var s=new Date(new Date(s0+'T12:00:00Z').getTime()-i*7*864e5).toISOString().slice(0,10);
-    sem.push({xl:br(s).slice(0,5), y:Math.round((porSem[s]||0)/60), dica:'semana de '+br(s)+' · '+fmtH(porSem[s]||0)}); }
-  var pes=porChave(L,T.pessoa).slice(0,8).map(function(g){return {k:g.k,v:g.v};});
-  var cat={cliente:0,comercial:0,interno:0}; L.forEach(function(l){ var c=/corrigir/.test(l[T.cat])?'cliente':l[T.cat]; cat[c]=(cat[c]||0)+l[T.min]; });
-  var cats=[{k:'Clientes',v:cat.cliente},{k:'Comercial (captação)',v:cat.comercial},{k:'Interno (gestão)',v:cat.interno}];
-  return '<div class="grid kpis">'+
-    kpi('Horas trabalhadas', fmtH(min), 'últimos '+F.dias+' dias')+
-    kpi('Honorários recebidos', brl(hon12), 'últimos 12 meses')+
-    kpi('Valor médio da hora', brl(media), 'honorários ÷ horas, desde 2023', 'equipe')+
-    kpi('Prazos em risco', '<span style="color:var(--crit-ink)">'+num(risco.length)+'</span>', num(abertos.length)+' em aberto na semana', 'prazos')+
-    kpi('Clientes parados', num(D.parados.length), 'mais de 7 dias sem trabalho', 'parados')+
+  // entregas por semana, por advogado (12 semanas)
+  var s0=semanaDe(hojeISO()), sem=[], todos=entregas((D.timesheet||[]).filter(function(l){return okBusca(l[T.cliente]);}));
+  for(var i=11;i>=0;i--){ var s=new Date(new Date(s0+'T12:00:00Z').getTime()-i*7*864e5).toISOString().slice(0,10), fim=new Date(new Date(s+'T12:00:00Z').getTime()+6*864e5).toISOString().slice(0,10);
+    var vals={}; todos.forEach(function(l){ if(l[T.dia]>=s&&l[T.dia]<=fim){ var a=adv(l[T.pessoa]); if(ADVS.indexOf(a)<0) return; vals[a]=(vals[a]||0)+1; } });
+    sem.push({xl:brc(s), vals:vals}); }
+  var series=(F.adv?[F.adv]:ADVS).map(function(a){return {nome:a,cor:COR[a]};});
+  var pes=porChave(L.filter(function(l){return ADVS.indexOf(adv(l[T.pessoa]))>=0;}),function(l){return adv(l[T.pessoa]);},function(l){return l[T.min];}).map(function(g){return {k:g.k,v:g.v,cor:COR[g.k],tag:advTag(g.k)};});
+  var cat={}; L.forEach(function(l){ var c=/corrigir/.test(l[T.cat])?'cliente':l[T.cat]; cat[c]=(cat[c]||0)+l[T.min]; });
+  var cats=[{k:'Clientes',v:cat.cliente||0,cor:'var(--a1)'},{k:'Comercial (captação)',v:cat.comercial||0,cor:'var(--a2)'},{k:'Interno (gestão)',v:cat.interno||0,cor:'var(--a3)'}];
+  return '<div class="grid kpis" id="kpisGeral">'+
+    kpi('Entregas concluídas', num(E.length), periodoTxt()+' · prazos, audiências e tarefas', {delta:delta(E.length,Ea.length), dica:'Comparado com o período anterior do mesmo tamanho', cor:'var(--a1)'})+
+    kpi('Horas registradas', fmtH(min), periodoTxt(), {delta:delta(min,minA), cor:'var(--a3)'})+
+    kpi('Honorários atribuídos', brl(atrib12), 'últimos 12 meses'+(F.adv?' · '+F.adv:' · advogados'), {ir:'equipe', cor:'var(--good)'})+
+    kpi('R$ por entrega', ent12?brl(atrib12/ent12):'—', 'honorários ÷ entregas, 12 meses', {ir:'equipe', cor:'var(--a4)'})+
+    kpi('Prazos em aberto', num(abertos), '<span style="color:var(--crit-ink)">'+num(venc)+' vencem hoje ou venceram</span>', {ir:'prazos', cor:'var(--crit)'})+
+    kpi('Clientes parados', num(parados.length), 'mais de 7 dias sem trabalho', {ir:'parados', cor:'var(--warn)'})+
   '</div>'+
-  '<h2 class="sec-t">O que está acontecendo</h2><div class="grid insg">'+(q.join('')||'<div class="vazio">Nada fora do normal.</div>')+'</div>'+
-  '<div class="grid dois" style="margin-top:14px">'+
-    '<div class="card" style="grid-column:1/-1"><h2>Horas por semana</h2><p class="nota">Toda a equipe, últimas 12 semanas. Passe o mouse nas barras.</p>'+colunas(sem,'h')+'</div>'+
-    '<div class="card"><h2>Horas por pessoa</h2><p class="nota">Últimos '+F.dias+' dias, pelo responsável no EasyJur.</p>'+hbarras(pes,fmtH)+'</div>'+
-    '<div class="card"><h2>Para onde vai o tempo</h2><p class="nota">Trabalho de cliente, captação e gestão interna.</p>'+hbarras(cats,fmtH)+'</div>'+
+  '<h2 class="sec-t">O que pede atenção <small>clique num cartão para ver os detalhes</small></h2><div class="grid tres" id="atencao">'+(q.join('')||'<div class="vazio">Nada fora do normal.</div>')+'</div>'+
+  '<div class="grid dois" style="margin-top:16px">'+
+    card('Entregas por semana','Prazos, audiências e tarefas concluídos no EasyJur, por advogado, nas últimas 12 semanas. Passe o mouse nas barras.', barrasPilha(sem, series, num), {span:1, id:'grEntregas'})+
+    card('Horas por advogado', 'Horas '+periodoTxt()+', pelo responsável no EasyJur.', hbarras(pes,fmtH))+
+    card('Para onde vai o tempo', 'Trabalho de cliente, captação e gestão interna, '+periodoTxt()+'.', hbarras(cats,fmtH))+
   '</div>';
 }
 
-var RA={pessoa:0,prazos:1,aud:2,outras:3,atraso:4,cli:5,principal:6,atrib:7,atrib12:8,porEnt:9,porMes:10,rep12:11,repEnt:12};
-var RC={cli:0,id:1,ativo:2,hon:3,hon12:4,rep:5,liq:6,ini:7,meses:8,prazos:9,aud:10,outras:11,porEnt:12,porMes:13,quem:14,ult:15};
-function rendimentoAdv(){
-  var L=D.rendAdv||[];
-  return '<div class="card" style="margin-bottom:14px"><h2>Rendimento por entrega</h2><p class="nota">Sem medir tempo. Cada prazo, audiência ou tarefa concluída no EasyJur com cliente é uma entrega do responsável (dois responsáveis, metade para cada). O que cada cliente pagou é repartido entre os advogados pelas entregas de cada um nele: prazo e audiência valem 1, o resto vale meio. <b>R$ por entrega</b> e <b>R$ por mês de caso</b> mostram quanto rende o trabalho de cada um.</p>'+
-    tabela('rendAdv',[{t:'pessoa'},{t:'prazos 12m',num:1},{t:'audiências 12m',num:1},{t:'outras 12m',num:1},{t:'depois do fatal',num:1},{t:'clientes 12m',num:1},{t:'casos ativos principais',num:1},{t:'honorários atribuídos 12m',num:1},{t:'R$ por entrega',num:1},{t:'R$ por mês de caso',num:1},{t:'repasses pagos 12m',num:1}], L.map(function(r){
-      return {v:[r[RA.pessoa],r[RA.prazos],r[RA.aud],r[RA.outras],r[RA.atraso],r[RA.cli],r[RA.principal],r[RA.atrib12],r[RA.porEnt],r[RA.porMes],r[RA.rep12]],
-        h:[esc(r[RA.pessoa]),num(r[RA.prazos]),num(r[RA.aud]),num(r[RA.outras]),pct(r[RA.atraso]),num(r[RA.cli]),num(r[RA.principal]),brl(r[RA.atrib12]),r[RA.porEnt]?brl(r[RA.porEnt]):'—',r[RA.porMes]?brl(r[RA.porMes]):'—',brl(r[RA.rep12])+(r[RA.repEnt]?'<div class="det">'+brl(r[RA.repEnt])+' por entrega</div>':'')]}; }),{vazio:'O rendimento ainda não rodou.'})+'</div>';
+/* ================= Controladoria ================= */
+function ctrlEm(p){ var e=(D.ctrl&&D.ctrl.em||{})[p]; return e? 'Atualizado em '+br(e)+' às '+String(e).slice(11,16)+'.' : 'Ainda não gravado.'; }
+function ctrlSit(s){ var c={'venceu':'crit','data interna passou':'warn','para hoje':'warn'}[s]||'neu'; return st(c,s); }
+function ctrl(){
+  var C=D.ctrl||{}, todos={pz:C.prazos||[], vc:C.vencidos||[], pb:C.publicacoes||[], pt:C.protocolo||[]};
+  var linhaAdv=function(a){ var f=a==='Outros'? function(n){return ADVS.indexOf(adv(n))<0;} : function(n){return adv(n)===a;};
+    return {a:a, vc:todos.vc.filter(function(l){return f(l[1]);}).length,
+      interno:todos.pz.filter(function(l){return f(l[1])&&l[0]==='data interna passou';}).length,
+      hoje:todos.pz.filter(function(l){return f(l[1])&&l[0]==='para hoje';}).length,
+      prox:todos.pz.filter(function(l){return f(l[1])&&/próximo|3 dias/.test(l[0]);}).length,
+      pb:todos.pb.filter(function(l){return f(l[0]);}).length, pt:todos.pt.filter(function(l){return f(l[0]);}).length}; };
+  var linhas=ADVS.map(linhaAdv), outros=linhaAdv('Outros');
+  var q=function(v,c){ return v? '<span class="q '+c+'">'+num(v)+'</span>' : '<span class="zero">0</span>'; };
+  var total=function(l){ return l.vc*3+l.interno*2+l.hoje*2+l.prox+l.pb+l.pt; };
+  var situ=function(l){ return l.vc? st('crit','pede ação') : (l.interno||l.hoje||l.pb)? st('warn','atenção') : st('good','em dia'); };
+  var placar='<table class="placar"><thead><tr><th>Advogado</th><th>Vencidos</th><th>Data interna passou</th><th>Para hoje</th><th>Próximos 3 dias</th><th>Publicações paradas</th><th>Protocolo a confirmar</th><th>Situação</th></tr></thead><tbody>'+
+    linhas.map(function(l){ return '<tr class="clic'+(F.adv===l.a?' sel':'')+'" data-fadv="'+l.a+'"><td>'+advTag(l.a)+'</td><td>'+q(l.vc,'crit')+'</td><td>'+q(l.interno,'warn')+'</td><td>'+q(l.hoje,'warn')+'</td><td>'+q(l.prox,'')+'</td><td>'+q(l.pb,'warn')+'</td><td>'+q(l.pt,'warn')+'</td><td>'+situ(l)+'</td></tr>'; }).join('')+
+    (total(outros)?'<tr><td><span class="adv"><i style="background:var(--a5)"></i>Sem advogado</span><div class="det">itens sem responsável ou de colaboradores</div></td><td>'+q(outros.vc,'crit')+'</td><td>'+q(outros.interno,'warn')+'</td><td>'+q(outros.hoje,'warn')+'</td><td>'+q(outros.prox,'')+'</td><td>'+q(outros.pb,'warn')+'</td><td>'+q(outros.pt,'warn')+'</td><td>'+st('warn','definir responsável')+'</td></tr>':'')+
+    '</tbody></table>';
+  var pz=todos.pz.filter(function(l){return okAdv(l[1])&&okBusca(l[2]);}), vc=todos.vc.filter(function(l){return okAdv(l[1])&&okBusca(l[2]);}),
+      pb=todos.pb.filter(function(l){return okAdv(l[0])&&okBusca(l[2]);}), pt=todos.pt.filter(function(l){return okAdv(l[0])&&okBusca(l[1]);}), sm=C.semana||[];
+  var cabPz=[{t:'situação'},{t:'responsável'},{t:'cliente / processo'},{t:'o que fazer'},{t:'data interna'},{t:'fatal'}];
+  var linhaPz=function(l){ return {v:[l[0],adv(l[1]),l[2],l[4],l[5],l[6]], h:[ctrlSit(l[0]),advTag(l[1]),'<b>'+esc(l[2])+'</b>'+(l[3]?'<div class="det">'+esc(l[3])+'</div>':''),'<div class="desc">'+esc(l[4])+'</div>',br(l[5]),br(l[6])]}; };
+  var abas=[['atencao','Pedem atenção',pz.length],['vencidos','Vencidos em aberto',vc.length],['publicacoes','Publicações sem providência',pb.length],['protocolo','Protocolo a confirmar',pt.length],['semana','Resumo da semana',sm.length]];
+  var corpo='';
+  if(SUB.ctrl==='atencao') corpo='<p class="nota">Vencidos, data interna passada, para hoje, próximo dia útil e daqui a 3 dias úteis. '+esc(ctrlEm('prazos'))+'</p>'+tabela('ctrlpz',cabPz,pz.map(linhaPz),{vazio:'Nenhum prazo pedindo atenção.'});
+  if(SUB.ctrl==='vencidos') corpo='<p class="nota">Prazo com data fatal passada que segue aberto no EasyJur (pode ser só falta de baixa). '+esc(ctrlEm('vencidos'))+'</p>'+tabela('ctrlvc',cabPz,vc.map(linhaPz),{vazio:'Nenhum vencido em aberto.'});
+  if(SUB.ctrl==='publicacoes') corpo='<p class="nota">Chegaram há mais de 24 h e seguem sem leitura, prazo ou tarefa no EasyJur. As advogadas recebem as delas no WhatsApp às 18h15. '+esc(ctrlEm('publicacoes'))+'</p>'+
+    tabela('ctrlpb',[{t:'responsável'},{t:'processo'},{t:'partes'},{t:'vara'},{t:'cadastro'},{t:'dias parada',num:1}], pb.map(function(l){var d=Number(l[5])||0; return {v:[adv(l[0]),l[1],l[2],l[3],l[4],d], h:[advTag(l[0]),esc(l[1]),esc(l[2]),esc(l[3]),br(l[4]),(d>=3?st('crit',d+' dias'):num(d))]};}),{vazio:'Nenhuma publicação parada.'});
+  if(SUB.ctrl==='protocolo') corpo='<p class="nota">Prazos concluídos no EasyJur sem juntada no processo nem peça nova na pasta do cliente ou no GED. '+esc(ctrlEm('protocolo'))+'</p>'+
+    tabela('ctrlpt',[{t:'responsável'},{t:'cliente / processo'},{t:'o que era'},{t:'concluído'},{t:'situação'}], pt.map(function(l){return {v:[adv(l[0]),l[1],l[3],l[4],l[5]], h:[advTag(l[0]),'<b>'+esc(l[1])+'</b>'+(l[2]?'<div class="det">'+esc(l[2])+'</div>':''),'<div class="desc">'+esc(l[3])+'</div>',br(l[4]),esc(l[5])]};}),{vazio:'Nada a confirmar.'});
+  if(SUB.ctrl==='semana') corpo='<p class="nota">'+esc(ctrlEm('semana'))+' Gravado toda sexta à tarde, para o escritório todo.</p>'+tabela('ctrlsem',[{t:'indicador'},{t:'valor',num:1}], sm.map(function(l){return {v:[l[0],l[1]], h:[esc(l[0]),'<b>'+esc(l[1])+'</b>']};}),{vazio:'O resumo da semana sai na sexta.'});
+  return ajuda('Como ler a controladoria', '<ul><li>O <b>placar</b> mostra, por advogado, o que está fora do lugar agora. Clique numa linha para ver só os itens daquele advogado (clique de novo para voltar a todos).</li><li><b>Vencidos</b>: o fatal passou e o prazo segue aberto no EasyJur. <b>Data interna passou</b>: ainda dentro do fatal, mas atrasado na rotina interna.</li><li><b>Publicações paradas</b>: chegaram há mais de 24 h sem leitura, prazo ou tarefa. <b>Protocolo a confirmar</b>: prazo baixado sem peça nova no Drive nem juntada.</li><li>A lista é refeita todo dia de manhã e à tarde pelo despachante.</li></ul>')+
+    card('Placar por advogado', 'Só os quatro advogados. Itens sem responsável aparecem numa linha à parte, para alguém assumir.', placar, {id:'placar'})+
+    '<div class="card" style="margin-top:16px" id="ctrlListas"><div class="abas">'+abas.map(function(a){return '<button data-sub="'+a[0]+'" class="'+(SUB.ctrl===a[0]?'on':'')+'">'+esc(a[1])+'<span class="n">'+num(a[2])+'</span></button>';}).join('')+'</div>'+corpo+'</div>';
 }
-function rendimentoCaso(){
-  var busca=norm((document.getElementById('busca')||{}).value||''), L=(D.rendCaso||[]).slice();
-  if(busca) L=L.filter(function(r){return norm(r[RC.cli]).indexOf(busca)>=0;});
-  return '<div class="card" style="margin-top:14px"><h2>Rendimento por caso</h2><p class="nota">Quanto cada caso deixa para o escritório (honorários menos repasses a associados) por entrega e por mês de caso, desde o primeiro registro no EasyJur. Caso de êxito ainda sem receber aparece com R$ 0.</p>'+
-    tabela('rendCaso',[{t:'cliente'},{t:'ativo'},{t:'líquido',num:1},{t:'meses de caso',num:1},{t:'prazos',num:1},{t:'audiências',num:1},{t:'outras',num:1},{t:'por entrega',num:1},{t:'por mês de caso',num:1},{t:'quem trabalhou'}], L.map(function(r){
-      return {cli:r[RC.cli], v:[r[RC.cli],r[RC.ativo],r[RC.liq],r[RC.meses],r[RC.prazos],r[RC.aud],r[RC.outras],r[RC.porEnt],r[RC.porMes],r[RC.quem]],
-        h:[esc(r[RC.cli]),esc(r[RC.ativo]),brl(r[RC.liq])+(r[RC.rep]?'<div class="det">'+brl(r[RC.hon])+' recebido</div>':''),num(r[RC.meses]),num(r[RC.prazos]),num(r[RC.aud]),num(r[RC.outras]),r[RC.porEnt]?brl(r[RC.porEnt]):'—',r[RC.porMes]?brl(r[RC.porMes]):'—','<span class="det">'+esc(r[RC.quem])+'</span>']}; }),{vazio:'O rendimento ainda não rodou.'})+'</div>';
+
+/* ================= Prazos ================= */
+function prazos(){
+  var L=D.prazos.filter(function(p){return okAdv(p[P.adv])&&okBusca(p[P.cli]);}).map(function(p){return {p:p, s:sitPrazo(p)};});
+  var conta={}; L.forEach(function(x){conta[x.s.g]=(conta[x.s.g]||0)+1;});
+  var abertos=L.filter(function(x){return /vencido|hoje|proximo|folga/.test(x.s.g);}).length, concl=L.filter(function(x){return /ok|semprova/.test(x.s.g);}).length;
+  if(!ORD.prazos) ORD.prazos={c:0,d:1};
+  var sel=SUB.prazos, M=sel? L.filter(function(x){return x.s.g===sel;}) : L;
+  var semData=D.prazos.length && !D.prazos.some(function(p){return p[P.fatal];});
+  return ajuda('Como o painel sabe se um prazo foi concluído', '<ul>'+
+      '<li><b>Concluído</b> é o que está baixado no EasyJur (status "concluído"). O painel mostra o dia da baixa e compara com o fatal: antes, no dia ou depois.</li>'+
+      '<li>Para não confiar só na baixa, ele olha a <b>pasta do cliente no Drive</b>: se ganhou arquivo depois que o prazo foi lançado, o prazo aparece como "concluído e com documento". Sem arquivo novo, vira "concluído sem documento novo" e vale conferir o protocolo.</li>'+
+      '<li><b>Em aberto</b> é o que ainda não teve baixa. O painel conta os dias até o fatal: vencido, vence hoje, vence em até 3 dias ou no prazo. Prazo que vence na semana que vem aparece em aberto normalmente; só preocupa quando chega perto do fatal.</li>'+
+      '<li>A lista vai de 7 dias atrás a 7 dias à frente e é atualizada de manhã e à noite.</li></ul>'+(semData?'<p style="margin:8px 0 0"><b>Aviso:</b> o fatal e o dia da baixa entram na próxima atualização dos dados; até lá a conta usa a data do prazo.</p>':''), !localStorage.getItem('painelPrazosVisto'))+
+    '<div class="grid kpis">'+kpi('Prazos na janela',num(L.length),'7 dias atrás a 7 dias à frente')+kpi('Concluídos',num(concl),num(conta.ok||0)+' com documento novo na pasta',{cor:'var(--good)'})+
+      kpi('Em aberto',num(abertos),num(conta.folga||0)+' ainda no prazo',{cor:'var(--s1)'})+kpi('Pedem ação',num((conta.vencido||0)+(conta.hoje||0)),'vencidos ou vencem hoje',{cor:'var(--crit)'})+'</div>'+
+    '<div class="card" style="margin-top:16px" id="pzDist"><h2>Como estão os prazos</h2><p class="nota">Use os botões logo abaixo para filtrar a lista por situação.</p>'+
+      pilha(GRUPOS_PZ.map(function(g){return {k:g.t,v:conta[g.g]||0,cor:g.cor};}))+'</div>'+
+    '<div class="card" style="margin-top:16px"><div class="chips" id="pzChips"><span class="chip'+(sel?'':' on')+'" data-pz="">Todos <b>'+num(L.length)+'</b></span>'+
+      GRUPOS_PZ.filter(function(g){return conta[g.g];}).map(function(g){return '<span class="chip'+(sel===g.g?' on':'')+'" data-pz="'+g.g+'"><i style="width:8px;height:8px;border-radius:50%;background:'+g.cor+'"></i>'+esc(g.t)+' <b>'+num(conta[g.g])+'</b></span>';}).join('')+'</div>'+
+      tabela('prazos',[{t:'situação'},{t:'fatal'},{t:'advogado'},{t:'cliente / processo'},{t:'o que é'},{t:'prova na pasta'},{t:'pasta'}], M.map(function(x){ var p=x.p;
+        var ordem=GRUPOS_PZ.map(function(g){return g.g;}).indexOf(x.s.g);
+        return {v:[ordem,String(p[P.fatal]||p[P.data]),adv(p[P.adv]),p[P.cli],p[P.desc],Number(p[P.novos])||0,''], h:[st(x.s.cls,x.s.t)+'<div class="det" style="max-width:260px;white-space:normal">'+esc(x.s.x)+'</div>', br(p[P.fatal]||p[P.data]), advTag(p[P.adv]),
+          '<b>'+esc(p[P.cli])+'</b>'+(p[P.proc]?'<div class="det">'+esc(p[P.proc])+'</div>':''), '<div class="desc">'+esc(p[P.desc])+'</div>',
+          (Number(p[P.novos])?num(p[P.novos])+' arquivo(s)'+(p[P.ex]?'<div class="det" style="max-width:260px">'+esc(p[P.ex])+'</div>':''):'<span class="det">nenhum</span>')+(p[P.peca]?'<div class="det">peça esperada: '+esc(p[P.peca])+'</div>':''), linkPasta(p[P.link])]}; }),{vazio:'Nenhum prazo nesta seleção.'})+'</div>';
 }
+
+/* ================= Equipe ================= */
 function equipe(){
-  var vh=(D.valorHora||[]).filter(function(v){return v[V.h]>0 && !/^sem respons/i.test(v[V.pessoa]);});
-  var L=tsPeriodo(), atras=L.filter(function(l){return l[T.atraso]==='sim';}), corr=L.filter(function(l){return /corrigir/.test(l[T.cat]);});
-  var comDrive=D.equipe.filter(function(e){return /^sim$/i.test(e[4]);}).length;
-  var cards=vh.map(function(v){
-    return '<div class="card pessoa"><div class="p-n">'+esc(v[V.pessoa])+'</div>'+
-      '<div class="p-v">'+brl(v[V.geradoH])+'<span> por hora gerada</span></div>'+
-      '<div class="p-l"><span>Horas em 90 dias</span><b>'+num(v[V.h90])+' h</b></div>'+
-      '<div class="p-l"><span>Horas desde o início</span><b>'+num(v[V.h])+' h</b></div>'+
-      '<div class="p-l"><span>Honorários gerados</span><b>'+brl(v[V.gerado])+'</b></div>'+
-      '<div class="p-l"><span>Repasses recebidos</span><b>'+brl(v[V.recebido])+(v[V.recebidoH]?' · '+brl(v[V.recebidoH])+'/h':'')+'</b></div>'+
-      '<div class="p-l"><span>Concluídos com atraso</span><b>'+pct(v[V.atraso])+' de '+num(v[V.itens])+'</b></div></div>'; }).join('');
-  var barras=vh.slice().sort(function(a,b){return b[V.geradoH]-a[V.geradoH];}).map(function(v){return {k:v[V.pessoa],v:v[V.geradoH]};});
-  return rendimentoAdv()+'<div class="aviso"><b>Como ler as horas abaixo.</b> As horas vêm do EasyJur: cada prazo, tarefa ou audiência concluída conta para o responsável. '+
-      'O tempo é medido pelas edições na pasta do cliente no Drive, pela duração da agenda ou, quando não há registro, pela aba "Tempo padrão" da planilha. '+
-      '<b>Valor gerado por hora</b> é o que os clientes pagaram dividido pelas horas de trabalho neles, desde o início do caso, repartido pelas horas de cada um. '+
-      '<b>Recebido por hora</b> é o repasse que a pessoa recebeu dividido pelas horas dela.'+
-      (comDrive?'':' Ninguém salva ainda pelo Drive com o próprio login, então o "quem fez" vem só do responsável no EasyJur.')+'</div>'+
-    '<div class="grid pessoas">'+(cards||'<div class="vazio">O timesheet ainda não rodou.</div>')+'</div>'+
-    '<div class="grid dois" style="margin-top:14px">'+
-    '<div class="card"><h2>Valor gerado por hora</h2><p class="nota">Honorários recebidos ÷ horas trabalhadas, por pessoa.</p>'+hbarras(barras,brl)+'</div>'+
-    '<div class="card"><h2>Horas por tipo de trabalho</h2><p class="nota">Últimos '+F.dias+' dias.</p>'+hbarras(porChave(L,T.tipo).slice(0,10).map(function(g){return {k:tipoNome(g.k),v:g.v};}),fmtH)+'</div>'+
-    '<div class="card" style="grid-column:1/-1"><h2>Concluídos depois da data fatal</h2><p class="nota">Últimos '+F.dias+' dias. Pode ser prazo cumprido e fechado tarde no EasyJur. Vale conferir o hábito.</p>'+
-      tabela('atras',[{t:'concluído'},{t:'fatal'},{t:'pessoa'},{t:'cliente'},{t:'descrição'}], atras.map(function(l){
-        return {v:[l[T.dia],l[T.fatal],l[T.pessoa],l[T.cliente],l[T.desc]], h:[br(l[T.dia]),br(l[T.fatal]),esc(l[T.pessoa]),esc(l[T.cliente]),'<div class="desc">'+esc(l[T.desc])+'</div>']}; }),{vazio:'Nenhum prazo fechado com atraso.'})+'</div>'+
-    (corr.length?'<div class="card" style="grid-column:1/-1"><h2>Prazos sem cliente no EasyJur</h2><p class="nota">Têm número de processo, mas nenhum cliente ligado. Ligar o cliente faz o tempo entrar na conta dele.</p>'+
-      tabela('corr',[{t:'concluído'},{t:'pessoa'},{t:'descrição'}], corr.map(function(l){return {v:[l[T.dia],l[T.pessoa],l[T.desc]],h:[br(l[T.dia]),esc(l[T.pessoa]),'<div class="desc">'+esc(l[T.desc])+'</div>']};}))+'</div>':'')+
+  var ra=(D.rendAdv||[]).filter(function(r){return ADVS.indexOf(adv(r[RA.pessoa]))>=0;});
+  var vh={}; (D.valorHora||[]).forEach(function(v){ var a=adv(v[V.pessoa]); if(ADVS.indexOf(a)>=0) vh[a]=v; });
+  var L=tsPeriodo(), E=entregas(L);
+  var cards=ra.filter(function(r){return okAdv(r[RA.pessoa]);}).map(function(r){ var a=adv(r[RA.pessoa]), v=vh[a]||[], ent=r[RA.prazos]+r[RA.aud]+r[RA.outras];
+    var eP=E.filter(function(l){return adv(l[T.pessoa])===a;}).length;
+    return '<div class="card pessoa" style="border-top-color:'+COR[a]+'"><div class="p-n">'+esc(a)+(r[RA.atraso]>0.2?st('warn',pct(r[RA.atraso])+' depois do fatal'):'')+'</div>'+
+      '<div class="p-v">'+(r[RA.porEnt]?brl(r[RA.porEnt]):'—')+'</div><div class="p-s">por entrega, últimos 12 meses</div>'+
+      '<div class="p-l"><span>Entregas '+periodoTxt()+'</span><b>'+num(eP)+'</b></div>'+
+      '<div class="p-l"><span>Entregas em 12 meses</span><b>'+num(ent)+'</b></div>'+
+      '<div class="p-l"><span>Prazos · audiências · outras</span><b>'+num(r[RA.prazos])+' · '+num(r[RA.aud])+' · '+num(r[RA.outras])+'</b></div>'+
+      '<div class="p-l"><span>Honorários atribuídos (12 m)</span><b>'+brl(r[RA.atrib12])+'</b></div>'+
+      '<div class="p-l"><span>Por mês de caso</span><b>'+(r[RA.porMes]?brl(r[RA.porMes]):'—')+'</b></div>'+
+      '<div class="p-l"><span>Clientes atendidos (12 m)</span><b>'+num(r[RA.cli])+'</b></div>'+
+      '<div class="p-l"><span>Repasses pagos (12 m)</span><b>'+brl(r[RA.rep12])+'</b></div>'+
+      (v[V.geradoH]?'<div class="p-l"><span>Valor gerado por hora</span><b>'+brl(v[V.geradoH])+'</b></div>':'')+'</div>'; }).join('');
+  var barras=ra.map(function(r){var a=adv(r[RA.pessoa]); return {k:a,v:r[RA.porEnt]||0,cor:COR[a],tag:advTag(a)};}).sort(function(a,b){return b.v-a.v;});
+  var barrasAtr=ra.map(function(r){var a=adv(r[RA.pessoa]); return {k:a,v:r[RA.atrib12]||0,cor:COR[a],tag:advTag(a)};}).sort(function(a,b){return b.v-a.v;});
+  var atras=L.filter(function(l){return l[T.atraso]==='sim' && ADVS.indexOf(adv(l[T.pessoa]))>=0;});
+  return ajuda('Como o valor do trabalho é medido', '<ul><li>Sem cronômetro: cada prazo, audiência ou tarefa concluída no EasyJur com cliente é uma <b>entrega</b> do responsável (dois responsáveis, metade para cada).</li><li>O que cada cliente pagou é repartido entre os advogados pelas entregas de cada um nele: prazo e audiência valem 1, o resto vale meio. Daí saem <b>R$ por entrega</b> e <b>R$ por mês de caso</b>.</li><li>Só os quatro advogados entram na conta. O comercial (SDR ou fechador) tem página própria, com o custo da hora.</li></ul>')+
+    '<div class="grid tres" id="cardsEquipe">'+(cards||'<div class="vazio">O rendimento ainda não rodou.</div>')+'</div>'+
+    '<div class="grid dois" style="margin-top:16px">'+
+      card('R$ por entrega','Honorários atribuídos ÷ entregas, últimos 12 meses.',hbarras(barras,brl))+
+      card('Honorários atribuídos','Últimos 12 meses, repartidos pelas entregas.',hbarras(barrasAtr,brl))+
+      card('Entregas por tipo','Concluídas '+periodoTxt()+'.',hbarras(porChave(E,function(l){return tipoNome(l[T.tipo]);}).slice(0,10),num))+
+      card('Concluídos depois da data fatal', periodoTxt()+'. Pode ser prazo cumprido e baixado tarde no EasyJur; vale conferir o hábito.',
+        tabela('atras',[{t:'concluído'},{t:'fatal'},{t:'advogado'},{t:'cliente'},{t:'descrição'}], atras.map(function(l){
+          return {v:[l[T.dia],l[T.fatal],adv(l[T.pessoa]),l[T.cliente],l[T.desc]], h:[br(l[T.dia]),br(l[T.fatal]),advTag(l[T.pessoa]),esc(l[T.cliente]),'<div class="desc">'+esc(l[T.desc])+'</div>']}; }),{vazio:'Nenhum prazo fechado com atraso.',lim:15}))+
     '</div>';
 }
-function tipoNome(t){ return ({PRAZO:'Prazos',TAREFA:'Tarefas',AUDIENCIA:'Audiências',REUNIAO:'Reuniões',ATENDIMENTO:'Atendimentos',AUDITORIA:'Revisões',DRIVE:'Pasta do cliente sem prazo',LIGACAO:'Ligações',DILIGENCIA:'Diligências',SOLICITACAO:'Solicitações',OUTROS:'Outros'})[t]||t; }
 
+/* ================= Comercial (SDR / fechador) ================= */
+function comercial(){
+  var de=diaISO(F.dias-1), meses={}, custos=D.comercial||[];
+  for(var i=0;i<F.dias;i+=1){ meses[diaISO(i).slice(0,7)]=1; }
+  var custo=soma(custos.filter(function(c){return meses[c[0]];}),function(c){return c[1];}), hCont=soma(custos.filter(function(c){return meses[c[0]];}),function(c){return c[2];});
+  var Lc=tsDe(de).filter(function(l){return l[T.cat]==='comercial' || adv(l[T.pessoa])==='Comercial';}), minC=soma(Lc,function(l){return l[T.min];});
+  var leads=D.conversas.filter(function(c){return c[0]>=de && /lead/i.test(String(c[2]));});
+  var novos=(D.rendCaso||[]).filter(function(r){return r[RC.ini] && String(r[RC.ini]).slice(0,10)>=de;});
+  var honNovos=soma(novos,function(r){return r[RC.hon];});
+  var horas=hCont||minC/60, cHora=horas&&custo? custo/horas : 0;
+  var semCusto=!custo;
+  var porMes=custos.slice().sort(function(a,b){return a[0]<b[0]?1:-1;}).slice(0,12);
+  return ajuda('Para que serve esta página', '<ul><li>A Thalyta saiu da conta da equipe: ela não é advogada e não gera honorários por entrega. No lugar dela fica esta linha geral do <b>comercial</b> (SDR ou fechador de contrato), para medir quanto custa a hora de quem capta e se o retorno compensa.</li>'+
+    '<li>O custo vem da aba <b>Custo comercial</b> da planilha: uma linha por mês com o mês (AAAA-MM), o custo total (salário, comissão, encargos) e as horas contratadas. O painel soma os meses do período escolhido.</li>'+
+    '<li>O retorno usa os <b>leads</b> que chegaram pela Za.Ia e os <b>casos novos</b> no EasyJur (primeiro registro do cliente dentro do período), com os honorários que esses casos já pagaram.</li></ul>', semCusto)+
+    (semCusto?'<div class="card ins warn" style="margin-bottom:16px">'+st('warn','Falta o custo')+'<div class="x">Nenhum custo do comercial lançado para '+periodoTxt()+'. Abra a planilha, aba <b>Custo comercial</b>, e digite uma linha por mês (ex.: 2027-01 · 3500 · 176). Os números abaixo já aparecem; o custo por hora, por lead e por caso aparecem quando houver custo.</div></div>':'')+
+    '<div class="grid kpis" id="kpisComercial">'+
+      kpi('Custo do comercial', semCusto?'—':brl(custo), periodoTxt(), {cor:'var(--a2)'})+
+      kpi('Custo da hora', cHora?brl(cHora):'—', hCont?num(hCont)+' h contratadas':(minC?fmtH(minC)+' registradas no EasyJur':'sem horas registradas'), {cor:'var(--a2)'})+
+      kpi('Leads recebidos', num(leads.length), 'conversas de lead na Za.Ia', {ir:'whats'})+
+      kpi('Custo por lead', custo&&leads.length?brl(custo/leads.length):'—', 'custo ÷ leads')+
+      kpi('Casos novos', num(novos.length), 'primeiro registro no EasyJur '+periodoTxt(), {cor:'var(--good)'})+
+      kpi('Custo por caso novo', custo&&novos.length?brl(custo/novos.length):'—', 'custo ÷ casos novos')+
+      kpi('Honorários dos casos novos', brl(honNovos), 'já recebidos', {cor:'var(--good)'})+
+      kpi('Retorno sobre o custo', custo?(Math.round(honNovos/custo*10)/10).toLocaleString('pt-BR')+'×':'—', 'honorários dos casos novos ÷ custo', {dica:'Caso de êxito ainda não pagou: o retorno cresce com o tempo.'})+
+    '</div>'+
+    '<div class="grid dois" style="margin-top:16px">'+
+      card('Casos novos no período','Clientes cujo primeiro registro no EasyJur caiu '+periodoTxt()+'.', tabela('comNovos',[{t:'cliente'},{t:'início'},{t:'recebido',num:1},{t:'quem trabalhou'}], novos.map(function(r){
+        return {cli:r[RC.cli], v:[r[RC.cli],String(r[RC.ini]),r[RC.hon],r[RC.quem]], h:[esc(r[RC.cli]),br(r[RC.ini]),brl(r[RC.hon]),'<span class="det">'+esc(r[RC.quem])+'</span>']}; }),{vazio:'Nenhum caso novo no período.',lim:15}))+
+      card('Custo por mês','O que está lançado na aba Custo comercial.', tabela('comMes',[{t:'mês'},{t:'custo',num:1},{t:'horas',num:1},{t:'custo da hora',num:1},{t:'quem'}], porMes.map(function(c){
+        return {v:[c[0],c[1],c[2],c[2]?c[1]/c[2]:0,c[3]], h:[esc(c[0]),brl(c[1]),num(c[2]),c[2]?brl(c[1]/c[2]):'—',esc(c[3])]}; }),{vazio:'Nenhum mês lançado ainda.'}))+
+    '</div>';
+}
+
+/* ================= Clientes ================= */
 function clientes(){
   if(CLIENTE!==null) return clienteDetalhe(CLIENTE);
-  var busca=norm((document.getElementById('busca')||{}).value||''), Rr=D.rentab.slice();
-  if(busca) Rr=Rr.filter(function(r){return norm(r[R.cli]).indexOf(busca)>=0;});
+  var Rr=D.rentab.filter(function(r){return okBusca(r[R.cli]) && okQuem(r[R.quem]);});
   if(!ORD.rentab) ORD.rentab={c:1,d:-1};
-  var bons=D.rentab.filter(function(r){return r[R.h]>=3&&r[R.hon]>0;}).sort(function(a,b){return b[R.vh]-a[R.vh];}).slice(0,8).map(function(r){return {k:r[R.cli],v:r[R.vh]};});
-  var caros=D.rentab.filter(function(r){return r[R.h]>=5;}).sort(function(a,b){return a[R.vh]-b[R.vh];}).slice(0,8).map(function(r){return {k:r[R.cli],v:r[R.h]*60};});
-  return '<div class="grid dois">'+
-    '<div class="card"><h2>Clientes que pagam melhor a hora</h2><p class="nota">Honorários recebidos ÷ horas trabalhadas, desde o início (com 3 h ou mais). Clique no nome.</p>'+hbarras(bons,brl,true)+'</div>'+
-    '<div class="card"><h2>Muito trabalho, pouco retorno</h2><p class="nota">Horas dos clientes com a hora mais barata (5 h ou mais). Pode ser caso de êxito ainda sem receber.</p>'+hbarras(caros,fmtH,true)+'</div>'+
-  '</div><div class="filtros" style="margin-top:14px"><input type="search" id="busca" placeholder="Buscar cliente pelo nome" value="'+esc((document.getElementById('busca')||{}).value||'')+'"></div>'+
-  '<div class="card"><h2>Rentabilidade por cliente</h2><p class="nota">Quanto trabalho cada cliente dá e quanto paga, desde o início dos registros no EasyJur: horas, prazos e manifestações, movimentações do processo, conversas no WhatsApp (contadas desde 27/11/2026) e há quanto tempo o caso anda. Clique numa linha para abrir o cliente; clique no título da coluna para ordenar.</p>'+
+  var Rc=(D.rendCaso||[]).filter(function(r){return okBusca(r[RC.cli]) && okQuem(r[RC.quem]);});
+  var bons=Rc.filter(function(r){return r[RC.liq]>0 && r[RC.porEnt];}).sort(function(a,b){return b[RC.porEnt]-a[RC.porEnt];}).slice(0,8).map(function(r){return {k:r[RC.cli],v:r[RC.porEnt]};});
+  var caros=Rc.filter(function(r){return r[RC.ativo]==='sim' && (r[RC.prazos]+r[RC.aud]+r[RC.outras])>=5;}).sort(function(a,b){return (a[RC.porEnt]||0)-(b[RC.porEnt]||0);}).slice(0,8)
+    .map(function(r){return {k:r[RC.cli],v:r[RC.prazos]+r[RC.aud]+r[RC.outras],dica:'rende '+brl(r[RC.porEnt]||0)+' por entrega'};});
+  return ajuda('Como usar esta página','<ul><li>Use a <b>busca</b> lá em cima para achar um cliente e o filtro de <b>advogado</b> para ver só os casos em que ele trabalhou.</li><li>Clique numa linha para abrir a ficha do cliente: timesheet, arquivos, prazos e conversas.</li><li>Clique no título de uma coluna para ordenar.</li></ul>')+
+    '<div class="grid dois">'+
+    card('Casos que mais rendem por entrega','Líquido para o escritório ÷ entregas. Clique no nome.',hbarras(bons,brl,{cli:1}))+
+    card('Muito trabalho, pouco retorno','Casos ativos com mais entregas e menor retorno por entrega. Pode ser êxito ainda sem receber.',hbarras(caros,num,{cli:1}))+
+    '</div>'+
+    '<div class="card" style="margin-top:16px" id="tabCasos"><h2>Rendimento por caso</h2><p class="nota">'+num(Rc.length)+' caso(s). Quanto cada caso deixa para o escritório (honorários menos repasses) por entrega e por mês de caso.</p>'+
+    tabela('rendCaso',[{t:'cliente'},{t:'ativo'},{t:'líquido',num:1},{t:'meses',num:1},{t:'prazos',num:1},{t:'audiências',num:1},{t:'outras',num:1},{t:'por entrega',num:1},{t:'por mês',num:1},{t:'quem trabalhou'}], Rc.map(function(r){
+      return {cli:r[RC.cli], v:[r[RC.cli],r[RC.ativo],r[RC.liq],r[RC.meses],r[RC.prazos],r[RC.aud],r[RC.outras],r[RC.porEnt],r[RC.porMes],r[RC.quem]],
+        h:[esc(r[RC.cli]),r[RC.ativo]==='sim'?st('good','ativo'):'<span class="pill">encerrado</span>',brl(r[RC.liq])+(r[RC.rep]?'<div class="det">'+brl(r[RC.hon])+' recebido</div>':''),num(r[RC.meses]),num(r[RC.prazos]),num(r[RC.aud]),num(r[RC.outras]),r[RC.porEnt]?brl(r[RC.porEnt]):'—',r[RC.porMes]?brl(r[RC.porMes]):'—','<span class="det">'+esc(r[RC.quem])+'</span>']}; }),{vazio:'Nenhum caso com esse filtro.'})+'</div>'+
+    '<div class="card" style="margin-top:16px"><h2>Custo de cada cliente</h2><p class="nota">Horas, prazos, movimentações do processo e conversas no WhatsApp (desde 27/11/2026), desde o início dos registros no EasyJur.</p>'+
     tabela('rentab',[{t:'cliente'},{t:'honorários',num:1},{t:'horas',num:1},{t:'valor por hora',num:1},{t:'prazos',num:1},{t:'movimentações',num:1},{t:'conversas',num:1},{t:'R$ por prazo',num:1},{t:'há (dias)',num:1},{t:'quem trabalhou'}], Rr.map(function(r){
-      return {cli:r[R.cli], v:[r[R.cli],r[R.hon],r[R.h],r[R.vh],r[R.prazos],r[R.mov],r[R.conv],r[R.porPrazo],r[R.dias],r[R.quem]], h:[esc(r[R.cli]),brl(r[R.hon]),num(r[R.h])+' h',r[R.vh]?brl(r[R.vh]):'—',num(r[R.prazos]||0),num(r[R.mov]||0)+(r[R.mov12]?'<div class="det">'+num(r[R.mov12])+' em 12 meses</div>':''),num(r[R.conv]||0)+(r[R.msgEsc]?'<div class="det">'+num(r[R.msgEsc])+' respostas nossas</div>':''),r[R.porPrazo]?brl(r[R.porPrazo]):'—',r[R.dias]?num(r[R.dias]):'—','<span class="det">'+esc(r[R.quem])+'</span>']}; }))+'</div>'+rendimentoCaso();
+      return {cli:r[R.cli], v:[r[R.cli],r[R.hon],r[R.h],r[R.vh],r[R.prazos],r[R.mov],r[R.conv],r[R.porPrazo],r[R.dias],r[R.quem]], h:[esc(r[R.cli]),brl(r[R.hon]),num(r[R.h])+' h',r[R.vh]?brl(r[R.vh]):'—',num(r[R.prazos]||0),num(r[R.mov]||0)+(r[R.mov12]?'<div class="det">'+num(r[R.mov12])+' em 12 meses</div>':''),num(r[R.conv]||0),r[R.porPrazo]?brl(r[R.porPrazo]):'—',r[R.dias]?num(r[R.dias]):'—','<span class="det">'+esc(r[R.quem])+'</span>']}; }),{vazio:'Nenhum cliente com esse filtro.'})+'</div>';
 }
-
 function clienteDetalhe(nome){
-  var r=D.rentab.filter(function(x){return x[R.cli]===nome;})[0];
-  var ts=(D.timesheet||[]).filter(function(l){return (r&&r[R.id]&&l[T.idcli]===r[R.id])||l[T.cliente]===nome;});
-  var arq=D.arquivos.filter(function(l){return l[A.cliente]===nome && (!F.origem||l[A.origem]===F.origem);});
+  var r=D.rentab.filter(function(x){return x[R.cli]===nome;})[0], rc=(D.rendCaso||[]).filter(function(x){return x[RC.cli]===nome;})[0];
+  var ts=(D.timesheet||[]).filter(function(l){return (r&&r[R.id]&&l[T.idcli]===r[R.id])||(rc&&l[T.idcli]===rc[RC.id])||l[T.cliente]===nome;});
+  var arq=D.arquivos.filter(function(l){return l[A.cliente]===nome && l[A.origem]==='equipe';});
   var palavras=norm(nome.split(' - ')[0].split(' x ')[0]).split(/\s+/).filter(function(w){return w.length>2;}).slice(0,2);
   var casa=function(t){ t=norm(t); return palavras.length && palavras.every(function(w){return t.indexOf(w)>=0;}); };
-  var pz=D.prazos.filter(function(p){return casa(p[3]);}), conv=D.conversas.filter(function(c){return casa(c[1]);});
+  var pz=D.prazos.filter(function(p){return casa(p[P.cli]);}), conv=D.conversas.filter(function(c){return casa(c[1]);});
   var parado=D.parados.filter(function(p){return casa(p[0]);})[0];
   return '<button class="voltar" id="voltar">← todos os clientes</button>'+
-    '<div class="card" style="margin-bottom:14px"><h2 style="font-size:18px">'+esc(nome)+'</h2><p class="nota">'+(r&&r[R.quem]?'Trabalharam: '+esc(r[R.quem]):'')+(parado?' · <span class="st warn">parado há mais de 7 dias</span>':'')+'</p>'+
-    '<div class="grid kpis">'+kpi('Honorários recebidos',brl(r?r[R.hon]:0))+kpi('Horas de trabalho',num(r?r[R.h]:0)+' h')+kpi('Valor por hora',r&&r[R.vh]?brl(r[R.vh]):'—')+kpi('Repasses a associados',brl(r?r[R.rep]:0))+'</div>'+
-    '<div class="grid kpis" style="margin-top:10px">'+kpi('Prazos e manifestações',num(r?r[R.prazos]:0))+kpi('Movimentações no processo',num(r?r[R.mov]:0))+kpi('Conversas no WhatsApp',num(r?r[R.conv]:0))+kpi('Caso anda há',r&&r[R.dias]?num(r[R.dias])+' dias':'—')+'</div></div>'+
+    '<div class="card" style="margin-bottom:16px"><h2 style="font-size:19px">'+esc(nome)+'</h2><p class="nota">'+(rc&&rc[RC.quem]?'Trabalharam: '+esc(rc[RC.quem]):'')+(parado?' · '+st('warn','parado há mais de 7 dias'):'')+'</p>'+
+    '<div class="grid kpis">'+kpi('Honorários recebidos',brl(rc?rc[RC.hon]:(r?r[R.hon]:0)))+kpi('Líquido para o escritório',brl(rc?rc[RC.liq]:0))+kpi('R$ por entrega',rc&&rc[RC.porEnt]?brl(rc[RC.porEnt]):'—')+kpi('Caso anda há',rc&&rc[RC.meses]?num(rc[RC.meses])+' meses':'—')+
+      kpi('Prazos e manifestações',num(r?r[R.prazos]:(rc?rc[RC.prazos]:0)))+kpi('Movimentações',num(r?r[R.mov]:0))+kpi('Conversas no WhatsApp',num(r?r[R.conv]:0))+kpi('Horas registradas',num(r?r[R.h]:0)+' h')+'</div></div>'+
     '<div class="grid dois">'+
-    '<div class="card" style="grid-column:1/-1"><h2>Timesheet do cliente</h2><p class="nota">Últimos 12 meses. Cada peça mostra quando começou, quando terminou, em quantos dias e quanto rendeu (o que o cliente já pagou, dividido pelo tempo de cada peça). "De onde vem" diz se o tempo foi medido no Drive, lançado no EasyJur, tirado da agenda ou estimado pela tabela.</p>'+
-      tabela('cli-ts',[{t:'concluído'},{t:'pessoa'},{t:'o quê'},{t:'começou'},{t:'terminou'},{t:'dias',num:1},{t:'tempo',num:1},{t:'rendeu',num:1},{t:'de onde vem'}], ts.map(function(l){
-        return {v:[l[T.dia],l[T.pessoa],l[T.desc],l[T.ini],l[T.fim],l[T.dias]||0,l[T.min],l[T.valor]||0,l[T.fonte]], h:[br(l[T.dia]),esc(l[T.pessoa]),'<div class="desc">'+esc(tipoNome(l[T.tipo]))+(l[T.desc]?' · '+esc(l[T.desc]):'')+(l[T.sess]?'<div class="det">'+esc(l[T.sess])+'</div>':'')+'</div>',esc(l[T.ini]||'—'),esc(l[T.fim]||'—'),l[T.dias]?num(l[T.dias]):'—',fmtH(l[T.min]),l[T.valor]?brl(l[T.valor]):'—','<span class="pill">'+esc(l[T.fonte])+'</span>']}; }),{vazio:'Nada nos últimos 12 meses.'})+'</div>'+
-    '<div class="card" style="grid-column:1/-1"><h2>Arquivos na pasta</h2><p class="nota">Mais recentes primeiro. Clique no nome para abrir no Drive.</p>'+
-      tabela('cli-arq',[{t:'dia'},{t:'pessoa'},{t:'ação'},{t:'arquivo'}], arq.map(function(l){
-        return {v:[l[A.data],l[A.pessoa],l[A.acao],l[A.arq]], h:[br(l[A.data]),esc(l[A.pessoa]),esc(l[A.acao]), l[A.link]?'<a href="'+esc(l[A.link])+'" target="_blank" rel="noopener">'+esc(l[A.arq])+'</a>':esc(l[A.arq])]}; }),{vazio:'Nenhum arquivo nos últimos 120 dias.'})+'</div>'+
-    '<div class="card"><h2>Prazos da semana</h2>'+tabela('cli-pz',[{t:'prazo'},{t:'descrição'},{t:'situação'}], pz.map(function(p){return {v:[p[0],p[4],p[9]],h:[br(p[0]),'<div class="desc">'+esc(String(p[4]).slice(0,160))+'</div>',status(p[9])]};}),{vazio:'Nenhum prazo nesta semana.'})+'</div>'+
-    '<div class="card"><h2>Conversas no WhatsApp</h2>'+tabela('cli-wa',[{t:'dia'},{t:'contato'},{t:'mensagens',num:1},{t:'respondeu'}], conv.map(function(c){return {v:[c[0],c[1],c[3],c[5]],h:[br(c[0]),esc(c[1]),num(c[3]),esc(c[5])]};}),{vazio:'Nenhuma conversa nos últimos 60 dias.'})+'</div>'+
+    card('Linha do tempo do trabalho','Últimos 12 meses: cada entrega, quem fez, quanto tempo levou e de onde vem o tempo.', tabela('cli-ts',[{t:'concluído'},{t:'advogado'},{t:'o quê'},{t:'tempo',num:1},{t:'rendeu',num:1},{t:'de onde vem'}], ts.map(function(l){
+        return {v:[l[T.dia],l[T.pessoa],l[T.desc],l[T.min],l[T.valor]||0,l[T.fonte]], h:[br(l[T.dia]),advTag(l[T.pessoa]),'<div class="desc">'+esc(tipoNome(l[T.tipo]))+(l[T.desc]?' · '+esc(l[T.desc]):'')+'</div>',fmtH(l[T.min]),l[T.valor]?brl(l[T.valor]):'—','<span class="pill">'+esc(l[T.fonte])+'</span>']}; }),{vazio:'Nada nos últimos 12 meses.'}),{span:1})+
+    card('Arquivos na pasta','Mais recentes primeiro. Clique no nome para abrir no Drive.', tabela('cli-arq',[{t:'dia'},{t:'pessoa'},{t:'ação'},{t:'arquivo'}], arq.map(function(l){
+        return {v:[l[A.data],l[A.pessoa],l[A.acao],l[A.arq]], h:[br(l[A.data]),esc(l[A.pessoa]),esc(l[A.acao]), l[A.link]?'<a href="'+esc(l[A.link])+'" target="_blank" rel="noopener">'+esc(l[A.arq])+'</a>':esc(l[A.arq])]}; }),{vazio:'Nenhum arquivo nos últimos 120 dias.',lim:20}))+
+    card('Prazos da semana','',tabela('cli-pz',[{t:'situação'},{t:'fatal'},{t:'descrição'}], pz.map(function(p){var s=sitPrazo(p); return {v:[s.t,p[P.fatal]||p[P.data],p[P.desc]],h:[st(s.cls,s.t),br(p[P.fatal]||p[P.data]),'<div class="desc">'+esc(String(p[P.desc]).slice(0,160))+'</div>']};}),{vazio:'Nenhum prazo nesta semana.'}))+
+    card('Conversas no WhatsApp','',tabela('cli-wa',[{t:'dia'},{t:'contato'},{t:'mensagens',num:1},{t:'respondeu'}], conv.map(function(c){return {v:[c[0],c[1],c[3],c[5]],h:[br(c[0]),esc(c[1]),num(c[3]),esc(c[5])]};}),{vazio:'Nenhuma conversa nos últimos 60 dias.'}))+
     '</div>';
 }
 
-/* ---------- controladoria (12/12): no lugar das mensagens ao Dr. Lucas no WhatsApp ---------- */
-var RESP='';
-function ctrlEm(p){ var e=(D.ctrl&&D.ctrl.em||{})[p]; return e? 'Atualizado em '+br(e)+' às '+String(e).slice(11,16)+'.' : 'Ainda não gravado.'; }
-function ctrlSit(s){ var c={'venceu':'crit','data interna passou':'warn','para hoje':'warn'}[s]||'neu'; return '<span class="st '+c+'">'+esc(s)+'</span>'; }
-function ctrl(){
-  var C=D.ctrl||{}, pz=C.prazos||[], vc=C.vencidos||[], pb=C.publicacoes||[], pt=C.protocolo||[], sm=C.semana||[];
-  var resps={}; [pz,vc,pt].forEach(function(L){L.forEach(function(l){resps[l[1]]=1;});}); pb.forEach(function(l){resps[l[0]]=1;});
-  var ok=function(r){return !RESP||r===RESP;};
-  pz=pz.filter(function(l){return ok(l[1]);}); vc=vc.filter(function(l){return ok(l[1]);});
-  pb=pb.filter(function(l){return ok(l[0]);}); pt=pt.filter(function(l){return ok(l[0]);});
-  var hoje=pz.filter(function(l){return l[0]==='para hoje';}).length, interno=pz.filter(function(l){return l[0]==='data interna passou';}).length;
-  var pb48=pb.filter(function(l){return Number(l[5])>=3;}).length;
-  var sel='<div class="filtros"><label>Responsável</label><select id="resp"><option value="">Todos</option>'+
-    Object.keys(resps).sort().map(function(r){return '<option'+(r===RESP?' selected':'')+'>'+esc(r)+'</option>';}).join('')+'</select></div>';
-  var linhaPz=function(l){ return {v:[l[0],l[1],l[2],l[4],l[5],l[6]], h:[ctrlSit(l[0]),esc(l[1]),'<b>'+esc(l[2])+'</b>'+(l[3]?'<div class="det" style="color:var(--muted);font-size:12px">'+esc(l[3])+'</div>':''),
-    '<div class="desc">'+esc(l[4])+'</div>',br(l[5]),br(l[6])]}; };
-  var cabPz=[{t:'situação'},{t:'responsável'},{t:'cliente / processo'},{t:'o que fazer'},{t:'data interna'},{t:'fatal'}];
-  var semana=sm.length? '<div class="card"><h2>Resumo da semana</h2><p class="nota">'+esc(ctrlEm('semana'))+' Gravado toda sexta à tarde.</p>'+
-    tabela('ctrlsem',[{t:'indicador'},{t:'valor',num:1}], sm.map(function(l){return {v:[l[0],l[1]], h:[esc(l[0]),'<b>'+esc(l[1])+'</b>']};}))+'</div>' : '';
-  return sel+'<div class="grid kpis">'+kpi('Vencidos em aberto',num(vc.length),'a data fatal passou e o prazo segue aberto no EasyJur')+
-      kpi('Data interna passou',num(interno),'ainda dentro do fatal')+kpi('Para hoje',num(hoje),'interno ou fatal hoje')+
-      kpi('Publicações sem providência',num(pb.length),pb48+' há mais de 48 h')+kpi('Protocolo a confirmar',num(pt.length),'concluídos sem juntada nos últimos 7 dias')+'</div>'+
-    '<div class="grid" style="margin-top:14px">'+
-    '<div class="card"><h2>Prazos que pedem atenção</h2><p class="nota">Vencidos, data interna passada, hoje, próximo dia útil e daqui a 3 dias úteis. '+esc(ctrlEm('prazos'))+'</p>'+
-      tabela('ctrlpz',cabPz,pz.map(linhaPz),{vazio:'Nenhum prazo pedindo atenção.'})+'</div>'+
-    '<div class="card"><h2>Publicações sem providência</h2><p class="nota">Chegaram há mais de 24 h e seguem sem leitura, prazo ou tarefa no EasyJur. As advogadas recebem as delas no WhatsApp às 18h15. '+esc(ctrlEm('publicacoes'))+'</p>'+
-      tabela('ctrlpb',[{t:'responsável'},{t:'processo'},{t:'partes'},{t:'vara'},{t:'cadastro'},{t:'dias parada',num:1}],
-        pb.map(function(l){var d=Number(l[5])||0; return {v:[l[0],l[1],l[2],l[3],l[4],d], h:[esc(l[0]),esc(l[1]),esc(l[2]),esc(l[3]),br(l[4]),(d>=3?'<span class="st crit">'+d+'</span>':num(d))]};}),{vazio:'Nenhuma publicação parada.'})+'</div>'+
-    '<div class="card"><h2>Protocolo a confirmar</h2><p class="nota">Prazos concluídos no EasyJur sem juntada no processo nem peça nova na pasta do cliente ou no GED. '+esc(ctrlEm('protocolo'))+'</p>'+
-      tabela('ctrlpt',[{t:'responsável'},{t:'cliente / processo'},{t:'o que era'},{t:'concluído'},{t:'situação'}],
-        pt.map(function(l){return {v:[l[0],l[1],l[3],l[4],l[5]], h:[esc(l[0]),'<b>'+esc(l[1])+'</b>'+(l[2]?'<div class="det" style="color:var(--muted);font-size:12px">'+esc(l[2])+'</div>':''),'<div class="desc">'+esc(l[3])+'</div>',br(l[4]),esc(l[5])]};}),{vazio:'Nada a confirmar.'})+'</div>'+
-    '<div class="card"><h2>Todos os vencidos em aberto</h2><p class="nota">Prazo com data fatal passada que segue aberto no EasyJur (pode ser só falta de baixa). '+esc(ctrlEm('vencidos'))+'</p>'+
-      tabela('ctrlvc',cabPz,vc.map(linhaPz),{vazio:'Nenhum vencido em aberto.'})+'</div>'+
-    semana+'</div>';
+/* ================= Parados e WhatsApp ================= */
+function parados(){
+  if(!ORD.parados) ORD.parados={c:3,d:-1};
+  var L=D.parados.filter(function(p){return okBusca(p[0]);});
+  var faixa={'8 a 15 dias':0,'16 a 30 dias':0,'mais de 30 dias':0}; L.forEach(function(p){var d=Number(p[3])||31; faixa[d<=15?'8 a 15 dias':d<=30?'16 a 30 dias':'mais de 30 dias']++;});
+  return '<div class="grid kpis">'+kpi('Clientes parados',num(L.length),'processo ativo e nada há mais de 7 dias',{cor:'var(--warn)'})+kpi('Há mais de 30 dias',num(faixa['mais de 30 dias']),'pedem um contato',{cor:'var(--crit)'})+'</div>'+
+    '<div class="card" style="margin-top:16px"><h2>Há quanto tempo estão parados</h2><p class="nota">Pelo último arquivo da equipe na pasta do cliente.</p>'+pilha([{k:'8 a 15 dias',v:faixa['8 a 15 dias'],cor:'var(--warn)'},{k:'16 a 30 dias',v:faixa['16 a 30 dias'],cor:'var(--serious)'},{k:'mais de 30 dias',v:faixa['mais de 30 dias'],cor:'var(--crit)'}])+'</div>'+
+    '<div class="card" style="margin-top:16px"><h2>Lista</h2><p class="nota">Clique numa linha para abrir o cliente. O painel só mostra; quem manda mensagem é o retorno mensal.</p>'+
+    tabela('parados',[{t:'cliente'},{t:'área'},{t:'último trabalho'},{t:'dias parado',num:1},{t:'processos',num:1},{t:'última conversa'},{t:'pasta'}], L.map(function(p){ var dias=Number(p[3])||0;
+      return {cli:p[0], v:[p[0],p[1],p[2],dias||999,Number(p[4])||0,p[5],''], h:[esc(p[0]),esc(p[1]),esc(/^\d{4}-/.test(p[2])?br(p[2]):p[2]),dias?num(dias):'+30',num(p[4]),br(p[5])||'—',linkPasta(p[6])]}; }))+'</div>';
+}
+function whats(){
+  var de=diaISO(Math.min(F.dias,60)-1), C=D.conversas.filter(function(c){return c[0]>=de && okBusca(c[1]);});
+  var semResp=C.filter(function(c){return /sim|true/i.test(String(c[4]));}).length;
+  var porDia={}, dias=[]; C.forEach(function(c){ var t=/lead/i.test(c[2])?'Leads':/cliente/i.test(c[2])?'Clientes':'Outros'; var o=porDia[c[0]]||(porDia[c[0]]={}); o[t]=(o[t]||0)+1; });
+  for(var i=Math.min(F.dias,60)-1;i>=0;i--){ var d=diaISO(i); dias.push({xl:brc(d), vals:porDia[d]||{}}); }
+  return '<div class="grid kpis">'+kpi('Conversas',num(C.length),'no período (até 60 dias)')+kpi('Leads',num(C.filter(function(c){return /lead/i.test(c[2]);}).length),'contatos novos',{cor:'var(--a2)'})+
+      kpi('Mensagens',num(soma(C,function(c){return c[3];})),'recebidas e enviadas')+kpi('Sem resposta',num(semResp),'conversas do dia sem retorno',{cor:'var(--crit)'})+'</div>'+
+    '<div class="grid dois" style="margin-top:16px">'+card('Conversas por dia','Base: planilha das conversas do dia (Za.Ia), até 60 dias.',barrasPilha(dias,[{nome:'Clientes',cor:'var(--a1)'},{nome:'Leads',cor:'var(--a2)'},{nome:'Outros',cor:'var(--a5)'}],num),{span:1})+
+    card('Conversas','Mais recentes primeiro.',tabela('conv',[{t:'dia'},{t:'contato'},{t:'tipo'},{t:'mensagens',num:1},{t:'sem resposta'},{t:'respondeu'},{t:'1ª msg'},{t:'última'}], C.map(function(c){
+        return {v:c, h:[br(c[0]),esc(c[1]),'<span class="pill">'+esc(c[2])+'</span>',num(c[3]),esc(c[4]),esc(c[5]),esc(c[6]),esc(c[7])]}; })),{span:1})+'</div>';
 }
 
-var SECOES={ctrl:ctrl, geral:geral, prazos:prazos, clientes:clientes, parados:parados, equipe:equipe, whats:whats};
+/* ================= Teses do DJEN ================= */
+var DJEN=null;
+function djen(){
+  if(DJEN && DJEN.html) return '<p class="nota" style="margin:0 0 10px">Base de teses pelas sentenças do DJEN'+(DJEN.em?', copiada em '+esc(br(DJEN.em)):'')+'. Navegue pelo menu da esquerda do quadro ou use a busca dele. <a href="#" id="djenNova">Abrir em tela cheia</a></p><iframe id="djenQuadro" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"></iframe>';
+  if(DJEN && DJEN.erro) return '<div class="card">'+esc(DJEN.erro)+'</div>';
+  if(!DJEN){ DJEN={}; chamar('djen', ficha(), function(j){ var r=JSON.parse(j); if(r.sair) return mostrarLogin(''); DJEN=r.html?r:{erro:r.erro||'Não consegui carregar as teses.'}; if(SEC==='djen') desenhar(); }, function(e){ DJEN={erro:'Não consegui carregar as teses: '+(e&&e.message||e)}; if(SEC==='djen') desenhar(); }); }
+  return '<div class="card">Carregando as teses do DJEN…</div>';
+}
+function djenMontar(){ var f=document.getElementById('djenQuadro'); if(f && DJEN && DJEN.html && !f.srcdoc) f.srcdoc=DJEN.html; }
+
+/* ================= navegação ================= */
+var ICONE={
+  geral:'<path d="M3 12l9-8 9 8M5 10v10h14V10"/>', ctrl:'<path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',
+  prazos:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', equipe:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.6c1.9.7 3 2.6 3.5 5.4"/>',
+  comercial:'<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>', clientes:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 20V10"/>',
+  parados:'<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>', whats:'<path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/>',
+  djen:'<path d="M12 3v18M5 7h14M5 7l-3 7a4 4 0 0 0 6 0L5 7zM19 7l-3 7a4 4 0 0 0 6 0l-3-7zM8 21h8"/>'};
+var SECOES=[
+  {g:'Visão geral'},
+  {s:'geral',t:'Resumo',sub:'O escritório num relance: entregas, horas, honorários e o que pede atenção.',f:'pab',fn:geral},
+  {s:'ctrl',t:'Controladoria',sub:'Prazos, publicações e protocolos de cada advogado.',f:'ab',fn:ctrl},
+  {s:'prazos',t:'Prazos da semana',sub:'De 7 dias atrás a 7 dias à frente, com a situação de cada prazo explicada.',f:'ab',fn:prazos},
+  {g:'Pessoas e dinheiro'},
+  {s:'equipe',t:'Equipe e rendimento',sub:'Quanto rende o trabalho de cada advogado, sem cronômetro.',f:'pa',fn:equipe},
+  {s:'comercial',t:'Comercial (SDR / fechador)',sub:'Custo da hora de quem capta e o retorno em leads e casos novos.',f:'p',fn:comercial},
+  {s:'clientes',t:'Clientes e rentabilidade',sub:'Quanto cada caso rende e quanto trabalho dá.',f:'ab',fn:clientes},
+  {g:'Relacionamento'},
+  {s:'parados',t:'Clientes parados',sub:'Clientes com processo ativo e sem trabalho da equipe há mais de 7 dias.',f:'b',fn:parados},
+  {s:'whats',t:'WhatsApp',sub:'Conversas do dia na Za.Ia: clientes, leads e respostas.',f:'pb',fn:whats},
+  {g:'Conhecimento'},
+  {s:'djen',t:'Teses do DJEN',sub:'O que ganha e o que perde nas sentenças publicadas, por área e tribunal.',f:'',fn:djen}];
+function secao(s){ return SECOES.filter(function(x){return x.s===s;})[0]; }
+function montarMenu(){
+  document.getElementById('menu').innerHTML=SECOES.map(function(x){ if(x.g) return '<div class="grupo">'+esc(x.g)+'</div>';
+    return '<button data-s="'+x.s+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+ICONE[x.s]+'</svg><span>'+esc(x.t)+'</span></button>'; }).join('');
+  document.getElementById('advs').innerHTML='<button data-adv="" class="on">Todos</button>'+ADVS.map(function(a){return '<button data-adv="'+a+'"><span class="bol" style="background:'+COR[a]+'"></span>'+a+'</button>';}).join('');
+  var C=D.ctrl||{}, vc=(C.vencidos||[]).length, pz=D.prazos.filter(function(p){var g=sitPrazo(p).g; return g==='vencido'||g==='hoje';}).length;
+  if(vc) document.querySelector('#menu [data-s=ctrl]').insertAdjacentHTML('beforeend','<span class="badge" title="vencidos em aberto">'+vc+'</span>');
+  if(pz) document.querySelector('#menu [data-s=prazos]').insertAdjacentHTML('beforeend','<span class="badge" title="vencem hoje ou venceram">'+pz+'</span>');
+}
 function desenhar(){
+  var x=secao(SEC);
   document.querySelectorAll('.secao').forEach(function(s){s.classList.toggle('on', s.id==='s-'+SEC);});
   document.querySelectorAll('#menu button').forEach(function(b){b.classList.toggle('on', b.dataset.s===SEC);});
-  document.getElementById('filtros').style.display = (SEC==='prazos'||SEC==='parados'||SEC==='ctrl'||(SEC==='clientes'&&CLIENTE===null))?'none':'flex';
-  document.getElementById('origemCx').style.display = (SEC==='clientes')?'inline':'none';
-  var foco=document.activeElement&&document.activeElement.id, pos=foco==='busca'?document.activeElement.selectionStart:null;
-  document.getElementById('s-'+SEC).innerHTML=SECOES[SEC]();
-  if(foco==='busca'){ var b=document.getElementById('busca'); b.focus(); if(pos!=null) b.setSelectionRange(pos,pos); }
+  document.getElementById('titulo').textContent=CLIENTE!==null&&SEC==='clientes'? 'Ficha do cliente' : x.t;
+  document.getElementById('subtitulo').textContent=x.sub;
+  var f=CLIENTE!==null&&SEC==='clientes'?'':x.f;
+  document.getElementById('fPeriodo').style.display=f.indexOf('p')>=0?'flex':'none';
+  document.getElementById('fAdv').style.display=f.indexOf('a')>=0?'flex':'none';
+  document.getElementById('fBusca').style.display=f.indexOf('b')>=0?'flex':'none';
+  document.getElementById('filtros').style.display=f?'flex':'none';
+  document.getElementById('s-'+SEC).innerHTML=x.fn();
+  if(SEC==='djen') djenMontar();
 }
-function ir(s, cli){ SEC=s; CLIENTE=cli===undefined?null:cli; desenhar(); window.scrollTo(0,0); }
+function ir(s, cli){ SEC=s; CLIENTE=cli===undefined?null:cli; desenhar(); window.scrollTo(0,0); try{ history.replaceState(null,'','#'+s); }catch(e){} }
 
 document.addEventListener('click', function(e){
-  var t=e.target.closest('[data-s]'); if(t&&t.closest('#menu')) return ir(t.dataset.s);
+  var t=e.target.closest('#menu [data-s]'); if(t) return ir(t.dataset.s);
   t=e.target.closest('#periodo button'); if(t){ F.dias=Number(t.dataset.d); document.querySelectorAll('#periodo button').forEach(function(b){b.classList.toggle('on',b===t);}); return desenhar(); }
+  t=e.target.closest('#advs button'); if(t) return filtrarAdv(t.dataset.adv);
+  t=e.target.closest('[data-fadv]'); if(t) return filtrarAdv(F.adv===t.dataset.fadv?'':t.dataset.fadv);
+  t=e.target.closest('[data-sub]'); if(t){ SUB.ctrl=t.dataset.sub; return desenhar(); }
+  t=e.target.closest('[data-pz]'); if(t){ SUB.prazos=t.dataset.pz; return desenhar(); }
+  t=e.target.closest('[data-mais]'); if(t){ LIM[t.dataset.mais]=(LIM[t.dataset.mais]||60)+100; return desenhar(); }
   t=e.target.closest('[data-ir]'); if(t) return ir(t.dataset.ir);
   if(e.target.id==='voltar') return ir('clientes');
+  if(e.target.id==='djenNova'){ e.preventDefault(); var w=window.open('','_blank'); if(w){ w.document.open(); w.document.write(DJEN.html); w.document.close(); } return; }
   if(e.target.closest('a')) return;
   t=e.target.closest('[data-cli]'); if(t) return ir('clientes', t.dataset.cli);
   t=e.target.closest('th[data-c]'); if(t){ var id=t.closest('table').dataset.tab, c=Number(t.dataset.c), o=ORD[id]; ORD[id]={c:c,d:o&&o.c===c?-o.d:1}; return desenhar(); }
 });
-document.addEventListener('change', function(e){ if(e.target.id==='resp'){RESP=e.target.value; desenhar();} if(e.target.id==='origem'){F.origem=e.target.value; desenhar();} if(e.target.id==='dia') desenhar(); });
-document.addEventListener('input', function(e){ if(e.target.id==='busca') desenhar(); });
+document.addEventListener('toggle', function(e){ if(e.target.classList&&e.target.classList.contains('ajuda')&&SEC==='prazos'){ try{localStorage.setItem('painelPrazosVisto','1');}catch(x){} } }, true);
+function filtrarAdv(a){ F.adv=a; document.querySelectorAll('#advs button').forEach(function(b){b.classList.toggle('on',b.dataset.adv===a);}); desenhar(); }
+var tBusca=null;
+document.addEventListener('input', function(e){ if(e.target.id==='busca'){ clearTimeout(tBusca); tBusca=setTimeout(function(){ F.q=e.target.value.trim(); if(CLIENTE!==null) CLIENTE=null; desenhar(); }, 200); } });
 var dica=document.getElementById('dica');
 document.addEventListener('mousemove', function(e){
   var t=e.target.closest('[data-dica]'); if(!t){ dica.style.opacity=0; return; }
   dica.textContent=t.dataset.dica; dica.style.opacity=1;
-  var x=Math.min(e.clientX+12, window.innerWidth-dica.offsetWidth-8); dica.style.left=x+'px'; dica.style.top=(e.clientY-34)+'px';
+  var x=Math.min(e.clientX+14, window.innerWidth-dica.offsetWidth-8); dica.style.left=x+'px'; dica.style.top=Math.max(8,e.clientY-40)+'px';
 });
 
+/* ================= passo a passo do primeiro acesso ================= */
+var PASSOS=[
+  {sec:'geral', sel:'#menu', t:'Bem-vindo ao painel', x:'Cada assunto tem sua página neste menu: Resumo, Controladoria, Prazos, Equipe, Comercial, Clientes, Clientes parados, WhatsApp e Teses do DJEN. O número vermelho ao lado mostra o que pede ação.'},
+  {sec:'geral', sel:'#filtros', t:'Filtros que valem para todo o painel', x:'Escolha o período, um advogado ou busque um cliente. Os números, gráficos e listas da página se ajustam na hora. Cada página só mostra os filtros que fazem sentido nela.'},
+  {sec:'geral', sel:'#advs', t:'Filtrar por advogado', x:'Clique em Danielle, Fernanda, Diva ou Lucas para ver só o trabalho dele. "Todos" volta ao escritório inteiro. A cor de cada advogado é a mesma em todo o painel.'},
+  {sec:'geral', sel:'#kpisGeral', t:'Os números principais', x:'Entregas, horas, honorários e prazos do período. A seta compara com o período anterior do mesmo tamanho. Os cartões clicáveis levam à página do assunto.'},
+  {sec:'geral', sel:'#atencao', t:'O que pede atenção', x:'O painel lê os dados e aponta o que está fora do normal: vencidos, publicações paradas, prazos sem documento. Clique no cartão para ir direto aos detalhes.'},
+  {sec:'ctrl', sel:'#placar', t:'Placar da controladoria', x:'Uma linha por advogado com vencidos, data interna, prazos de hoje, publicações paradas e protocolos a confirmar. Clique numa linha para ver só os itens dele logo abaixo.'},
+  {sec:'ctrl', sel:'#ctrlListas', t:'As listas por assunto', x:'Use as abas para trocar entre prazos que pedem atenção, vencidos, publicações, protocolo e o resumo da semana.'},
+  {sec:'prazos', sel:'#pzDist', t:'Prazos explicados', x:'Cada prazo diz se foi concluído (e quando, comparado ao fatal), se a pasta do cliente ganhou documento novo e quantos dias faltam. Clique numa situação para filtrar a lista.'},
+  {sec:'equipe', sel:'#cardsEquipe', t:'Rendimento de cada advogado', x:'Sem cronômetro: quanto cada advogado rende por entrega e por mês de caso, com prazos, audiências e honorários dos últimos 12 meses.'},
+  {sec:'comercial', sel:'#kpisComercial', t:'Comercial (SDR ou fechador)', x:'Custo da hora de quem capta, custo por lead e por caso novo e o retorno em honorários. O custo de cada mês é digitado na aba "Custo comercial" da planilha.'},
+  {sec:'clientes', sel:'#tabCasos', t:'Clientes e rentabilidade', x:'Quanto cada caso rende e quanto trabalho dá. Clique numa linha para abrir a ficha do cliente, ou no título de uma coluna para ordenar.'},
+  {sec:'djen', sel:'#menu [data-s=djen]', t:'Teses do DJEN', x:'A base de teses pelas sentenças do DJEN agora fica aqui dentro, protegida pela senha do painel.'},
+  {sec:'geral', sel:'#btTour', t:'Pronto', x:'Para rever este passo a passo, clique em "Como usar o painel" aqui embaixo. Cada página também tem um quadro azul "Como ler" com a explicação dos números.'}];
+var PASSO=-1;
+function tourIr(i){
+  if(i<0) i=0;
+  if(i>=PASSOS.length) return tourFim();
+  PASSO=i; var p=PASSOS[i];
+  if(SEC!==p.sec || CLIENTE!==null) ir(p.sec);
+  setTimeout(function(){
+    var el=document.querySelector(p.sel), foco=document.getElementById('tourFoco'), cx=document.getElementById('tourCx');
+    document.getElementById('tourN').textContent='Passo '+(i+1)+' de '+PASSOS.length;
+    document.getElementById('tourT').textContent=p.t; document.getElementById('tourX').textContent=p.x;
+    document.getElementById('tourVolta').style.visibility=i?'visible':'hidden';
+    document.getElementById('tourVai').textContent=i===PASSOS.length-1?'Começar':'Próximo';
+    foco.style.display='block'; cx.style.display='block';
+    if(!el){ foco.style.cssText+=';left:50%;top:40%;width:0;height:0'; cx.style.left='calc(50% - 170px)'; cx.style.top='40%'; return; }
+    el.scrollIntoView({block:'center',behavior:'instant'});
+    setTimeout(function(){ tourPosicionar(el); }, 60);
+  }, 80);
+}
+function tourPosicionar(el){
+  var r=el.getBoundingClientRect(), foco=document.getElementById('tourFoco'), cx=document.getElementById('tourCx'), m=6;
+  var top=Math.max(4,r.top-m), h=Math.min(r.height+2*m, window.innerHeight-top-4);
+  foco.style.left=(r.left-m)+'px'; foco.style.top=top+'px'; foco.style.width=(r.width+2*m)+'px'; foco.style.height=h+'px';
+  var w=cx.offsetWidth, ch=cx.offsetHeight, x, y;
+  if(r.right+w+24<window.innerWidth){ x=r.right+16; y=Math.min(Math.max(12,r.top), window.innerHeight-ch-12); }
+  else if(top+h+ch+20<window.innerHeight){ x=Math.min(Math.max(12,r.left), window.innerWidth-w-12); y=top+h+12; }
+  else { x=Math.min(Math.max(12,r.left), window.innerWidth-w-12); y=Math.max(12, top-ch-12); }
+  cx.style.left=x+'px'; cx.style.top=y+'px';
+}
+function tourFim(){ PASSO=-1; document.getElementById('tourFoco').style.display='none'; document.getElementById('tourCx').style.display='none'; try{localStorage.setItem('painelTour2','1');}catch(e){} ir('geral'); }
+document.getElementById('tourVai').onclick=function(){ tourIr(PASSO+1); };
+document.getElementById('tourVolta').onclick=function(){ tourIr(PASSO-1); };
+document.getElementById('tourPular').onclick=tourFim;
+document.getElementById('btTour').onclick=function(){ tourIr(0); };
+window.addEventListener('resize', function(){ if(PASSO>=0){ var el=document.querySelector(PASSOS[PASSO].sel); if(el) tourPosicionar(el); } });
+document.addEventListener('keydown', function(e){ if(PASSO<0) return; if(e.key==='Escape') tourFim(); if(e.key==='ArrowRight'||e.key==='Enter') tourIr(PASSO+1); if(e.key==='ArrowLeft') tourIr(PASSO-1); });
+
+/* ================= carga e login ================= */
 function iniciar(json){
   D=JSON.parse(json);
   if(D.sair){ try{localStorage.removeItem('painelFicha');}catch(e){} return mostrarLogin(''); }
   D.arquivos.sort(function(a,b){ return (b[A.data]+b[A.ini]).localeCompare(a[A.data]+a[A.ini]); });
   D.conversas.sort(function(a,b){ return String(b[0]+b[7]).localeCompare(String(a[0]+a[7])); });
-  document.getElementById('topo').innerHTML='Atualizado em '+esc(br(D.atualizado)+' '+String(D.atualizado).slice(11,16))+'<br><a style="color:#fff;text-decoration:underline" href="'+esc(D.planilha)+'" target="_blank" rel="noopener">planilha</a> · <a style="color:#fff;text-decoration:underline" href="#" id="sair">sair</a>';
-  var al=D.prazos.filter(function(p){var c=alertaClasse(p[9]); return c==='crit';}).length;
-  if(al) document.querySelector('#menu [data-s=prazos]').insertAdjacentHTML('beforeend','<span class="badge">'+al+'</span>');
-  var cv=((D.ctrl&&D.ctrl.vencidos)||[]).length;
-  if(cv) document.querySelector('#menu [data-s=ctrl]').insertAdjacentHTML('beforeend','<span class="badge">'+cv+'</span>');
-  document.getElementById('carregando').style.display='none'; document.getElementById('app').style.display='block'; document.getElementById('menu').style.display='flex';
+  D.prazos.forEach(function(p){ while(p.length<15) p.push(''); });
+  document.getElementById('atualizado').innerHTML='Dados de '+esc(br(D.atualizado)+' às '+String(D.atualizado).slice(11,16));
+  document.getElementById('lkPlanilha').href=D.planilha;
+  montarMenu();
+  document.getElementById('carregando').style.display='none'; document.getElementById('app').style.display='block'; document.getElementById('lado').style.display='flex';
+  var h=(location.hash||'').slice(1); if(secao(h)) SEC=h;
   desenhar();
+  var visto=false; try{ visto=!!localStorage.getItem('painelTour2'); }catch(e){}
+  if(!visto) setTimeout(function(){ tourIr(0); }, 400);
 }
 function falhou(e){ document.getElementById('carregando').style.display='block'; document.getElementById('carregando').textContent='Não consegui carregar os dados: '+(e&&e.message||e); }
 // Endereço do Google que entrega os dados. Fora do Google (GitHub Pages) a página chama por fetch sem cookies,
@@ -471,9 +764,8 @@ function chamar(acao, arg, ok, falha){
     .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.text(); }).then(ok).catch(falha);
 }
 function ficha(){ try{ return localStorage.getItem('painelFicha')||''; }catch(e){ return ''; } }
-function carregar(){ document.getElementById('login').style.display='none'; document.getElementById('carregando').style.display='block';
-  chamar('dados', ficha(), iniciar, falhou); }
-function mostrarLogin(msg){ document.getElementById('carregando').style.display='none'; document.getElementById('app').style.display='none';
+function carregar(){ document.getElementById('login').style.display='none'; document.getElementById('carregando').style.display='block'; chamar('dados', ficha(), iniciar, falhou); }
+function mostrarLogin(msg){ document.getElementById('carregando').style.display='none'; document.getElementById('app').style.display='none'; document.getElementById('lado').style.display='none';
   document.getElementById('login').style.display='flex'; document.getElementById('loginErro').textContent=msg||''; document.getElementById('senha').value=''; document.getElementById('senha').focus(); }
 document.getElementById('login').addEventListener('submit', function(e){
   e.preventDefault(); var bt=document.getElementById('btEntrar'); bt.disabled=true; bt.textContent='Conferindo…';
@@ -481,7 +773,7 @@ document.getElementById('login').addEventListener('submit', function(e){
       if(r.erro) return mostrarLogin(r.erro); try{localStorage.setItem('painelFicha', r.ficha);}catch(x){} document.getElementById('senha').value=''; carregar(); },
     function(x){ bt.disabled=false; bt.textContent='Entrar'; mostrarLogin('Falha: '+(x&&x.message||x)); });
 });
-document.addEventListener('click', function(e){ if(e.target.id==='sair'){ e.preventDefault(); try{localStorage.removeItem('painelFicha');}catch(x){} location.reload(); } });
+document.getElementById('sair').onclick=function(){ try{localStorage.removeItem('painelFicha');}catch(x){} location.reload(); };
 if(ficha()) carregar(); else mostrarLogin('');
 </script>
 </body>

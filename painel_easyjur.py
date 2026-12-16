@@ -58,7 +58,9 @@ def prazos(ej, hoje):
                       "status": p.get("status") or "", "advogado": p.get("advogado") or "",
                       "id_cliente": p.get("cliente") or "", "nome_cliente": _texto(p.get("nome_cliente")),
                       "processo": p.get("processo") or "",
-                      "descricao": _texto(p.get("descricao"))[:300]})
+                      "descricao": _texto(p.get("descricao"))[:300],
+                      # 16/12: fatal e conclusão, para o painel explicar se o prazo foi cumprido e quando
+                      "fatal": p.get("data_fim") or "", "conclusao": p.get("data_conclusao") or ""})
     return lista
 
 

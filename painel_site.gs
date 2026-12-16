@@ -47,7 +47,8 @@ function doPost(e) {
   var r;
   try {
     var q = JSON.parse(e.postData.contents);
-    r = q.acao === 'entrar' ? entrar(q.arg) : q.acao === 'dados' ? dados(q.arg) : JSON.stringify({ erro: 'Ação desconhecida.' });
+    r = q.acao === 'entrar' ? entrar(q.arg) : q.acao === 'dados' ? dados(q.arg) : q.acao === 'djen' ? djen(q.arg)
+      : JSON.stringify({ erro: 'Ação desconhecida.' });
   } catch (x) { r = JSON.stringify({ erro: 'Pedido inválido.' }); }
   return ContentService.createTextOutput(r).setMimeType(ContentService.MimeType.JSON);
 }
@@ -79,9 +80,11 @@ function dados(ficha) {
     return [sTexto(l[0]), l[1], l[2], l[3], l[4], l[6], String(sTexto(l[7], 'HH:mm')), String(sTexto(l[8], 'HH:mm')),
       Number(l[9]) || 0, Number(l[10]) || 0, l[11], l[12], l[14]];
   });
-  // Prazos: prazo, status, advogado, cliente, descrição, peça, pasta achada, nº arquivos novos, exemplos, alerta, pasta
+  // Prazos: prazo, status, advogado, cliente, descrição, peça, pasta achada, nº arquivos novos, exemplos, alerta, pasta,
+  // fatal, concluído em, processo, id (16/12)
   var prazos = sAba(pl, 'Prazos da semana').map(function (l) {
-    return [sTexto(l[0]), l[1], l[2], l[3], l[4], l[5], l[6], l[7], l[8], l[9], l[10]];
+    return [sTexto(l[0]), l[1], l[2], l[3], l[4], l[5], l[6], l[7], l[8], l[9], l[10], sTexto(l[11]), sTexto(l[12]),
+      String(l[13] || ''), String(l[14] || '')];
   });
   // Parados: cliente, área, último trabalho, dias, processos ativos, última conversa, pasta
   var parados = sAba(pl, 'Clientes parados').map(function (l) {
@@ -130,7 +133,39 @@ function dados(ficha) {
     timesheet: timesheet, valorHora: valorHora, rentab: rentab, rendAdv: rendAdv, rendCaso: rendCaso,
     pastasAchadas: pastas.filter(function (l) { return l[2]; }).length, pastasTotal: pastas.length,
     deOutros: sAba(pl, 'Arquivos de outras contas').length,
-    clientesAtivos: sAba(pl, '_clientes_easyjur').length, atualizado: gravado, ctrl: ctrl,
+    clientesAtivos: sAba(pl, '_clientes_easyjur').length, atualizado: gravado, ctrl: ctrl, comercial: sComercial(pl),
+    djenEm: (function () { var sh = pl.getSheetByName('_djen'); return sh ? String(sTexto(sh.getRange(1, 1).getValue(), 'yyyy-MM-dd HH:mm')) : ''; })(),
     planilha: pl.getUrl()
   });
+}
+
+/**
+ * Comercial (16/12/2026): a Thalyta sai da conta da equipe e entra uma linha geral "Comercial (SDR / fechador)".
+ * O custo do mês é digitado na aba "Custo comercial" (o site cria a aba na primeira vez, sem valores).
+ * Colunas: mês (AAAA-MM), custo do mês (R$), horas contratadas no mês, quem (opcional).
+ */
+function sComercial(pl) {
+  var sh = pl.getSheetByName('Custo comercial');
+  if (!sh) {
+    sh = pl.insertSheet('Custo comercial');
+    sh.getRange(1, 1, 1, 4).setValues([['mês (AAAA-MM)', 'custo do mês (R$)', 'horas contratadas no mês', 'quem (opcional)']])
+      .setFontWeight('bold');
+    sh.getRange('A:A').setNumberFormat('@');
+    sh.setFrozenRows(1);
+    return [];
+  }
+  return sAba(pl, 'Custo comercial').filter(function (l) { return l[0]; }).map(function (l) {
+    return [String(sTexto(l[0], 'yyyy-MM')).slice(0, 7), Number(l[1]) || 0, Number(l[2]) || 0, String(l[3] || '')];
+  });
+}
+
+/** Página das Teses do DJEN (aba oculta _djen, copiada pelo painel.gs), só com a senha. */
+function djen(ficha) {
+  var certa = sSenha();
+  if (!certa || ficha !== sFicha(certa)) return JSON.stringify({ sair: true });
+  var sh = SpreadsheetApp.openById(SITE_PLANILHA).getSheetByName('_djen');
+  if (!sh || sh.getLastRow() < 2) return JSON.stringify({ erro: 'As teses do DJEN ainda não foram copiadas para o painel.' });
+  var v = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
+  return JSON.stringify({ html: v.map(function (l) { return String(l[0]); }).join(''),
+    em: String(sTexto(sh.getRange(1, 1).getValue(), 'yyyy-MM-dd HH:mm')) });
 }

@@ -564,16 +564,19 @@ function painelMontar() {
     else alerta = '🟢 tem documento novo';
     linhas.push([pData(pz['data']), pz['status'], pz['advogado'], nome || '(sem cliente no EasyJur)', desc.slice(0, 160),
       peca ? peca[0] : '', pasta ? pasta.nome : '', novos.length, (comPeca.length ? comPeca : novos).slice(0, 3).join(' | '),
-      alerta, pasta ? pasta.link : '']);
+      alerta, pasta ? pasta.link : '', pz['fatal'] ? pData(String(pz['fatal']).slice(0, 10)) : '',
+      pz['conclusao'] ? pData(String(pz['conclusao']).slice(0, 10)) : '', String(pz['processo'] || ''), String(pz['id'] || '')]);
   });
   linhas.sort(function (a, b) { return a[0] - b[0]; });
   pEscrever('Prazos da semana', ['prazo', 'status', 'advogado', 'cliente (EasyJur)', 'descrição', 'peça',
-    'pasta encontrada', 'arquivos novos desde o lançamento', 'exemplos', 'alerta', 'pasta'], linhas, [[1, 'dd/MM/yyyy']]);
+    'pasta encontrada', 'arquivos novos desde o lançamento', 'exemplos', 'alerta', 'pasta', 'fatal', 'concluído em',
+    'processo', 'id EasyJur'], linhas, [[1, 'dd/MM/yyyy'], [12, 'dd/MM/yyyy'], [13, 'dd/MM/yyyy']]);
 
   pEquipeSincronizar();
   pTimesheet(pastas, porId, ajustes, arqs);
   pValorHora();
   pRendimento();
+  try { pDjen(); } catch (e) { Logger.log('Teses do DJEN não copiadas: ' + e); }
   pResumos();
   PropertiesService.getScriptProperties().setProperty('PAINEL_MONTADO_EM',
     Utilities.formatDate(new Date(), FUSO, 'yyyy-MM-dd HH:mm'));
@@ -991,6 +994,29 @@ function pRendimento() {
     'meses de caso', 'prazos', 'audiências', 'outras entregas', 'líquido por entrega (R$)', 'líquido por mês de caso (R$)',
     'quem trabalhou', 'última entrega'], lc, [[2, '@'], [4, 'R$ #,##0'], [5, 'R$ #,##0'], [6, 'R$ #,##0'], [7, 'R$ #,##0'],
     [8, 'dd/MM/yyyy'], [13, 'R$ #,##0'], [14, 'R$ #,##0'], [16, 'dd/MM/yyyy']]);
+}
+
+/**
+ * Teses do DJEN no painel (16/12/2026, pedido do Dr. Lucas). O painel.html da base (harness, pasta "teses-djen",
+ * gerado por gerar_painel.py) é copiado em pedaços para a aba oculta "_djen" da planilha; o site devolve a página
+ * inteira só depois da senha (ação "djen"). A base não vai para o GitHub (regra 11: não publicar fora).
+ */
+var PAINEL_DJEN_PASTA = 'teses-djen';
+function pDjen() {
+  var achado = null, it = DriveApp.getFilesByName('painel.html');
+  while (it.hasNext()) {
+    var f = it.next(), pais = f.getParents();
+    if (pais.hasNext() && pais.next().getName() === PAINEL_DJEN_PASTA && (!achado || f.getLastUpdated() > achado.getLastUpdated())) achado = f;
+  }
+  if (!achado) { Logger.log('Teses do DJEN: painel.html não encontrado'); return 0; }
+  var txt = achado.getBlob().getDataAsString('UTF-8'), pedacos = [];
+  for (var i = 0; i < txt.length; i += 45000) pedacos.push([txt.slice(i, i + 45000)]);
+  var sh = pAba('_djen');
+  sh.clearContents();
+  sh.getRange(1, 1).setValue(Utilities.formatDate(achado.getLastUpdated(), FUSO, 'yyyy-MM-dd HH:mm'));
+  sh.getRange(2, 1, pedacos.length, 1).setNumberFormat('@').setValues(pedacos);
+  sh.hideSheet();
+  return pedacos.length;
 }
 
 /** Rode só depois do ok do Dr. Lucas: dá acesso de edição às pastas Processos e OC para cada e-mail da aba Equipe
