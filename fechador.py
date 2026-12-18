@@ -1369,6 +1369,8 @@ def propor(L, p=None):
 RESPOSTAS_POS_LINK = [  # (palavras na pergunta, resposta da Annie); todas as que baterem vão, em tópicos
     (r"\b(depois|mais tarde|quando (eu )?chegar|amanh|outra hora|a noite|no trabalho|agora nao|sem tempo)\b",
      "Pode assinar quando for melhor para você. O link continua valendo, não precisa ser agora."),
+    (r"\b(outro documento|nao (acho|achar|tenho|encontr)\w*|perdi|perdeu|perder)\b",
+     "Se não achar a identidade, pode usar a CNH. Se não tiver nenhum dos dois, me avisa aqui que eu vejo com a equipe."),
     (r"\b(identidade|rg|cnh|documento|foto|selfie)\b",
      "A foto do documento (RG ou CNH) é tirada pelo próprio link, na hora de assinar. É só abrir quando estiver com "
      "ele em mãos."),
@@ -1383,7 +1385,8 @@ def duvida_pos_link(L):
     i = max(k for k, m in enumerate(L.msgs) if do_escritorio(m))
     pergunta = " ".join(texto(m) for m in L.msgs[i + 1:] if not do_escritorio(m))
     q = L.d.sem_acento(pergunta).lower()
-    respostas = [r for pad, r in RESPOSTAS_POS_LINK if re.search(pad, q)]
+    ja_ditas = " ".join(texto(m) for m in L.msgs if do_escritorio(m))
+    respostas = [r for pad, r in RESPOSTAS_POS_LINK if re.search(pad, q) and r not in ja_ditas]  # 18/12: não repetir
     if respostas:
         abre = f"{L.nome}, sobre o que você perguntou:" if L.nome else "Sobre o que você perguntou:"
         L.annie(abre + "\n" + "\n".join(f"• {r}" for r in respostas) + "\nQualquer dúvida no caminho, me chama aqui.")
