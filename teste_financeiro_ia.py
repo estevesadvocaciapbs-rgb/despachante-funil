@@ -231,7 +231,7 @@ ok(cr["status"] == "P" and cr["data_pagamento"] == "2026-12-03" and cr["forma_pa
 ok("RECEITA" not in g[0] and "Já gravado agora pela API: receita nº 9100" in g[0], g[0])
 ok("🤖 F5 · REPASSE · receita 9100 · advogado 344269 · R$ 150,00" in g[0], g[0])
 ok("🧾 F5 de" not in g[0], "🧾 no grupo faria o robô pular o repasse")
-ok("Pronto" in ultima(FER) and "receita nº 9100" in ultima(FER) and "1 hora" in ultima(FER),
+ok("Pronto" in ultima(FER) and "receita nº 9100" in ultima(FER) and "tarefa do Chrome" in ultima(FER),
    f"resposta do sim: {ultima(FER)!r}")
 if fichas_robo:
     pend = fichas_robo.pendentes(z.grupo, AGORA[0])
@@ -420,7 +420,7 @@ for desp in (DESP, dict(DESP, despesa_id=3164031)):
     z.msg(LUCAS, "CONTACT", "sim", AGORA[0] + timedelta(seconds=5))
     volta(30)
 ok(len(chamadas) == 1 and chamadas[0] == {"ref": "main", "inputs": {"simulacao": "false"}}, f"chamadas ao robô: {chamadas}")
-ok("já foi chamado" in ultima(LUCAS) and "já foi chamado" in z.no_grupo()[-1], f"{ultima(LUCAS)!r}")
+ok("tarefa do Chrome" in ultima(LUCAS) and "tarefa do Chrome" in z.no_grupo()[-1], f"{ultima(LUCAS)!r}")
 ok(any(a[0] == "despesas.json" and "F" in a[1] for a in gravou), f"despesas.json não gravado antes de chamar o robô: {gravou}")
 del os.environ["ROBO_DISPARO_TOKEN"]
 

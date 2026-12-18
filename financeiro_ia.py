@@ -678,8 +678,10 @@ def publicar(s, acoes, aprovado_por, pedido_de, canal, e, agora):
         s.zaia.chamar("enviar_mensagem_grupo", assinatura="ia", grupoId=GRUPO, texto=texto)
         return "lancei agora no EasyJur: " + "; ".join(feito) + (f". Não repeti {aviso_rep}" if aviso_rep else "")
     chamado = disparar_robo(s, e, agora)
-    quando = ("o robô já foi chamado e lança em alguns minutos" if chamado
-              else "o robô lança em até 1 hora, das 7h às 23h")
+    # 18/12: a tela do EasyJur não abre no servidor (só a API); despesa, baixa de despesa, cancelamento, repasse e aba
+    # do processo são lançados pela tarefa do Chrome no PC do Dr. Lucas. A mensagem não promete "alguns minutos".
+    quando = ("a parte que só dá pela tela do EasyJur é lançada pela tarefa do Chrome no PC do escritório, "
+              "na próxima rodada com o PC ligado")
     texto = (f"✅ F{n} lançamento aprovado por {quem} — ⏳ *AINDA NÃO LANÇADO* "
              + ("(a parte da tela) " if feito else "")
              + f"no EasyJur: {quando} e confirma aqui com 🧾 F{n}.\n{corpo}"
