@@ -47,7 +47,8 @@ FORMAS = {"pix": "Pix", "boleto": "Boleto", "ted": "TED", "transferencia": "Tran
           "debito_automatico": "Débito automático", "cheque": "Cheque"}
 TIPOS_PROCESSO = {"acordo": "acordo", "alvara": "alvará", "sentenca": "pagamento de sentença", "rpv": "RPV",
                   "precatorio": "precatório", "sucumbencia": "honorários de sucumbência"}
-OPERACOES = ("receita", "baixa_receita", "repasse", "despesa_nova", "baixa_despesa", "processo", "cancelar_despesa")
+OPERACOES = ("receita", "baixa_receita", "repasse", "despesa_nova", "baixa_despesa", "processo", "cancelar_despesa",
+            "cancelar_receita")  # cancelar_receita: 18/12, pela API (status C, sem apagar)
 # gravação direta pela API (o mesmo que robo-easyjur/robo.py executar_api faz)
 NUBANK = 675802211
 FORMA_EJ = {"pix": "PI", "boleto": "BO", "ted": "TD", "transferencia": "TD", "deposito": "DP", "dinheiro": "DI",
@@ -281,6 +282,9 @@ def validar(a, plano_acoes=()):
     elif op == "processo":
         if not a.get("processo_id") or a.get("tipo_processo") not in TIPOS_PROCESSO or not a.get("vencimento"):
             raise ValueError("aba do processo precisa de processo_id (consultado), tipo_processo e vencimento")
+    elif op == "cancelar_receita":
+        if not a.get("receita_id"):
+            raise ValueError("falta a receita_id (consultada)")
     elif op == "cancelar_despesa":
         if not a.get("despesa_id"):
             raise ValueError("falta a despesa_id (consultada)")
@@ -329,6 +333,8 @@ def descrever(a):
     elif op == "processo":
         texto = (f"Pôr na aba Financeiro do processo ({TIPOS_PROCESSO[a['tipo_processo']]}): *{reais(a['valor'])}*, "
                  f"{_pagamento(a) if a.get('pago_em') else 'vencimento ' + _br(a['vencimento'])}")
+    elif op == "cancelar_receita":
+        texto = f"Cancelar (sem apagar) a receita nº {a['receita_id']} de *{quem}*"
     else:
         texto = f"Cancelar (sem apagar) a despesa nº {a['despesa_id']}"
     if a.get("descricao"):
@@ -388,6 +394,8 @@ def _linha(tipo, a):
         return (["PROCESSO", f"processo {int(a['processo_id'])}", f"tipo {a['tipo_processo']}",
                  reais(a["valor"]), f"venc {_br(a['vencimento'])}"] + _pago(a)
                 + [f"desc {_limpo(a.get('descricao') or TIPOS_PROCESSO[a['tipo_processo']])}"])
+    if tipo == "cancelar_receita":
+        return ["CANCELAR", f"receita {int(a['receita_id'])}"]
     return ["CANCELAR", f"despesa {int(a['despesa_id'])}"]
 
 
@@ -525,10 +533,26 @@ def _gravar_baixa(s, a):
     return f"receita nº {rid} baixada como PAGA em {_br(a['pago_em'])[:5]}"
 
 
+def _cancelar_receita(s, a):
+    rid = int(a["receita_id"])
+    r = _dados(s.ej("get_receita", receita_id=rid))
+    if not r:
+        raise RuntimeError(f"receita nº {rid} não encontrada")
+    if r.get("status") == "C":
+        return f"receita nº {rid} já constava cancelada"
+    if r.get("status") == "P":
+        raise RuntimeError(f"a receita nº {rid} já está PAGA: não cancelo; confira com o advogado")
+    s.ej("update_receita", receita_id=rid, status="C")
+    time.sleep(2)
+    if _dados(s.ej("get_receita", receita_id=rid)).get("status") != "C":
+        raise RuntimeError("o cancelamento da receita não ficou gravado")
+    return f"receita nº {rid} cancelada (sem apagar)"
+
+
 def gravar_direto(s, itens, chave, aprovado_por, agora):
     """Grava pela API o que não precisa da tela. Devolve (frases do que foi gravado, itens que ficam com o robô).
     Qualquer falha sobe: quem chama manda TUDO ao robô (a marca "[F.. #n robo]" evita lançar duas vezes)."""
-    api = [(i, tipo, a) for i, (tipo, a) in enumerate(itens, 1) if tipo in ("cliente", "receita", "baixa_receita")]
+    api = [(i, tipo, a) for i, (tipo, a) in enumerate(itens, 1) if tipo in ("cliente", "receita", "baixa_receita", "cancelar_receita")]
     if any(tipo == "receita" and _receita_de_processo(a) for _, tipo, a in api):
         raise ParaORobo("receita de processo também vai para a aba Financeiro do processo (tela)")
     ctx, frases, receitas = {}, [], []
@@ -539,11 +563,13 @@ def gravar_direto(s, itens, chave, aprovado_por, agora):
             ctx.pop("receita", None)
             frases.append(_gravar_receita(s, a, ctx, f"[{chave} #{i} robo]", aprovado_por, agora))
             receitas.append(ctx["receita"])
+        elif tipo == "cancelar_receita":
+            frases.append(_cancelar_receita(s, a))
         else:
             frases.append(_gravar_baixa(s, a))
     sobra = []
     for tipo, a in itens:
-        if tipo in ("cliente", "receita", "baixa_receita"):
+        if tipo in ("cliente", "receita", "baixa_receita", "cancelar_receita"):
             continue
         if tipo == "repasse" and not a.get("receita_id"):
             if not receitas:
@@ -662,7 +688,7 @@ def publicar(s, acoes, aprovado_por, pedido_de, canal, e, agora):
     pedido = NOME_ADV.get(pedido_de) or "comprovante enviado pelo cliente"
     quem = NOME_ADV.get(aprovado_por, aprovado_por)
     feito, sobra, motivo = [], itens, ""
-    if any(tipo in ("cliente", "receita", "baixa_receita") for tipo, _ in itens):
+    if any(tipo in ("cliente", "receita", "baixa_receita", "cancelar_receita") for tipo, _ in itens):
         try:
             feito, sobra = gravar_direto(s, itens, chave, aprovado_por, agora)
         except ParaORobo:

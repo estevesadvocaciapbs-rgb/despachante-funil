@@ -605,7 +605,7 @@ def linha_ficha(acao, adv):
 # Respostas livres aos lembretes de prazo ("já protocolei o da Maria", "passa para sexta", "esse não é meu") e ao
 # resumo das 7h30 ("pode cadastrar o 1", "o 2 é só ciência"). O modelo propõe; o código executa no "sim", com o
 # mesmo programa dos comandos antigos (secretaria.Execucao), que continuam valendo como reserva.
-O_QUE_PRAZO = ("dar_baixa", "reabrir", "mudar_datas", "trocar_responsavel")
+O_QUE_PRAZO = ("dar_baixa", "reabrir", "mudar_datas", "trocar_responsavel", "cancelar")  # cancelar: 18/12
 O_QUE_PUB = ("cadastrar_sugerido", "cadastrar_outro", "lancar_datas", "tarefa", "marcar_lida", "manter",
              "avisar_cliente")
 NOMES_EASYJUR = {344268: "Dr. Lucas", 344269: "Dra. Danielle", 378457: "Dra. Fernanda", 354290: "Thalyta",
@@ -677,6 +677,8 @@ def validar_prazo(s, acao, adv):
         raise ValueError("esse prazo já está concluído ou cancelado no EasyJur")
     if o == "reabrir" and st != "C":
         raise ValueError("esse prazo não está concluído, não há o que reabrir")
+    if o == "cancelar" and st == "S":
+        raise ValueError("esse prazo/tarefa já está cancelado no EasyJur")
     interna, fatal = controladoria._data(a.get("data")), controladoria._data(a.get("data_fim"))
     if o == "mudar_datas":
         if not (acao.get("interno") or acao.get("fatal")):
@@ -786,6 +788,9 @@ def descrever_prazo(acao):
         return f"Dar baixa (concluir) no EasyJur: {r}" + (f". Nota: _{acao['texto']}_" if acao.get("texto") else "")
     if o == "reabrir":
         return f"Reabrir no EasyJur o prazo {r}"
+    if o == "cancelar":
+        return f"Cancelar no EasyJur (status Cancelado, sem apagar): {r}" + (
+            f". Motivo: _{acao['texto']}_" if acao.get("texto") else "")
     if o == "mudar_datas":
         novas = ", ".join(x for x in (f"interno → *{_data_br(acao['interno'])[:5]}*" if acao.get("interno") else "",
                                       f"fatal → *{_data_br(acao['fatal'])[:5]}*" if acao.get("fatal") else "") if x)
@@ -828,6 +833,11 @@ def executar_prazo(s, acao, adv):
     elif o == "reabrir":
         s.ej("update_agenda", agenda_id=aid, status="A")
         esperado = "A"
+    elif o == "cancelar":  # 18/12: pedido do Dr. Lucas; a API aceita (status S), nada é apagado
+        nota = f"Cancelado pelo WhatsApp ({ADVS[adv]['nome']}, {hoje:%d/%m/%Y})" + (
+            f": {acao['texto'].strip()}" if (acao.get("texto") or "").strip() else "")
+        s.ej("update_agenda", agenda_id=aid, status="S", resolucao=nota)
+        esperado = "S"
     elif o == "mudar_datas":
         args = {}
         if acao.get("interno"):
@@ -846,6 +856,8 @@ def executar_prazo(s, acao, adv):
         return f"baixa dada no EasyJur: {acao.get('_resumo', 'prazo')}"
     if o == "reabrir":
         return f"prazo reaberto no EasyJur: {acao.get('_resumo', 'prazo')}"
+    if o == "cancelar":
+        return f"cancelado no EasyJur (sem apagar): {acao.get('_resumo', 'prazo')}"
     if o == "mudar_datas":
         return f"datas novas no EasyJur: interno {_ddmm(depois.get('data'))}, fatal {_ddmm(depois.get('data_fim'))}"
     return f"prazo passado para {NOMES_EASYJUR.get(depois.get('id_advogado'), acao['advogado'])} no EasyJur"
@@ -1699,6 +1711,7 @@ COMO VOCÊ TRABALHA
     concluidos=true para achar um já concluído) e proponha a ação prazo com o agenda_id:
     "já protocolei", "já fiz", "pode dar baixa", "pode concluir" → dar_baixa (texto = o que ele disse, se acrescentar algo);
     "foi concluído por engano", "ainda não protocolei" (no aviso de protocolo) → reabrir;
+    "cancela essa tarefa", "esse prazo não existe mais", "pode cancelar" → cancelar (texto = o motivo, se disser);
     "passa para sexta", "muda para dia 10", "me dá até quarta" → mudar_datas, mexendo SÓ na data interna, a não ser que
     ele diga claramente que a data FATAL está errada; a interna nunca fica depois da fatal (se ele pedir isso, avise que
     passa do fatal e pergunte); "esse não é meu", "é da Fernanda" → trocar_responsavel para quem ele disser; se não disser
@@ -1832,7 +1845,7 @@ FERRAMENTAS = [
                 "criar_contrato?) [EasyJur, contrato assinado]; "
                 "contrato_zapsign(contrato_id, honorarios_iniciais, honorarios_exito, objeto, fases, areas?); "
                 "atualizar_processo(processo_id, fase?, arquivar?, encerramento?, nota?); "
-                "prazo(agenda_id, o_que dar_baixa|reabrir|mudar_datas|trocar_responsavel, interno?, fatal?, advogado?, "
+                "prazo(agenda_id, o_que dar_baixa|reabrir|mudar_datas|trocar_responsavel|cancelar, interno?, fatal?, advogado?, "
                 "texto?); publicacao(item do resumo OU processo_numero, o_que cadastrar_sugerido|cadastrar_outro|"
                 "lancar_datas|tarefa|marcar_lida|manter, workflow?, fatal?, interno?, data?, texto?); "
                 "lancamento(operacao e: "
@@ -1842,7 +1855,7 @@ FERRAMENTAS = [
                 "plano), advogado (quem recebe o repasse), valor, pago_em?+forma, rateio; despesa_nova → favorecido_id (ou favorecido_novo=true), "
                 "favorecido_nome, plano_despesa, valor, vencimento, pago_em?+forma, advogado (responsável), "
                 "cliente_pessoa_id?, descricao; baixa_despesa → despesa_id, favorecido_nome?, pago_em, forma, valor? (SÓ quando o que saiu do banco difere do valor da despesa: o valor pago), descricao? (só deste item); processo → "
-                "processo_id, tipo_processo, valor, vencimento, pago_em?+forma, descricao; cancelar_despesa → despesa_id). "
+                "processo_id, tipo_processo, valor, vencimento, pago_em?+forma, descricao; cancelar_despesa → despesa_id; cancelar_receita → receita_id, cliente_nome_completo). "
                 "Datas DD/MM/AAAA.",
                 {"acoes": {"type": "array", "items": ACAO, "minItems": 1, "maxItems": 8}}, ["acoes"]),
     _ferramenta("cancelar_plano", "Descarta o plano que esperava o 'sim'.", {}, []),
