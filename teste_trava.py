@@ -3,6 +3,8 @@ import base64
 import json
 from datetime import datetime, timedelta, timezone
 
+import os
+os.environ.setdefault("GH_TOKEN", "teste")  # o teste simula a API; sem token o trava lê o ramo público (18/12)
 import trava
 
 T0 = datetime(2026, 11, 28, 15, 0, tzinfo=timezone.utc)

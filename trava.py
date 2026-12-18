@@ -72,6 +72,19 @@ def bater_ponto(agora=None):
 
 def ultimo_ponto():
     """Hora do último ponto do VPS (ou None se não houver)."""
+    if not os.environ.get("GH_TOKEN"):  # 18/12 (pendência 102): sem token a API dá 403 por limite; o ramo é público
+        repo = os.environ.get("GITHUB_REPOSITORY") or REPO_PADRAO
+        url = f"https://raw.githubusercontent.com/{repo}/{RAMO}/{ARQUIVO}?t={int(_agora().timestamp())}"
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "despachante-funil",
+                                                                             "Cache-Control": "no-cache"}),
+                                        timeout=30) as r:
+                valor = json.loads(r.read().decode())["vps"]
+            return datetime.fromisoformat(valor.replace("Z", "+00:00"))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            raise
     try:
         d = _api("GET", f"contents/{ARQUIVO}?ref={RAMO}")
     except urllib.error.HTTPError as e:
