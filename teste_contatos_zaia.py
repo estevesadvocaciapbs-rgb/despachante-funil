@@ -123,7 +123,7 @@ assert not cz.no_horario(datetime(2026, 12, 5, 10, 0, tzinfo=BRT))  # sábado
 assert cz.inicio_da_janela({}, AGORA) == AGORA - timedelta(hours=2)
 cz.gravar_estado(AGORA - timedelta(hours=3))
 assert cz.inicio_da_janela(cz.ler_estado(), AGORA) == AGORA - timedelta(hours=3)
-assert cz.inicio_da_janela({"ate": "2026-11-01T00:00:00.000Z"}, AGORA) == AGORA - timedelta(hours=72)
+assert cz.inicio_da_janela({"ate": "2026-11-01T00:00:00.000Z"}, AGORA) == AGORA - timedelta(hours=90)
 
 # rodada completa: equipe fora, conversa só com Annie fora, um envio único, telefone só com 4 dígitos
 equipe = cz.despachante.LUCAS["tel"]

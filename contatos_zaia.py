@@ -1,9 +1,10 @@
-"""Contatos da Za.Ia a cada 2 horas (pedido do Dr. Lucas em 30/11/2026).
+"""Contatos da Za.Ia ao grupo, 2 vezes por dia (pedido do Dr. Lucas em 30/11/2026; reduzido em 18/12/2026).
 
 "A cada duas horas faça uma rodada de verificação na Za.Ia para verificar quais clientes/leads entraram em contato e o
 que cada um deseja, fazendo um envio ao grupo para que a equipe fique ciente e possa dar andamento."
 
-Dias úteis, das 8h às 20h (8h, 10h, 12h, 14h, 16h, 18h e 20h, pelo cron do VPS). A rodada das 8h de segunda pega o
+Dias úteis, às 8h e às 14h (cron do VPS; até 17/12 eram 7 rodadas, de 2 em 2 horas, e o Dr. Lucas pediu só 2
+para não arriscar bloqueio do número). A rodada das 8h de segunda pega o
 fim de semana inteiro. Sem contato novo, não manda nada.
 
 Uma linha por pessoa que ESCREVEU desde a rodada anterior: nome, cliente ou lead, área, final do telefone (4 dígitos),
@@ -35,7 +36,7 @@ from funil_semanal import _z
 GRUPO = despachante.GRUPO               # Firma 2026
 TETO_LEITURAS = 12
 JANELA_PADRAO = timedelta(hours=2)
-JANELA_MAX = timedelta(hours=72)         # segunda 8h pega desde sexta 20h
+JANELA_MAX = timedelta(hours=90)         # segunda 8h pega desde sexta 14h
 DIAS_LEAD = 60
 MAX_LINHAS = 30
 HORA_INI, HORA_FIM = 8, 20               # rodadas das 8h às 20h

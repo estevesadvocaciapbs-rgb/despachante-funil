@@ -393,6 +393,8 @@ ok(len(modelo.recebido) == n_modelo + 1 and "audiência" in ultima_para(DANI), "
 import escolha_honorarios as eh  # noqa: E402
 import zapsign  # noqa: E402
 CIV_TEL = "5594900006666"
+import escolha_honorarios as _eh_vale  # noqa: E402
+_eh_vale.VALE = timedelta(days=3650)  # 18/12: o teste usa 03/12 fixo e a validação lê com a hora real
 kits = []
 zapsign.criar_kit = lambda campos, tel, ref, **k: (kits.append((campos, tel, k)) or
                                                    {"link": "https://app.zapsign.com.br/verificar/abc123", "doc": "d",

@@ -10,23 +10,25 @@
 # Parcelas do mês (dias 1 a 7, 8h e 11h; o código decide se é o 1º dia útil e se já foi enviada)
 0 11 1-7 * * /home/escritorio/despachante/rotina.sh recebimentos recebimentos.py
 0 14 1-7 * * /home/escritorio/despachante/rotina.sh recebimentos recebimentos.py
-# Painel de Gestão, parte do EasyJur (6h40 e 19h55)
-40 9 * * * /home/escritorio/despachante/rotina.sh painel-easyjur painel_easyjur.py
+# Painel de Gestão, parte do EasyJur (19h55; 18/12: a de 6h40 saiu para poupar a cota mensal do EasyJur)
 55 22 * * * /home/escritorio/despachante/rotina.sh painel-easyjur painel_easyjur.py
 # Story do dia (D108: uma mensagem só, úteis 7h30 e fim de semana 9h)
 30 10 * * 1-5 /home/escritorio/despachante/rotina.sh story-do-dia story_do_dia.py
 0 12 * * 0,6 /home/escritorio/despachante/rotina.sh story-do-dia story_do_dia.py
 # Cópia da Za.Ia para o Supabase (3h10 de Belém; só leitura, 8 leituras/min, até 25 min; continua no dia seguinte)
 10 6 * * * /home/escritorio/despachante/rotina.sh copia-zaia copia_zaia.py
-# Contatos da Za.Ia ao grupo Firma 2026 (dias úteis, 8h às 20h de 2 em 2 horas; sem contato novo, não envia)
-0 11,13,15,17,19,21,23 * * 1-5 /home/escritorio/despachante/rotina.sh contatos-zaia contatos_zaia.py
+# Contatos da Za.Ia ao grupo Firma 2026 (dias úteis, 8h e 14h; 18/12: eram 7 por dia; sem contato novo, não envia)
+0 11,17 * * 1-5 /home/escritorio/despachante/rotina.sh contatos-zaia contatos_zaia.py
 # Painel de Gestão, lembrete do cronômetro do EasyJur (dias úteis 18h de Belém; ligado em 29/11 com o ok do Dr. Lucas)
 0 21 * * 1-5 /home/escritorio/despachante/rotina.sh lembrete-cronometro lembrete_cronometro.py --enviar
 # Painel de Gestão, movimentações por cliente (1h, 2h e 3h de Belém; uma fatia por rodada, teto de 80 chamadas/h)
-10 4,5,6 * * * /home/escritorio/despachante/rotina.sh painel-andamentos painel_easyjur.py --andamentos
+# 18/12: desligado até a cota do EasyJur voltar (cerca de 110 chamadas por noite)
+# 10 4,5,6 * * * /home/escritorio/despachante/rotina.sh painel-andamentos painel_easyjur.py --andamentos
 # Robô do EasyJur, plantão principal (02/12): a cada 10 min; o PC é a reserva (script fora deste repositório: ~/robo/plantao.sh)
 */10 * * * * /home/escritorio/robo/plantao.sh
 @reboot sleep 60; /home/escritorio/robo/plantao.sh
 # Robô do EasyJur, vigia do runner do GitHub (sobe o runner se cair; script ~/actions-runner/vigia.sh)
 @reboot sleep 30; /home/escritorio/actions-runner/vigia.sh
 */5 * * * * /home/escritorio/actions-runner/vigia.sh
+# Acompanhamento de caso (de 20 em 20 min, 8h às 20h de Belém; estava só no cron do VPS, posto à mão)
+*/20 11-23 * * * /home/escritorio/despachante/rotina.sh acompanha acompanha_caso.py

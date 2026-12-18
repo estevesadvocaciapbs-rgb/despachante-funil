@@ -103,6 +103,14 @@ def _registrar_chamada_easyjur():
         raise OrcamentoEasyJur(f"limite de {EASYJUR_MAX_PLANTAO} chamadas ao EasyJur neste plantão atingido")
     ESTADO_EJ["chamadas"] += 1
     recentes.append(agora)
+    try:  # 18/12: cota mensal quase no fim; saber qual parte do despachante gasta (só o nome do arquivo)
+        import inspect
+        quem = next((os.path.basename(f.filename)[:-3] for f in inspect.stack()[2:12]
+                     if not f.filename.endswith(("despachante.py", "texto_html.py"))), "despachante")
+        por = ESTADO_EJ.setdefault("por_modulo", {})
+        por[quem] = por.get(quem, 0) + 1
+    except Exception:
+        pass
 
 
 def _pausar_easyjur_429():
@@ -378,7 +386,7 @@ class MCP:
                 return self._chamar_uma_vez(ferramenta, args)
             except RuntimeError as e:
                 m = RE_LIMITE_ZAIA.search(str(e))
-                instavel = re.search(r"HTTP (50[234]|52\d)\b", str(e))  # 14/12: Cloudflare da Za.Ia (520/525) some em segundos
+                instavel = re.search(r"HTTP (50[0234]|52\d)\b|prisma|timed out|resposta sem dados", str(e))  # 14/12 e 17/12: queda da Za.Ia some em segundos
                 if not (m or instavel) or tentativa == 2:
                     raise
                 if instavel:
@@ -407,6 +415,9 @@ class MCP:
         try:
             return json.loads(texto)
         except ValueError:
+            if self.nome == "Za.Ia" and ferramenta.startswith(("ler_", "buscar_", "listar_")):
+                # 15-17/12: na instabilidade a Za.Ia devolve texto solto; virava "'str' object has no attribute 'get'"
+                raise RuntimeError(f"{self.nome}.{ferramenta}: resposta sem dados ({re.sub(r'\s+', ' ', texto)[:120]})")
             return texto
 
 
@@ -2921,6 +2932,8 @@ def main():
     except Exception as erro:
         log(f"status do escritório falhou: {type(erro).__name__}")
     contagem["easyjur_no_plantao"] = ESTADO_EJ["chamadas"]
+    if ESTADO_EJ.get("por_modulo"):
+        contagem["easyjur_por_modulo"] = dict(sorted(ESTADO_EJ["por_modulo"].items(), key=lambda x: -x[1])[:8])
     log(f"resumo: {contagem}")
 
 
