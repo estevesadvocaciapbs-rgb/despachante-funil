@@ -1369,8 +1369,6 @@ def propor(L, p=None):
 RESPOSTAS_POS_LINK = [  # (palavras na pergunta, resposta da Annie); todas as que baterem vão, em tópicos
     (r"\b(depois|mais tarde|quando (eu )?chegar|amanh|outra hora|a noite|no trabalho|agora nao|sem tempo)\b",
      "Pode assinar quando for melhor para você. O link continua valendo, não precisa ser agora."),
-    (r"\b(outro documento|nao (acho|achar|tenho|encontr)\w*|perdi|perdeu|perder)\b",
-     "Se não achar a identidade, pode usar a CNH. Se não tiver nenhum dos dois, me avisa aqui que eu vejo com a equipe."),
     (r"\b(identidade|rg|cnh|documento|foto|selfie)\b",
      "A foto do documento (RG ou CNH) é tirada pelo próprio link, na hora de assinar. É só abrir quando estiver com "
      "ele em mãos."),
@@ -1380,12 +1378,59 @@ RESPOSTAS_POS_LINK = [  # (palavras na pergunta, resposta da Annie); todas as qu
 ]
 
 
+# 19/12 (pedido da Dra. Danielle, caso V8694): quem diz que não tem o documento com foto assina sem essa etapa; o
+# importante é fechar logo. O RG ou a CNH são pedidos depois da assinatura.
+RE_SEM_DOC = re.compile(r"\b(perdi|perdeu|perdendo|perdido|extravi\w*|roubad\w*|furtad\w*|nao (tenho|acho|achei|"
+                        r"encontr\w*|possuo)|sem (rg|cnh|identidade|documento)|nem (rg|cnh|identidade))\b")
+RE_DOC_FOTO = re.compile(r"\b(rg|cnh|identidade|documento|foto|carteira)\b")
+SEM_FOTO = "Tirei do seu link a etapa da foto do documento"  # marca da resposta (não repetir nem tirar de novo)
+DOC_DEPOIS = "Depois que você assinar, eu te peço por aqui uma foto do seu RG ou da CNH"
+
+
+def sem_documento(q):
+    """O cliente disse que não tem (ou perdeu) o documento com foto que o link pede."""
+    return bool(RE_SEM_DOC.search(q) and (RE_DOC_FOTO.search(q) or re.search(r"\bperd", q)))
+
+
+def tirar_foto_do_link(L):
+    """Desliga a foto do documento no link já mandado (mesmo contrato, mesmo link). Devolve True se o ZapSign aceitou."""
+    if L.d.DRY_RUN:
+        return False
+    m_link = next((m for m in reversed(L.msgs) if do_escritorio(m) and LINK_CONTRATO in texto(m)), None)
+    achado = RE_LINK_ZAPSIGN.search(texto(m_link or {}))
+    if not achado:
+        return False
+    import zapsign
+    if not zapsign.ativo():
+        return False
+    try:
+        zapsign.sem_foto_documento(achado.group(1))
+    except zapsign.ErroZapSign as e:
+        _log(f"V{codigo(L.tel)}: não consegui tirar a foto do documento do link ({e})")
+        return False
+    _estado.setdefault("sem_foto", set()).add(L.tel)
+    return True
+
+
 def duvida_pos_link(L):
     """Depois do link do ZapSign o fechador não some: responde as dúvidas comuns e passa o resto à equipe (18/12)."""
     i = max(k for k, m in enumerate(L.msgs) if do_escritorio(m))
     pergunta = " ".join(texto(m) for m in L.msgs[i + 1:] if not do_escritorio(m))
     q = L.d.sem_acento(pergunta).lower()
     ja_ditas = " ".join(texto(m) for m in L.msgs if do_escritorio(m))
+    if sem_documento(q) and SEM_FOTO not in ja_ditas:
+        if tirar_foto_do_link(L):
+            abre = f"Sem problema, {L.nome}." if L.nome else "Sem problema."
+            L.annie(f"{abre} {SEM_FOTO}. É só abrir o mesmo link, conferir os seus dados e assinar. {DOC_DEPOIS}, "
+                    "com calma.")
+            L.evento("cliente sem documento com foto: etapa da foto tirada do link")
+            return
+        L.annie("Vou ver com a equipe um jeito de você assinar sem a foto do documento e te respondo por aqui.")
+        L.grupo(f"❓ *Cliente sem documento com foto* — {L.lead.get('nome', '')} ({L.tel})\n"
+                f"\"{pergunta[:300]}\"\nNão consegui tirar a foto do link do ZapSign sozinho. Alguém da equipe tira a "
+                "exigência de foto do documento desse signatário no ZapSign e avisa na conversa.")
+        L.evento("cliente sem documento com foto: não consegui mexer no link, passado à equipe")
+        return
     respostas = [r for pad, r in RESPOSTAS_POS_LINK if re.search(pad, q) and r not in ja_ditas]  # 18/12: não repetir
     if respostas:
         abre = f"{L.nome}, sobre o que você perguntou:" if L.nome else "Sobre o que você perguntou:"
@@ -1452,6 +1497,16 @@ def detalhes_do_caso(L, r):
     return "\n".join(linhas)
 
 
+PEDE_DOC = ("\nComo o contrato foi assinado sem a foto do documento, quando puder me manda por aqui uma foto do seu "
+            "RG ou da CNH, frente e verso. Se perdeu o documento, pode mandar o boletim de ocorrência ou o protocolo "
+            "da segunda via.")
+
+
+def sem_foto(L):
+    """O link deste cliente foi assinado sem a foto do documento (tirada pelo fechador ou pela equipe)."""
+    return L.tel in _estado.get("sem_foto", set()) or any(do_escritorio(m) and SEM_FOTO in texto(m) for m in L.msgs)
+
+
 def pos_assinatura(L, grupo, privados):
     """Contrato assinado: motivo do fechamento no grupo; se a proposta saiu sozinha, aviso ao cliente e pedido de
     OK / NAO ao advogado da área (Dra. Danielle no trabalhista)."""
@@ -1474,11 +1529,16 @@ def pos_assinatura(L, grupo, privados):
                                             pos_assinatura=True)
         L.annie(f"{L.nome + ', recebi' if L.nome else 'Recebi'} o seu contrato assinado, obrigada pela confiança! "
                 f"Agora {ANALISE}. Se ele entender que não vale a pena seguir com a ação, o escritório te avisa por "
-                "aqui e você não tem custo nenhum. Pode ser que ele te peça algum documento por aqui.")
+                "aqui e você não tem custo nenhum. Pode ser que ele te peça algum documento por aqui."
+                + (PEDE_DOC if sem_foto(L) else ""))
     else:
         motivo = texto_motivo(L, p, r, filtros(r, L.tese, L.agora, L.area),
                               f"contrato assinado com o OK de um advogado ao parecer V{cod}")
         motivo += "\n\n" + detalhes_do_caso(L, r) + "\n\nSe alguém discordar, avise aqui."
+        if sem_foto(L):
+            L.annie(f"{L.nome + ', recebi' if L.nome else 'Recebi'} o seu contrato assinado, obrigada!" + PEDE_DOC)
+    if sem_foto(L):
+        motivo += "\n\n📎 Assinado sem a foto do documento: a Annie já pediu o RG ou a CNH ao cliente."
     L.grupo(motivo)
     if (L.agora < MOTIVO_AO_LUCAS_ATE) and not L.teste:
         L.privado(L.d.LUCAS, motivo)

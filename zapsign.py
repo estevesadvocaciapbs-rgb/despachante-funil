@@ -137,6 +137,13 @@ def criar_kit(cliente, tel, ref, hoje=None, abrir=urllib.request.urlopen, exigir
     return {"doc": r["token"], "link": signatarios[0]["sign_url"], "signatario": signatarios[0]["token"]}
 
 
+def sem_foto_documento(signatario, abrir=urllib.request.urlopen):
+    """Tira a foto do documento (e a selfie) do link que já foi mandado: o cliente assina só com os dados (19/12/2026,
+    pedido da Dra. Danielle, caso do cliente que perdeu o RG e não tem CNH). É o mesmo documento e o mesmo link, então
+    não nasce um segundo contrato. O RG ou a CNH são pedidos pelo WhatsApp depois da assinatura."""
+    _chamar("POST", f"/signers/{signatario}/", {"require_document_photo": False, "require_selfie_photo": False}, abrir)
+
+
 def situacao(doc, abrir=urllib.request.urlopen):
     """'pending', 'signed' ou 'refused' (como o ZapSign devolve), mais o link do PDF assinado quando houver."""
     r = _chamar("GET", f"/docs/{doc}/", None, abrir)
