@@ -104,13 +104,23 @@ def _registrar_chamada_easyjur():
     ESTADO_EJ["chamadas"] += 1
     recentes.append(agora)
     try:  # 18/12: cota mensal quase no fim; saber qual parte do despachante gasta (só o nome do arquivo)
-        import inspect
-        quem = next((os.path.basename(f.filename)[:-3] for f in inspect.stack()[2:12]
-                     if not f.filename.endswith(("despachante.py", "texto_html.py"))), "despachante")
+        quem = _modulo_chamador()
         por = ESTADO_EJ.setdefault("por_modulo", {})
         por[quem] = por.get(quem, 0) + 1
+        import cota_easyjur
+        cota_easyjur.contar(quem)  # fase 1: contador do dia em disco, soma entre reinícios e rotinas
     except Exception:
         pass
+
+
+def _modulo_chamador():
+    """Nome do arquivo que pediu a chamada ao EasyJur (fora do próprio despachante)."""
+    import inspect
+    for f in inspect.stack()[1:16]:
+        nome = os.path.basename(f.filename)
+        if nome.endswith(".py") and nome not in ("despachante.py", "texto_html.py", "cota_easyjur.py"):
+            return nome[:-3]
+    return "despachante"
 
 
 def _pausar_easyjur_429():
@@ -378,6 +388,8 @@ class MCP:
         for k in ("mensagem", "texto"):
             if ferramenta.startswith(("agendar_mensagem", "enviar_mensagem")) and isinstance(args.get(k), str):
                 args[k] = sem_nome_vazio(dia_da_semana_certo(args[k]))
+        if self.nome.startswith("EasyJur"):  # 18/12, economia da API (fase 1): cache, erro sem repetição
+            return self._easyjur_economico(ferramenta, args)
         if self.nome != "Za.Ia":
             return self._chamar_uma_vez(ferramenta, args)
         for tentativa in range(3):
@@ -398,6 +410,28 @@ class MCP:
                 log(f"Za.Ia: limite por minuto em {ferramenta}, espero {espera} s e tento de novo")
                 import time
                 time.sleep(espera)
+
+    def _easyjur_economico(self, ferramenta, args):
+        import cota_easyjur as ce
+        guardada = ce.ler(ferramenta, args)
+        if guardada is not None:
+            return guardada
+        quem = _modulo_chamador()
+        ate = ce.bloqueado(quem, ferramenta, args)
+        if ate:
+            raise RuntimeError(f"{self.nome}.{ferramenta}: falhou há pouco; nova tentativa só depois das {ate:%H:%M}")
+        try:
+            r = self._chamar_uma_vez(ferramenta, args)
+        except OrcamentoEasyJur:
+            raise
+        except RuntimeError:
+            ce.falhou(quem, ferramenta, args)
+            raise
+        if ferramenta.startswith(("list_", "get_")):
+            ce.guardar(ferramenta, args, r)
+        else:
+            ce.invalidar(ferramenta)
+        return r
 
     def _chamar_uma_vez(self, ferramenta, args):
         resp = self._post({"jsonrpc": "2.0", "id": self._id(), "method": "tools/call",
