@@ -39,7 +39,7 @@ JANELAS = {
     "manha": {"marca": "🌅 MANHÃ · ", "cab": "☀️ *Sua manhã", "abre": time(5, 0), "juntar": time(8, 10),
               "envio": time(8, 15), "nome": "8h15",
               "ordem": ["Prazos", "Publicações e andamentos", "O que foi (DJEN)", "Simulação: o que foi (DJEN)",
-                        "Agenda e e-mails", "Audiências de amanhã",
+                        "Agenda e e-mails", "Audiências de amanhã", "Radar da reforma",
                         "Simulação: véspera de audiência", "Pendências do financeiro",
                         "Retorno mensal", "Fase processual", "Fase processual (DJEN)", "Em alta da sexta"]},
     "tarde": {"marca": "🌇 TARDE · ", "cab": "🌇 *Seu fim de dia", "abre": time(12, 0), "juntar": time(18, 10),

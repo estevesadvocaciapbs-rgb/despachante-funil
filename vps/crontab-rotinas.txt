@@ -15,6 +15,8 @@
 # Story do dia (D108: uma mensagem só, úteis 7h30 e fim de semana 9h)
 30 10 * * 1-5 /home/escritorio/despachante/rotina.sh story-do-dia story_do_dia.py
 0 12 * * 0,6 /home/escritorio/despachante/rotina.sh story-do-dia story_do_dia.py
+# Radar da reforma tributária ao Dr. Lucas (dias úteis 7h40 e 7h55 de Belém; entra na mensagem das 8h15; não repete no dia)
+40,55 10 * * 1-5 /home/escritorio/despachante/rotina.sh radar-reforma radar_reforma.py
 # Cópia da Za.Ia para o Supabase (3h10 de Belém; só leitura, 8 leituras/min, até 25 min; continua no dia seguinte)
 10 6 * * * /home/escritorio/despachante/rotina.sh copia-zaia copia_zaia.py
 # Contatos da Za.Ia ao grupo Firma 2026 (dias úteis, 8h e 14h; 18/12: eram 7 por dia; sem contato novo, não envia)

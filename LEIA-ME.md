@@ -569,3 +569,10 @@ o comando como resolvido pelo código (não acorda a IA). Ideia da skill "agente
 - Cron: 3h10 de Belém, até 25 min (o que faltar segue no dia seguinte). Registro de cada rodada (só números) em
   `copia_execucoes`. Relatório: `python vps/com_segredos.py copia_zaia.py --relatorio`.
 - Testes: `python teste_copia_zaia.py` (só dados fictícios).
+
+## Radar da reforma tributária (`radar_reforma.py`)
+
+Dias úteis, 7h40 (Belém), no VPS. Lê fontes públicas (Comitê Gestor do IBS, Receita, Fazenda, AGU, Congresso, STF,
+STJ, Diário Oficial, DJEN e imprensa jurídica), sem IA, e manda **só ao Dr. Lucas** o que ainda não foi mandado, dentro
+da mensagem única da manhã. Sem novidade não manda nada; na segunda-feira confirma que está funcionando. Fonte com 3
+falhas seguidas aparece no aviso. Ver sem enviar: `python radar_reforma.py --simular`.
