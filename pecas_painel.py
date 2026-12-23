@@ -78,8 +78,20 @@ def fichas_bloco(ident):
     return {t for t in normal(ident).split() if t not in VAZIAS}
 
 
+# linha do sem_bloco.txt escrita pelo mapa do Redator (D136): "[tese.peca] texto" ou "[tese.peca: id-do-bloco] texto".
+# Lista fechada: a chave vai para o ramo público, então nada fora dela passa.
+CHAVE = re.compile(r"^\[((?:verbas_rescisorias|horas_extras_jornada|insalubridade|periculosidade|acumulo_desvio_funcao|rescisao_indireta|"
+                   r"vinculo_sem_registro|pejotizacao|acidente_doenca_ocupacional|assedio_moral|assedio_sexual|dispensa_discriminatoria|"
+                   r"gestante|geral)\.(?:fundamento|pedido|pericia|fgts_fundamento|fgts_pedido|intervalo_fundamento|intervalo_pedido|"
+                   r"conversao|responsabilidade|estabilidade|pedido_estabilidade|pedido_dano|empregador_pessoa_fisica|quitacao))"
+                   r"(?:: ([\w-]+))?\]\s*")
+
+
 def achar_bloco(linha, fila):
     """Item da fila que trata do mesmo tema da linha do sem_bloco.txt (metade das palavras do id, no mínimo)."""
+    k = CHAVE.match(linha)
+    if k:
+        return next((i for i in fila if i["id"] == k[2] or i.get("cobre") == k[1]), None)
     alvo, melhor, nota = set(normal(linha).split()), None, 0
     for i in fila:
         t = fichas_bloco(i["id"])
@@ -135,8 +147,8 @@ def itens_do_caso(c, resp, fila):
         b = achar_bloco(l, fila)
         est = b["estado"] if b else ""
         quem = {"aplicado": "Redator (entra na próxima montagem)", "respondido": "sistema (instalar a resposta)", "com_lucas": "Dr. Lucas"}.get(
-            est, "Dra. Danielle" if b and est != "descartado" else "sem dono: criar o texto")
-        itens.append(["texto", l.strip().split(": bloco na fila")[0], quem])
+            est, "Dra. Danielle" if b and est != "descartado" else "revisão (cria a proposta)" if CHAVE.match(l) and not b else "sem dono: criar o texto")
+        itens.append(["texto", CHAVE.sub("", l.strip()).split(": bloco na fila")[0], quem])
     for l in (t.get("conferencia.md") or "").splitlines():
         p = [x.strip() for x in l.strip().strip("|").split("|")]
         if l.startswith("|") and len(p) >= 3 and re.search(r"n[ãa]o recebid|n[ãa]o enviad|problema|ileg[íi]vel|n[ãa]o consegui ler", l, re.I):
@@ -272,15 +284,31 @@ def prioritarios(fila, casos):
     return sorted(ids)
 
 
-def publicar_prioridade(ids):
+def do_mapa(pastas, fila):
+    """(ids na fila, chaves sem texto nenhum) que o mapa do Redator acusou nos casos em andamento."""
+    ids, faltam = set(), set()
+    for c in pastas.values():
+        if any(n == "recusado.md" for n, _ in c.get("caso") or []):
+            continue
+        for l in ((c.get("textos") or {}).get("sem_bloco.txt") or "").splitlines():
+            k = CHAVE.match(l)
+            b = achar_bloco(l, fila) if k else None
+            if b and b.get("estado") in ("na_fila", "ajustado_reconfirmar"):
+                ids.add(b["id"])
+            elif k and not b and not k[2]:
+                faltam.add(k[1])
+    return ids, sorted(faltam)
+
+
+def publicar_prioridade(ids, faltam=()):
     """A revisão dos blocos (nuvem) lê esta lista e manda esses textos primeiro (D135). Só grava quando muda."""
     import os
     os.environ.setdefault("RAMO_GIT_CHAVE", os.path.expanduser("~/despachante/chaves/deploy_ed25519"))
     os.environ.setdefault("RAMO_GIT_PASTA", "~/despachante/ramos-pecas.git")   # à parte do plantão, que grava ao mesmo tempo
     import git_ramo
-    novo = json.dumps({"ids": ids}) + "\n"
+    novo = json.dumps({"ids": ids, "faltam": list(faltam)}) + "\n"
     if git_ramo.ler("sinal", "blocos_prioritarios.json") != novo:
-        git_ramo.gravar("sinal", "blocos_prioritarios.json", novo, f"textos que seguram petição: {len(ids)}")
+        git_ramo.gravar("sinal", "blocos_prioritarios.json", novo, f"textos que seguram petição: {len(ids)}; a criar: {len(faltam)}")
         return True
     return False
 
@@ -331,7 +359,11 @@ def coletar(hoje=None):
     aud = sum(1 for l in linhas if ["Relato", "anda"] in json.loads(l[7]))
     saude.append(["Transcrição de áudio", "atenção" if aud else "ok", f"{aud} caso(s) com áudio esperando texto (10h e 15h)"])
     global PRIORIDADE
-    PRIORIDADE = prioritarios(fila, linhas) if fila else None
+    if fila:
+        ids, faltam = do_mapa(pastas, fila)
+        PRIORIDADE = sorted(ids | set(prioritarios(fila, linhas))), faltam
+    else:
+        PRIORIDADE = None
     return {"pecas": linhas, "pecas_fila": linhas_fila(fila, linhas, hoje), "pecas_saude": saude}
 
 
@@ -355,7 +387,7 @@ def main():
     _log(f"gravado: {sum(ok)}/{len(ok)}")
     if PRIORIDADE is not None:
         try:
-            _log(f"prioridade: {len(PRIORIDADE)} texto(s), {'publicada' if publicar_prioridade(PRIORIDADE) else 'sem mudança'}")
+            _log(f"prioridade: {len(PRIORIDADE[0])} texto(s), {len(PRIORIDADE[1])} a criar, {'publicada' if publicar_prioridade(*PRIORIDADE) else 'sem mudança'}")
         except Exception as e:  # noqa: BLE001  (a fila anda na ordem antiga)
             _log(f"prioridade não publicada: {type(e).__name__}: {str(e)[:120]}")
     return 0 if all(ok) else 1

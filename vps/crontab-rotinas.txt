@@ -43,3 +43,5 @@
 0 13,18 * * 1-5 /home/escritorio/despachante/rotina.sh transcrever-atendimentos transcrever_atendimentos.py
 # Rotinas do despachante: painel Criador de peças (dias úteis, 7h-19h de Belém, a cada 30 min; sem Claude)
 12,42 10-22 * * 1-5 /home/escritorio/despachante/rotina.sh pecas-painel pecas_painel.py
+# Rotinas do despachante: contrato trabalhista assinado e sem relato na pasta (dias úteis 9h30 de Belém; sem Claude)
+30 12 * * 1-5 /home/escritorio/despachante/rotina.sh sem-relato sem_relato.py

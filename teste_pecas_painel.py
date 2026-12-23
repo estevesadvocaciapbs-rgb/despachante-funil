@@ -82,4 +82,11 @@ assert [i["estado"] for i in par2] == ["aplicado", "com_lucas", "respondido"]
 assert p.prioritarios(fila, [["x"] * 8 + [json.dumps([["texto", "tema parado", ""], ["texto", "dispensa ficticia", ""]])]]) == ["tema-parado-valor"]
 ilegivel = caso(["RT - rascunho.docx"], (), {"fatos.json": "{quebrado"})
 assert json.loads(sit(ilegivel)[8])[0][0] == "defeito"
+mapa = [{"id": "novo-texto", "cobre": "gestante.pedido", "estado": "na_fila"}, {"id": "outro", "estado": "enviado"}]
+sb = "[gestante.fundamento] fundamento da gestante\n[gestante.pedido] pedido da gestante\n[insalubridade.pedido: outro] pedido\n[fulano.de_tal] x\nlivre\n"
+cm = caso(["RT - rascunho.docx"], ["sem_bloco.txt"], {"sem_bloco.txt": sb})
+assert p.do_mapa({"1": cm, "2": {"erro": "x"}}, mapa) == ({"novo-texto"}, ["gestante.fundamento"]), "só chave da lista fechada sai"
+assert p.do_mapa({"1": caso([], ["recusado.md"], {"sem_bloco.txt": sb})}, mapa) == (set(), [])
+im = p.itens_do_caso(cm, "Danielle", mapa)
+assert im[0][1:] == ["fundamento da gestante", "revisão (cria a proposta)"] and im[1][2] == "Dra. Danielle"
 print("ok — criador de peças")
