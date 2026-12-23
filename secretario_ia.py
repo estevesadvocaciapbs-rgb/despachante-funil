@@ -1895,7 +1895,7 @@ def contexto(adv, msgs, novas, e, agora):
     am = a + timedelta(days=1)
     linhas = [f"Agora: {dias[a.weekday()]}, {a:%d/%m/%Y %H:%M} (Belém). Amanhã: {dias[am.weekday()]}, {am:%d/%m/%Y}.",
               f"Você está falando com: {ADVS[adv]['nome']} (chave '{adv}').", ""]
-    plano = e["planos"].get(adv)
+    plano = e["planos"].get(chave_plano(_estado.get("canal") or "privado", adv))
     if plano:
         lembrar_contatos(plano)
         linhas += ["PLANO ESPERANDO O 'SIM' DELE" + ({"andamento_cliente": " (respostas a clientes que perguntaram do processo)",
@@ -1990,6 +1990,8 @@ def conversar(s, cliente, adv, msgs, novas, e, agora, canal="privado", contexto_
 
 
 def chave_plano(canal, adv):
+    if canal == "app":   # aplicativo (23/12): plano separado, o "sim" de um lugar não aprova o que foi mostrado no outro
+        return "app:" + adv
     return canal if canal in ("grupo", "automacao") else adv
 
 
@@ -2120,6 +2122,8 @@ def executar_ferramenta(s, adv, nome, a, e, agora):
             return "ok (modo teste: nada foi feito)"
         return INTERNAS[nome](s, adv, a, e, agora)
     if nome == "confirmar_plano":
+        if _estado.get("sem_confirmar"):  # aplicativo: escreveu antes de ver o plano na tela
+            return "não confirmei: ele ainda não tinha visto o plano; responda ao pedido ou refaça o plano"
         if not re.search(r"\b(sim|pode|ok|isso|confirm\w*|lanc\w*|manda\w*|faz|faca|segue|certo|perfeito)\b",
                          norm(_estado.get("pedido") or "")):
             return "não confirmei: a mensagem dele não tem um sim claro; pergunte se pode executar"
@@ -2136,7 +2140,8 @@ def executar_ferramenta(s, adv, nome, a, e, agora):
         if _estado.get("sombra"):
             return {"acoes": acoes}
         e["seq"] += 1
-        return {"id": e["seq"], "criado": iso(agora), "acoes": acoes, "pedido_de": adv, "canal": canal}
+        return {"id": e["seq"], "criado": iso(agora), "acoes": acoes, "pedido_de": adv,
+                "canal": "privado" if canal == "app" else canal}
     if nome == "cancelar_plano":
         if _estado.get("sombra"):
             return "plano descartado"
@@ -2474,6 +2479,11 @@ def rodada(s, cliente, e, agora):
                                             f"({type(erro).__name__}: {str(erro)[:150]})")
             except Exception:
                 pass
+    try:  # aplicativo do advogado: a mesma conversa, pela tela do Secretário (23/12)
+        import app_secretario
+        app_secretario.rodada(s, cliente, e, agora)
+    except Exception as erro:
+        _log(f"aplicativo: falhou ({type(erro).__name__}: {str(erro)[:120]})")
     try:  # aluno-sombra: o modelo barato tenta o lançamento que o caro acabou de propor (só lê)
         aprendizado.rodar_sombras(s, cliente, e, agora)
     except Exception as erro:

@@ -496,7 +496,8 @@ def enviar_ao_cliente(zaia, tel, assinatura, texto):
         zaia.chamar("enviar_mensagem", _guarda="humano", assinatura="nenhuma", numero=tel, texto=f"{assinatura}\n{texto}")
         return True
     except RuntimeError as erro:
-        if "sem conexão" in str(erro) or "timed out" in str(erro).lower():
+        if ("sem conexão" in str(erro) or "timed out" in str(erro).lower()
+                or re.search(r"HTTP 5\d\d\b", str(erro))):  # 23/12: queda da Za.Ia no meio também pode ter entregado
             return False
         raise
 

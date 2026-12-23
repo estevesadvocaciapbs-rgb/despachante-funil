@@ -193,7 +193,14 @@ def main(argv):
         _log(f"parcelas atrasadas: {n}")
         return 0
     zaia = despachante.MCP(despachante.ZAIA_URL, os.environ.get("ZAIA_TOKEN"), "Za.Ia")
-    return 1 if rodada(banco, ponte_padrao, zaia) else 0
+    falhas = rodada(banco, ponte_padrao, zaia)
+    try:   # fase 3: rascunho de resposta para quem espera (só roda com a chave ligada no banco)
+        import app_rascunhos
+        if os.environ.get("ANTHROPIC_API_KEY"):
+            app_rascunhos.rodada(banco, zaia)
+    except Exception as erro:  # noqa: BLE001
+        _log(f"rascunhos falharam: {type(erro).__name__}")
+    return 1 if falhas else 0
 
 
 if __name__ == "__main__":
