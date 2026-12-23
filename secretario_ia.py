@@ -1825,7 +1825,10 @@ ACAO = {"type": "object", "additionalProperties": False, "required": ["tipo"], "
     # funções de 23/12 (secretario_extra.py)
     "tarefa_id": S, "agendamento_id": S, "midia_ids": {"type": "array", "items": S, "maxItems": 10}, "pasta": S,
     "area_pasta": {"type": "string", "enum": list(sx.AREAS_PASTA)}, "annie_item": I, "situacao": S, "resposta": S,
-    "cartao_id": S, "lista": S}}
+    "cartao_id": S, "lista": S,
+    # telas do aplicativo do advogado (app_tela.py)
+    "tela_o_que": {"type": "string", "enum": list(sx.app_tela.O_QUE)}, "aviso_ids": {"type": "array", "items": I, "maxItems": 100},
+    "caso_final": S, "decisao": {"type": "string", "enum": list(sx.app_tela.DECISOES)}, "motivo": S}}
 
 FERRAMENTAS = [
     _ferramenta("buscar_contato", "Procura cliente/lead na Za.Ia por nome (ou parte). Devolve contato_id, nome, final do "

@@ -1,6 +1,6 @@
-"""Aplicativo do advogado, fase 3 (23/12/2026): rascunho de resposta para cada cliente que espera, com o Claude Haiku.
+"""Aplicativo do advogado, fase 3 (23/12/2026): proposta de resposta para cada cliente da lista, com o Claude Haiku.
 
-Roda depois do app_itens, no mesmo horário. Só escreve para conversa que mudou: cada fala nova do cliente gera UM rascunho.
+Roda depois do app_itens, no mesmo horário, e quando a pessoa atualiza a tela (app_tela.py). Só escreve para conversa que mudou: cada fala nova do cliente gera UM rascunho.
 Nada é enviado aqui; o advogado lê, muda se quiser e toca em Enviar no aplicativo (app_ordens.py).
 - Chave geral: estado "app_rascunhos" no Supabase, {"ligado": true}. Sem ela, não chama a IA.
 - Teto de gasto por mês (TETO_USD). Passou, para até o mês seguinte.
@@ -39,6 +39,7 @@ Regras:
 - Olhe a conversa inteira, não só a última linha. Se o escritório prometeu um retorno (data, andamento, conferência) e ele ainda
   não veio, o cliente continua esperando, mesmo que tenha dito só "ok" ou "bom dia": precisa_resposta = true, e o rascunho dá
   esse retorno com o trecho entre ⟨ ⟩ para o advogado completar.
+- Se o ESCRITÓRIO falou por último mas deixou algo em aberto, escreva a continuação, sem repetir o que já foi dito.
 - precisa_resposta = false só quando não há pergunta nem promessa em aberto; aí rascunho = ""."""
 
 
@@ -80,7 +81,7 @@ def escrever(cliente, nome, advogado, msgs, agora):
     return (j["rascunho"].strip()[:1900] if j["precisa_resposta"] else ""), custo
 
 
-def rodada(banco, zaia, cliente=None, agora=None, medir=0):
+def rodada(banco, zaia, cliente=None, agora=None, medir=0, so=None):
     """medir=N: escreve até N, mede e NÃO grava. Devolve (quantos, custo)."""
     from secretario_ia import ADVS
     agora = agora or datetime.now(timezone.utc)
@@ -92,10 +93,10 @@ def rodada(banco, zaia, cliente=None, agora=None, medir=0):
     if gasto >= TETO_USD:
         _log("teto do mês atingido; sem rascunho novo")
         return 0, 0.0
-    itens = banco._req("GET", "app_itens?select=advogado,tipo,chave,dados&tipo=in.(resposta,rascunho)") or []
+    itens = banco._req("GET", "app_itens?select=advogado,tipo,chave,dados&tipo=in.(resposta,rascunho)" + (f"&advogado=eq.{so}" if so else "")) or []
     tem = {(i["advogado"], i["chave"]): i["dados"].get("base") for i in itens if i["tipo"] == "rascunho"}
     vivos = {(i["advogado"], i["chave"]) for i in itens if i["tipo"] == "resposta"}
-    fila = [i for i in itens if i["tipo"] == "resposta" and i["advogado"] in ADVS and not i["dados"].get("respondido")
+    fila = [i for i in itens if i["tipo"] == "resposta" and i["advogado"] in ADVS
             and i["dados"].get("texto") and tem.get((i["advogado"], i["chave"])) != i["dados"].get("mexeu")]
     if fila and cliente is None:
         import anthropic

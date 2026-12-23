@@ -16,10 +16,11 @@ from datetime import datetime, timedelta, timezone
 
 import encaminhar_midia
 import financeiro_ia as fin
+import app_tela
 import trello
 
 AREAS_PASTA = ("TRABALHISTA", "PREVIDENCIÁRIO", "CÍVEL", "FAMÍLIA", "CRIMINAL")
-TIPOS = ("atualizar_tarefa", "cancelar_programada", "guardar_documentos", "regra_annie", "cartao_trello")
+TIPOS = ("atualizar_tarefa", "cancelar_programada", "guardar_documentos", "regra_annie", "cartao_trello", "aplicativo")
 O_QUE_TAREFA = ("concluir", "mudar")
 O_QUE_TRELLO = ("criar", "mover", "comentar")   # e "mudar", que já está acima
 MAX_LEITURAS_DIA = 40
@@ -396,6 +397,8 @@ def validar(s, acao, adv):
             {k: m[k] for k in ("tel", "t", "tipo")} for m in midias]
     elif t == "cartao_trello":
         _validar_cartao(acao)
+    elif t == "aplicativo":
+        app_tela.validar(s, acao, adv)
     elif t == "regra_annie":
         if adv != "lucas":
             raise ValueError("só o Dr. Lucas aprova regra da Annie; mande um recado a ele")
@@ -490,6 +493,8 @@ def descrever(acao, adv):
         return f"Mudar a tarefa da Za.Ia \"{titulo}\":" + "".join(f"\n   • {m}" for m in mud)
     if t == "cartao_trello":
         return _descrever_cartao(acao)
+    if t == "aplicativo":
+        return app_tela.descrever(acao)
     if t == "cancelar_programada":
         x = acao.get("_msg") or {}
         return f"Cancelar a mensagem programada para *{x.get('nome') or 'o contato'}*:\n   _\"{x.get('texto', '')}\"_"
@@ -516,6 +521,8 @@ def executar(s, acao, adv):
         return "tarefa atualizada na Za.Ia"
     if t == "cartao_trello":
         return _executar_cartao(acao)
+    if t == "aplicativo":
+        return app_tela.executar(s, acao, adv)
     if t == "cancelar_programada":
         s.zaia.chamar("cancelar_agendamento", agendamentoId=acao["agendamento_id"])
         return "mensagem programada cancelada"
@@ -556,7 +563,8 @@ CONSULTAS = {"valores_do_periodo": valores_do_periodo, "publicacoes": publicacoe
              "informacoes_do_escritorio": informacoes_do_escritorio, "tarefas_zaia": tarefas_zaia,
              "mensagens_programadas": mensagens_programadas, "assinaturas": assinaturas,
              "documentos_do_cliente": documentos_do_cliente, "ler_arquivo": ler_arquivo,
-             "aprendizados_da_annie": aprendizados_da_annie, "trello_cartoes": trello_cartoes}
+             "aprendizados_da_annie": aprendizados_da_annie, "trello_cartoes": trello_cartoes,
+             "tela_do_aplicativo": app_tela.ver}
 
 
 def ferramentas(f, S, B, quem):
@@ -583,6 +591,8 @@ def ferramentas(f, S, B, quem):
         f("aprendizados_da_annie", "Regras sugeridas para a Annie que esperam aprovação (Dr. Lucas).", {}, []),
         f("trello_cartoes", "Cartões do quadro DISTRIBUIÇÕES PENDENTES do Trello (casos a distribuir, em produção, em revisão e "
           "distribuídos), com cartao_id. Filtra por nome (busca) ou por lista.", {"busca": S, "lista": S}, []),
+        f("tela_do_aplicativo", "O que está agora nas telas do aplicativo do advogado que fala com você: clientes a responder, casos "
+          "para decidir (caso_final) e avisos não lidos (id).", {}, []),
     ]
 
 
@@ -590,7 +600,7 @@ PLANO = ("; atualizar_tarefa(tarefa_id, o_que concluir|mudar, titulo?, descricao
          "cancelar_programada(agendamento_id); guardar_documentos(midia_ids, contato_id ou cliente_nome_completo, pasta? (se "
          "houver mais de uma), area_pasta? (só para criar pasta)); regra_annie(annie_item da lista, ou situacao + resposta); "
          "cartao_trello(o_que criar|mover|comentar|mudar, cartao_id (menos em criar), lista (criar e mover), titulo?, "
-         "descricao?, prazo?, texto (comentar)). ")
+         "descricao?, prazo?, texto (comentar)); " + app_tela.PLANO)
 
 INSTRUCOES = """- O QUE VOCÊ TAMBÉM FAZ (23/12). Antes de dizer "não consigo", confira se uma destas ferramentas resolve:
   * "o que temos a receber/pagar hoje, esta semana": valores_do_periodo.
@@ -611,4 +621,4 @@ INSTRUCOES = """- O QUE VOCÊ TAMBÉM FAZ (23/12). Antes de dizer "não consigo"
     FÊ ou LUCAS, quem responde pelo caso). Não invente prazo: sem prazo dito, deixe sem e avise. Você não apaga cartão.
 - EASYJUR SEM COTA: agenda e prazos vêm da última cópia, com aviso. Diga a data da cópia. O que só o EasyJur tem fica para
   quando a cota voltar: ofereça um lembrete, não peça para ele "tentar depois".
-"""
+""" + app_tela.INSTRUCOES

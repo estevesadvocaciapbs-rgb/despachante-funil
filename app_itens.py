@@ -88,12 +88,14 @@ def itens_da_planilha(p):
     return {"agenda": agenda, "publicacao": pubs, "protocolo": prots, "parado": par}
 
 
-def respostas(zaia, antigos):
-    """Clientes com etiqueta PENDÊNCIA. antigos: {(advogado, chave): dados}, para não reler conversa parada."""
+def respostas(zaia, antigos, so=None):
+    """Clientes com etiqueta PENDÊNCIA (so = só os deste advogado). antigos: {(advogado, chave): dados}, para não reler conversa parada."""
     from copia_zaia import mascarar_cpf
     from pendencias_rede import EQUIPE, FINAIS, _digitos
     saida, lidas = [], 0
     for etiqueta, adv in ETIQUETAS.items():
+        if so and adv != so:
+            continue
         r = zaia.chamar("listar_contatos", etiqueta=etiqueta, limit=100) or {}
         for c in r.get("contatos") or []:
             tel = _digitos(c.get("phone"))
@@ -140,20 +142,20 @@ def parcelas(ej, hoje):
             for x in linhas if x["atraso"] > 0]
 
 
-def trocar(banco, tipo, linhas, agora):
-    """Regrava o tipo inteiro: primeiro grava os atuais, depois apaga o que não veio nesta rodada."""
+def trocar(banco, tipo, linhas, agora, so=None):
+    """Regrava o tipo inteiro (ou só o de um advogado): primeiro grava os atuais, depois apaga o que não veio nesta rodada."""
     marca = agora.astimezone(timezone.utc).isoformat()
     unicas = {(l["advogado"], l["chave"]): dict(l, atualizado_em=marca) for l in linhas}
     lista = list(unicas.values())
     for i in range(0, len(lista), LOTE):
         banco._req("POST", "app_itens?on_conflict=advogado,tipo,chave", lista[i:i + LOTE],
                    {"Prefer": "resolution=merge-duplicates,return=minimal"})
-    banco._req("DELETE", f"app_itens?tipo=eq.{tipo}&atualizado_em=lt.{urllib.parse.quote(marca)}", None,
+    banco._req("DELETE", f"app_itens?tipo=eq.{tipo}{f'&advogado=eq.{so}' if so else ''}&atualizado_em=lt.{urllib.parse.quote(marca)}", None,
                {"Prefer": "return=minimal"})
     return len(lista)
 
 
-def rodada(banco, ponte=None, zaia=None, agora=None):
+def rodada(banco, ponte=None, zaia=None, agora=None, so=None):
     agora = agora or datetime.now(timezone.utc)
     falhas = 0
     if ponte:
@@ -170,8 +172,8 @@ def rodada(banco, ponte=None, zaia=None, agora=None):
     if zaia:
         try:
             velhos = banco._req("GET", "app_itens?select=advogado,chave,dados&tipo=eq.resposta") or []
-            linhas, lidas = respostas(zaia, {(v["advogado"], v["chave"]): v["dados"] for v in velhos})
-            _log(f"clientes a responder: {trocar(banco, 'resposta', linhas, agora)} ({lidas} conversa(s) lida(s))")
+            linhas, lidas = respostas(zaia, {(v["advogado"], v["chave"]): v["dados"] for v in velhos}, so)
+            _log(f"clientes a responder: {trocar(banco, 'resposta', linhas, agora, so)} ({lidas} conversa(s) lida(s))")
         except Exception as erro:  # noqa: BLE001
             falhas += 1
             _log(f"Za.Ia falhou: {type(erro).__name__}: {str(erro)[:150]}")
