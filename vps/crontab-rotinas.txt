@@ -34,3 +34,8 @@
 */5 * * * * /home/escritorio/actions-runner/vigia.sh
 # Acompanhamento de caso (de 20 em 20 min, 8h às 20h de Belém; estava só no cron do VPS, posto à mão)
 */20 11-23 * * * /home/escritorio/despachante/rotina.sh acompanha acompanha_caso.py
+# Rotinas do despachante: aplicativo do advogado (23/12). Telas: 7h-21h de Belém, a cada 30 min; notificação: a cada 5 min
+7,37 10-23 * * * /home/escritorio/despachante/rotina.sh app-itens app_itens.py
+*/5 * * * * /home/escritorio/despachante/rotina.sh app-push app_push.py
+# Rotinas do despachante: parcelas atrasadas no aplicativo, só para o Dr. Lucas (segunda, 7h20 de Belém)
+20 10 * * 1 /home/escritorio/despachante/rotina.sh app-parcelas app_itens.py --parcelas

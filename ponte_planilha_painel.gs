@@ -466,6 +466,32 @@ function painelGravarControladoria(parte, colunas, linhas) {
   return { ok: true, parte: parte, linhas: linhas.length };
 }
 
+/**
+ * Ação "app_ler" do doPost (23/12/2026): o que o aplicativo do advogado mostra (app_itens.py, no VPS). Só leitura.
+ * donos: id do cliente -> id do advogado do item de agenda mais recente, para saber de quem é o cliente parado.
+ */
+function painelAppLer() {
+  function txt(o) {
+    var r = {};
+    Object.keys(o).forEach(function (k) { var v = o[k]; r[k] = v instanceof Date ? pDia(v) : v == null ? '' : v; });
+    return r;
+  }
+  function ler(nome) { return pLerTabela(nome).map(txt); }
+  var donos = {}, quando = {};
+  ler('_agenda_easyjur').concat(ler('_abertos_easyjur')).forEach(function (a) {
+    var k = String(a['id_cliente'] || ''), d = String(a['conclusao'] || a['data'] || ''), adv = String(a['id_advogado'] || '');
+    if (k && adv && (!quando[k] || d > quando[k])) { quando[k] = d; donos[k] = adv; }
+  });
+  var parados = ler('Clientes parados').map(function (l) {
+    return { id: String(l['id_cliente'] || ''), cliente: l['cliente (EasyJur)'], area: l['área'],
+      ultima: l['última ação do escritório'], dias: l['dias sem ação'], situacao: l['situação'],
+      proximo: l['próximo item em aberto'] };
+  });
+  return { ok: true, prazos: ler('_prazos_easyjur'), abertos: ler('_abertos_easyjur'), publicacoes: ler('_ctrl_publicacoes'),
+    protocolo: ler('_ctrl_protocolo'), parados: parados, donos: donos,
+    easyjur_em: PropertiesService.getScriptProperties().getProperty('PAINEL_EASYJUR_EM') || '' };
+}
+
 // ------------------------------------------------------------------ abas montadas pelo script
 
 function pEscrever(nome, cab, linhas, formatos) {

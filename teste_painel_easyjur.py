@@ -77,7 +77,7 @@ assert sorted((c["id_pessoa"], c["processos"]) for c in cl) == [("900", 2), ("90
 assert gravado["painel_easyjur"]["prazos"] == pz
 ex = gravado["painel_easyjur"]["extras"]
 assert [a["id"] for a in ex["agenda"]] == [7] and ex["agenda"][0]["fatal"] == "2026-11-10", ex["agenda"]
-assert [a["id"] for a in ex["abertos"]] == [9] and ex["abertos"][0]["fatal"] == "2026-12-20", ex["abertos"]
+assert [a["id"] for a in ex["abertos"]] == [9, 10] and ex["abertos"][1]["id_cliente"] == "" and ex["abertos"][0]["fatal"] == "2026-12-20", ex["abertos"]
 assert ex["equipe"] == [{"id": 11, "nome": "Adv Teste", "email": "adv@exemplo.com", "tipo": "advogado"}]
 assert ex["receitas"][0]["valor"] == 2900 and ex["receitas"][0]["plano"].startswith("1.1.01")
 assert [(r["id"], r["grupo"], r["recebedor"], r["id_receita"]) for r in ex["repasses"]] == [(60, "associados", "Adv Teste", 50)]

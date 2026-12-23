@@ -101,10 +101,15 @@ def agenda_aberta(ej):
     """Itens em aberto na agenda (16/12): dizem se o cliente tem algo marcado e, portanto, não está parado."""
     lista = []
     for a in _todas(ej, "list_agenda", status="A"):
-        if (a.get("tipo") or "") in FORA_TIMESHEET or not a.get("cliente"):
+        if (a.get("tipo") or "") in FORA_TIMESHEET:
             continue
+        # 23/12: advogado, cliente, processo, descrição e hora, para a agenda do aplicativo (mesma chamada de antes).
+        # Sem cliente também entra; a conta de "clientes parados" ignora as linhas sem id_cliente.
         lista.append({"id": a.get("id"), "tipo": a.get("tipo") or "", "id_cliente": a.get("cliente") or "",
-                      "data": a.get("data") or "", "fatal": a.get("data_fim") or a.get("data") or ""})
+                      "data": a.get("data") or "", "fatal": a.get("data_fim") or a.get("data") or "",
+                      "id_advogado": a.get("id_advogado") or "", "advogado": _texto(a.get("advogado")),
+                      "nome_cliente": _texto(a.get("nome_cliente")), "processo": a.get("processo") or "",
+                      "descricao": _texto(a.get("descricao"))[:300], "hora_inicio": a.get("hora_inicio") or ""})
     return lista
 
 
