@@ -37,8 +37,8 @@
 # Rotinas do despachante: aplicativo do advogado (23/12). Telas: 7h-21h de Belém, a cada 30 min; notificação: a cada 5 min
 7,37 10-23 * * * /home/escritorio/despachante/rotina.sh app-itens app_itens.py
 */5 * * * * /home/escritorio/despachante/rotina.sh app-push app_push.py
-# Rotinas do despachante: parcelas atrasadas no aplicativo, só para o Dr. Lucas (segunda, 7h20 de Belém)
-20 10 * * 1 /home/escritorio/despachante/rotina.sh app-parcelas app_itens.py --parcelas
+# Rotinas do despachante: parcelas em aberto e o advogado de cada receita (21h20 de Belém; ~20 chamadas ao EasyJur; sem Claude)
+20 0 * * * /home/escritorio/despachante/rotina.sh financeiro-advogado financeiro_advogado.py
 # Rotinas do despachante: áudio de atendimento presencial vira texto (dias úteis 10h e 15h de Belém, antes do Redator; sem Claude)
 0 13,18 * * 1-5 /home/escritorio/despachante/rotina.sh transcrever-atendimentos transcrever_atendimentos.py
 # Rotinas do despachante: painel Criador de peças (dias úteis, 7h-19h de Belém, a cada 30 min; sem Claude)

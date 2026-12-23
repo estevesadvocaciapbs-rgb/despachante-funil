@@ -4,8 +4,8 @@ Roda no cron do VPS (rotina.sh app-itens app_itens.py). Troca o retrato inteiro 
 - agenda, publicacao, protocolo e parado: lidos da planilha do painel pela Ponte (ação "app_ler"). NÃO chama o EasyJur:
   a planilha já é abastecida por painel_easyjur.py e controladoria_painel.py. Sem dono conhecido, vai para o Dr. Lucas.
 - resposta: contatos com a etiqueta PENDÊNCIA de cada advogado na Za.Ia. Só relê a conversa que mudou.
-- parcela (--parcelas, segunda-feira cedo): atrasadas do EasyJur, SÓ para o Dr. Lucas. O aplicativo mostra; nada é
-  enviado a cliente.
+- financeiro: a parte de cada advogado (financeiro_advogado.py). parcela: todas as atrasadas, SÓ para o Dr. Lucas, da
+  mesma leitura noturna. O aplicativo mostra; nada é enviado a cliente.
 - concluido, e o que falta nas outras listas (vencidos antigos, prova na pasta, pasta do cliente): do que o painel_dados.py
   já copiou para app_painel. Assim a controladoria de cada um sai do mesmo lugar que a do gestor.
 - fonte: de quando são os dados do EasyJur, para o aplicativo avisar quando estiverem velhos.
@@ -16,7 +16,7 @@ import os
 import re
 import sys
 import urllib.parse
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from distribuicoes import ADVOGADOS
 
@@ -188,14 +188,20 @@ def situacao_conversa(msgs, mascarar):
             "respondido": ult < len(msgs) - 1}
 
 
-def parcelas(ej, hoje):
-    import recebimentos as r
-    todas = r.receitas_em_aberto(ej, hoje - timedelta(days=1))
-    linhas = r.linhas(ej, list(todas.values()), r.advogado_por_receita(ej, hoje - timedelta(days=1)), hoje)
-    return [_item(GESTOR, "parcela", x["id"], {"cliente": x["cliente"], "valor": x["valor"], "parcela": x["parcela"],
-                                               "descricao": x["espec"], "advogado": x["advogado"], "atraso": x["atraso"],
-                                               "vencimento": x["venc"].isoformat()}, _quando(x["venc"].isoformat()))
-            for x in linhas if x["atraso"] > 0]
+def do_financeiro(banco, painel, donos_cliente, agora):
+    """A aba Financeiro de cada advogado e as parcelas atrasadas do escritório (gestor)."""
+    import financeiro_advogado as fa
+    hoje, abertas = agora.astimezone(BRT).date(), banco.ler_estado(fa.ESTADO) or {}
+    por_adv = fa.montar(painel, donos_cliente, abertas, hoje)
+    n = trocar(banco, "financeiro", [_item(a, "financeiro", "resumo", d) for a, d in por_adv.items()], agora)
+    if abertas.get("em"):
+        donos = abertas.get("donos") or {}
+        trocar(banco, "parcela", [_item(GESTOR, "parcela", x["id"], {
+            "cliente": x["cliente"], "valor": x["valor"], "parcela": x["parcela"], "descricao": x["descricao"],
+            "advogado": donos.get(str(x["id"]), ""), "atraso": (hoje - date.fromisoformat(x["dia"])).days, "vencimento": x["dia"]},
+            _quando(x["dia"])) for x in abertas["abertas"] if x["dia"] and x["dia"] < hoje.isoformat()], agora)
+        trocar(banco, "fonte_parcela", [_item(GESTOR, "fonte_parcela", "easyjur", {"em": abertas["em"]})], agora)
+    return n
 
 
 def trocar(banco, tipo, linhas, agora, so=None):
@@ -218,7 +224,7 @@ def rodada(banco, ponte=None, zaia=None, agora=None, so=None):
         try:
             p = ponte("app_ler")
             tipos, tirados = itens_da_planilha(p), banco.ler_estado(RETIRADOS) or {}
-            painel = {l["parte"]: l["dados"] for l in banco._req("GET", "app_painel?select=parte,dados&parte=in.(prazos,parados,ctrl)") or []}
+            painel = {l["parte"]: l["dados"] for l in banco._req("GET", "app_painel?select=parte,dados&parte=in.(prazos,parados,ctrl,financeiro,rentab,rendCaso)") or []}
             if painel:
                 tipos = com_painel(tipos, p, painel)
             tipos["parado"] = [l for l in tipos["parado"] if not fora(tirados, l["chave"], l["dados"]["ultima"], agora)]
@@ -227,6 +233,8 @@ def rodada(banco, ponte=None, zaia=None, agora=None, so=None):
                                     "completa": any("id_advogado" in x for x in p.get("abertos") or [])})
                                     for a in TODOS], agora)
             _log("planilha: " + ", ".join(f"{n} {t}" for t, n in conta.items()))
+            if painel.get("financeiro"):
+                _log(f"financeiro: {do_financeiro(banco, painel, p.get('donos') or {}, agora)} advogado(s)")
         except Exception as erro:  # noqa: BLE001 — uma fonte fora não derruba a outra
             falhas += 1
             _log(f"planilha falhou: {type(erro).__name__}: {str(erro)[:150]}")
@@ -247,13 +255,6 @@ def main(argv):
     from conversas_dia import ponte_padrao
     if not banco.disponivel():
         _log("banco não configurado; nada a fazer")
-        return 0
-    if "--parcelas" in argv:
-        ej = despachante.MCP(despachante.EASYJUR_URL, os.environ.get("EASYJUR_TOKEN"), "EasyJur")
-        agora = datetime.now(timezone.utc)
-        n = trocar(banco, "parcela", parcelas(ej, agora.astimezone(BRT).date()), agora)
-        trocar(banco, "fonte_parcela", [_item(GESTOR, "fonte_parcela", "easyjur", {"em": agora.isoformat()})], agora)
-        _log(f"parcelas atrasadas: {n}")
         return 0
     zaia = despachante.MCP(despachante.ZAIA_URL, os.environ.get("ZAIA_TOKEN"), "Za.Ia")
     import painel_dados  # números da Gestão; vem antes porque as listas de cada um usam parte deles. Falha aqui não para o resto

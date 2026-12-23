@@ -577,12 +577,14 @@ function painelLer(parte) {
     ctrl[p] = pSiteAba(pl, '_ctrl_' + p).map(function (l) { return l.map(function (c) { return String(pSiteTexto(c)); }); });
   });
   pSiteAba(pl, '_ctrl_em').forEach(function (l) { ctrl.em[String(l[0])] = String(pSiteTexto(l[1], 'yyyy-MM-dd HH:mm')); });
-  // Financeiro (23/12): receitas pagas (dia, id do cliente, valor, plano) e repasses (dia, valor, grupo, quem recebe, situação)
+  // Financeiro (23/12): receitas pagas (dia, id do cliente, valor, plano) e repasses (dia, valor, grupo, quem recebe, situação,
+  // id do cliente, id da receita); a receita leva o id no fim. Colunas novas sempre no fim: o painel lê pela posição
   var financeiro = { em: PropertiesService.getScriptProperties().getProperty('PAINEL_EASYJUR_EM') || '',
     receitas: pLerTabela('_receitas_easyjur').map(function (r) {
-      return [String(pSiteTexto(r['pagamento'])).slice(0, 10), String(r['id_cliente'] || ''), Number(r['valor']) || 0, String(r['plano'] || '')]; }),
+      return [String(pSiteTexto(r['pagamento'])).slice(0, 10), String(r['id_cliente'] || ''), Number(r['valor']) || 0, String(r['plano'] || ''), String(r['id'] || '')]; }),
     repasses: pLerTabela('_repasses_easyjur').map(function (r) {
-      return [String(pSiteTexto(r['data'])).slice(0, 10), Number(r['valor']) || 0, String(r['grupo'] || ''), String(r['recebedor'] || ''), String(r['status'] || '')]; }) };
+      return [String(pSiteTexto(r['data'])).slice(0, 10), Number(r['valor']) || 0, String(r['grupo'] || ''), String(r['recebedor'] || ''), String(r['status'] || ''),
+        String(r['id_cliente'] || ''), String(r['id_receita'] || '')]; }) };
   return { ok: true, dados: {
     financeiro: financeiro, arquivos: arquivos, prazos: prazos, parados: parados, conversas: conversas, equipe: equipe,
     timesheet: timesheet, valorHora: valorHora, rentab: rentab, rendAdv: rendAdv, rendCaso: rendCaso,
