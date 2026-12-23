@@ -448,6 +448,11 @@ class MCP:
         if res.get("isError"):
             motivo = "".join(c.get("text", "") for c in res.get("content", []) if c.get("type") == "text")
             motivo = re.sub(r"\s+", " ", motivo)[:400]
+            if self.nome.startswith("EasyJur") and re.search(r"QUOTA_MENSAL_ESGOTADA|Quota mensal esgotada", motivo):
+                # 22/12: a cota esgotada passou a vir dentro da resposta (HTTP 200), não mais como HTTP 429. Virava erro
+                # comum e derrubava a rodada inteira na oferta de horário (357 rodadas no dia)
+                _pausar_easyjur_429()
+                raise OrcamentoEasyJur("cota mensal da API do EasyJur esgotada")
             raise RuntimeError(f"{self.nome}.{ferramenta}: a ferramenta devolveu erro — {motivo}")
         texto = "".join(c.get("text", "") for c in res.get("content", []) if c.get("type") == "text")
         try:

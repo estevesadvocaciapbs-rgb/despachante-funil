@@ -69,5 +69,28 @@ antes = chamadas.count("get_pessoa")
 ej.chamar("get_pessoa", pessoa_id=1)
 confere("EASYJUR_CACHE=0 desliga o cache", chamadas.count("get_pessoa") == antes + 1)
 
+# 22/12: cota esgotada dentro da resposta da ferramenta vira pausa (OrcamentoEasyJur), não erro comum
+import despachante as _d
+_m = _d.MCP.__new__(_d.MCP)
+_m.nome, _m.quebrado, _m._id = "EasyJur", False, lambda: 1
+_txt = "Error calling tool 'e_feriado': HTTP error 429: Too Many Requests - {'errors': [{'message': 'Quota mensal esgotada (20001/20000).', 'code': 'QUOTA_MENSAL_ESGOTADA'}]}"
+_m._post = lambda corpo: {"result": {"isError": True, "content": [{"type": "text", "text": _txt}]}}
+_d.ESTADO_EJ["pausado_ate"] = None
+try:
+    _m._chamar_uma_vez("e_feriado", {})
+    raise AssertionError("devia parar")
+except _d.OrcamentoEasyJur:
+    pass
+assert _d.ESTADO_EJ["pausado_ate"], "sem pausa"
+_d.ESTADO_EJ["pausado_ate"] = None
+_txt = "processo não encontrado"
+try:
+    _m._chamar_uma_vez("get_processo", {})
+    raise AssertionError("devia dar erro")
+except RuntimeError:
+    pass
+assert _d.ESTADO_EJ["pausado_ate"] is None, "erro comum não pausa"
+print("ok — cota esgotada na resposta")
+
 print("\n" + ("TUDO OK" if not falhas else f"{len(falhas)} FALHA(S)"))
 sys.exit(1 if falhas else 0)
