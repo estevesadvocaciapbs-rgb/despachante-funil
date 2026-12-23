@@ -4,8 +4,14 @@
   2,
   3
  ],
- "enviada_em": "2026-12-04T11:05:35Z",
- "respostas": [],
- "rodada": 2,
- "atualizado_em": "2026-12-07T06:39:58Z"
+ "enviada_em": "2026-12-23T12:06:03Z",
+ "respostas": [
+  {
+   "bloco": 1,
+   "quando": "2026-12-23T12:15:00.000Z",
+   "texto": "1 ok"
+  }
+ ],
+ "rodada": 3,
+ "atualizado_em": "2026-12-23T12:16:14Z"
 }
