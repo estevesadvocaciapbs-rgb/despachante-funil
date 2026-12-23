@@ -585,13 +585,14 @@ document.addEventListener('toggle',function(e){ if(e.target.dataset&&e.target.da
 /* ================= Financeiro (23/12): o que já entrou, repasses e quem está pagando. A receber: parcelas atrasadas do aplicativo ================= */
 function finPago(r){ return /^(p|pag)/i.test(String(r[4]||'')); }
 function financeiro(){
-  var X=D.financeiro||{receitas:[],repasses:[]}, hon=X.receitas.filter(function(r){return /^1\.1/.test(r[3]);}), outras=X.receitas.filter(function(r){return !/^1\.1/.test(r[3]);});
+  var X=D.financeiro||{receitas:[],repasses:[]}, hon=X.receitas.filter(function(r){return /^1\./.test(r[3]);}), outras=X.receitas.filter(function(r){return !/^1\./.test(r[3]);});
   if(!X.receitas.length) return '<div class="vazio">Os recebimentos ainda não chegaram ao aplicativo.</div>';
   var h=hojeISO(), mes=h.slice(0,7), meses=[], y=Number(h.slice(0,4)), m=Number(h.slice(5,7));
   for(var i=11;i>=0;i--){ var d=new Date(Date.UTC(y,m-1-i,1)); meses.push(d.toISOString().slice(0,7)); }
   var rep=X.repasses.filter(finPago), noMes=function(L,k,c){return soma(L.filter(function(r){return String(r[0]).slice(0,7)===k;}),function(r){return r[c];});};
   var linhas=meses.map(function(k){return {k:k,e:noMes(hon,k,2),s:noMes(rep,k,1)};}), tot=soma(linhas,function(l){return l.e;}), totR=soma(linhas,function(l){return l.s;}), at=linhas[11];
   var ant=linhas.slice(5,11), media=soma(ant,function(l){return l.e;})/6;
+  var abertos=X.repasses.filter(function(r){return !finPago(r);}), vencRep=abertos.filter(function(r){return r[0]<h;});
   var ult={}, doze={}, de=diaISO(364); hon.forEach(function(r){ if(!ult[r[1]]||r[0]>ult[r[1]]) ult[r[1]]=r[0]; if(r[0]>=de) doze[r[1]]=(doze[r[1]]||0)+r[2]; });
   var pc=D.parcelas||[], deve={}; pc.forEach(function(p){ var k=norm(p.cliente); deve[k]=(deve[k]||0)+Number(p.valor||0); });
   var at_=(D.rendCaso||[]).filter(function(r){return r[RC.ativo]==='sim';}).map(function(r){ var u=ult[r[RC.id]]||'', dd=u?difDias(h,u):null, dv=deve[norm(r[RC.cli])]||0;
@@ -605,13 +606,13 @@ function financeiro(){
   var nm=function(k){return ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][Number(k.slice(5))-1]+'/'+k.slice(2,4);};
   return '<p class="nota" style="margin-top:0">Lançamentos do EasyJur lidos em '+esc(br(X.em))+(String(X.em||'').length>11?' às '+esc(String(X.em).slice(11,16)):'')+'. O que foi lançado depois ainda não aparece.</p>'+
     '<div class="grid kpis">'+kpi('Honorários recebidos em '+nm(mes),brl(at.e),'média de '+brl(media)+' nos 6 meses anteriores',{cor:'var(--good)'})+
-      kpi('Repasses pagos em '+nm(mes),brl(at.s),'sócios e associados',{cor:'var(--a2)'})+
+      kpi('Repasses pagos em '+nm(mes),brl(at.s),'em aberto: '+brl(soma(abertos,function(r){return r[1];}))+(vencRep.length?', sendo '+num(vencRep.length)+' já vencido(s)':''),{cor:'var(--a2)'})+
       kpi('Recebido em 12 meses',brl(tot),brl(tot-totR)+' depois dos repasses',{cor:'var(--a1)'})+
       kpi('Parcelas atrasadas',D.parcelasEm?brl(totP):'em janeiro',D.parcelasEm?num(pc.length)+' parcela(s)':'espera a cota do EasyJur renovar',{cor:'var(--crit)'})+'</div>'+
     '<div class="card" style="margin-top:16px"><h2>Recebido por mês</h2><p class="nota">Honorários que entraram e quanto deles foi repassado. Despesas do escritório ainda não estão aqui.</p>'+
       barrasPilha(linhas.map(function(l){var s=Math.min(l.s,l.e); return {xl:nm(l.k),vals:{'Fica no escritório':l.e-s,'Repasses':s}};}),[{nome:'Fica no escritório',cor:'var(--a1)'},{nome:'Repasses',cor:'var(--a2)'}],brl)+
       '<details class="ajuda" style="margin-top:12px"><summary>Ver os números de cada mês</summary>'+tabela('finMes',[{t:'mês'},{t:'recebido',num:1},{t:'repasses',num:1},{t:'fica',num:1}],linhas.slice().reverse().map(function(l){return {v:[l.k,l.e,l.s,l.e-l.s],h:[nm(l.k),brl(l.e),brl(l.s),brl(l.e-l.s)]};}))+
-      (outras.length?'<p class="nota">Fora dos honorários, entraram '+brl(soma(outras.filter(function(r){return r[0]>=de;}),function(r){return r[2];}))+' em 12 meses (reembolsos e valores de clientes).</p>':'')+'</details></div>'+
+      (outras.length?'<p class="nota">Fora dos honorários, entraram '+brl(soma(outras.filter(function(r){return r[0]>=de;}),function(r){return r[2];}))+' em 12 meses (alvarás e valores de clientes).</p>':'')+'</details></div>'+
     '<div class="card" style="margin-top:16px"><h2>Os '+num(ativos)+' clientes ativos</h2><p class="nota">Pelo último honorário recebido. Quem não pagou em 12 meses pode ser caso de êxito, que só paga no fim.'+(D.parcelasEm?'':' Quem está devendo aparece quando as parcelas em aberto chegarem, em janeiro.')+'</p>'+
       pilha(GR.map(function(g){return {k:g.t,v:g.g==='nada'?semReg:conta[g.g]||0,cor:g.cor};}))+
       '<div class="chips" style="margin-top:12px"><span class="chip'+(sel?'':' on')+'" data-fin="">Todos <b>'+num(at_.length)+'</b></span>'+GR.filter(function(g){return conta[g.g];}).map(function(g){return '<span class="chip'+(sel===g.g?' on':'')+'" data-fin="'+g.g+'">'+g.t+' <b>'+num(conta[g.g])+'</b></span>';}).join('')+'</div>'+

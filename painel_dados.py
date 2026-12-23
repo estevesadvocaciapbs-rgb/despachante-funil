@@ -22,7 +22,7 @@ def geral(d, hoje):
     f = d.get("financeiro") or {}
     por_mes = {}
     for r in f.get("receitas") or []:
-        if str(r[3]).startswith("1.1"):
+        if str(r[3]).startswith("1."):
             por_mes[str(r[0])[:7]] = por_mes.get(str(r[0])[:7], 0) + float(r[2] or 0)
     meses, m = [], hoje.replace(day=1)
     for _ in range(6):

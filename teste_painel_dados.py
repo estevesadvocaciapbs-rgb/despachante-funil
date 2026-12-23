@@ -21,7 +21,7 @@ D.update(arquivos=[], prazos=[], timesheet=[])
 try: p.rodada(b, ponte); raise SystemExit("devia recusar planilha vazia")
 except RuntimeError: assert b.linhas["prazos"] == [[3]]
 from datetime import date
-G = {"financeiro": {"em": "2026-12-16 10:00", "receitas": [["2026-12-02", "1", 100, "1.1 Honorários"], ["2026-12-03", "1", 50, "1.2 Reembolso"], ["2026-11-10", "2", 600, "1.1.1 Êxito"], ["2026-05-31", "2", 999, "1.1"]]},
+G = {"financeiro": {"em": "2026-12-16 10:00", "receitas": [["2026-12-02", "1", 100, "1.1 Honorários"], ["2026-12-03", "1", 50, "2.1.12 Alvará"], ["2026-11-10", "2", 600, "1.1.1 Êxito"], ["2026-05-31", "2", 999, "1.1"]]},
      "rendCaso": [["A", "1", "sim", 0, 0, 0, 0, "2026-12-20"], ["B", "2", "sim", 0, 0, 0, 0, "2026-11-10"], ["C", "3", "sim", 0, 0, 0, 0, ""]],
      "conversas": [["2026-12-22", "x", "Lead", 1], ["2026-12-22", "y", "Cliente", 1]],
      "ctrl": {"em": {"vencidos": "2026-12-17 15:01"}, "pecas": [["Cli", "Dr. Lucas", "e", "decisao", "m", "q", 3], ["Cli2", "x", "e", "manual", "m", "q", 3]]}}
