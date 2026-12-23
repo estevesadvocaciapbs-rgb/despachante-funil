@@ -238,5 +238,50 @@ r = agenda_robo._gravar(NS(chamar=S.ej), "k1", ficha)
 c = chamadas("create_agenda")[-1]
 ok(c["tipo"] == "OUTROS" and "cliente" not in c and "Fulano Fictício" in c["descricao"] and "sem ligar" in r, f"agenda: {c} {r}")
 
+# 12. Trello: sem chave avisa; com chave, lê, propõe e só mexe com o sim
+import trello  # noqa: E402
+os.environ.pop("TRELLO_CHAVE", None)
+ok("ainda não foi ligado" in usar("trello_cartoes", busca="x"), "trello sem chave")
+os.environ.update(TRELLO_CHAVE="kk", TRELLO_TOKEN="tt")
+pedidos = []
+
+
+class Resp(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        pass
+
+
+def abrir(req, timeout=0):
+    pedidos.append(req)
+    import json
+    return Resp(json.dumps([{"id": "L1", "name": "CÍVEL", "cards": [{"id": "c1", "name": "JOÃO FICTÍCIO (LUCAS)", "desc":
+                "Telefone: 5594900005555", "due": "2027-02-02T21:00:00.000Z", "shortUrl": "u"}]}, {"id": "L2", "name": "REVISÃO",
+                "cards": []}] if req.get_method() == "GET" else {"id": "novo", "shortUrl": "https://t/x"}).encode())
+
+
+trello.urllib.request.urlopen = abrir
+r = usar("trello_cartoes", busca="joao")
+ok(r[0]["cartao_id"] == "c1" and r[0]["prazo"] == "02/02/2027" and TEL not in str(r), f"trello: {r}")
+ok("tt" not in pedidos[0].full_url.split("?")[1] and "kk" in pedidos[0].get_header("Authorization"), "chave no endereço")
+ok("CÍVEL" in usar("trello_cartoes", busca="ninguem"), "sem cartão, não listou as listas")
+recusa(lambda: plano(tipo="cartao_trello", o_que="criar", titulo="A", lista="nada"), "diga a lista", "lista inventada")
+recusa(lambda: plano(tipo="cartao_trello", o_que="mover", cartao_id="zz", lista="REVISÃO"), "desconhecido", "cartão inventado")
+a, d = plano(tipo="cartao_trello", o_que="criar", titulo="JOÃO FICTÍCIO (23/12) (LUCAS)", lista="civel", prazo="02/02/2027")
+ok("Já existe cartão parecido" in d and "CÍVEL" in d, f"cartão repetido sem aviso: {d}")
+b, d = plano(tipo="cartao_trello", o_que="mover", cartao_id="c1", lista="revisao")
+ok("de *CÍVEL* para *REVISÃO*" in d and all(p.get_method() == "GET" for p in pedidos), "mexeu antes do sim")
+r = s.executar_acao(S, a, "lucas", 1, 1)
+corpo = __import__("json").loads(pedidos[-1].data)
+ok(pedidos[-1].get_method() == "POST" and corpo["idList"] == "L1" and corpo["due"] == "2027-02-02T21:00:00Z" and "https://t/x" in r,
+   f"criar: {corpo} {r}")
+s.executar_acao(S, b, "lucas", 1, 1)
+ok(pedidos[-1].get_method() == "PUT" and b'"L2"' in pedidos[-1].data, "não moveu")
+a, d = plano(tipo="cartao_trello", o_que="comentar", cartao_id="c1", texto="Falta o RG")
+s.executar_acao(S, a, "lucas", 1, 1)
+ok(pedidos[-1].full_url.endswith("/cards/c1/actions/comments"), "não comentou")
+
 print("funções novas do Secretário:", "ok" if not erros else f"{len(erros)} falha(s)")
 raise SystemExit(bool(erros))

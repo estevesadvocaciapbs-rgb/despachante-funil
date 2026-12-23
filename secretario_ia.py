@@ -1815,7 +1815,7 @@ ACAO = {"type": "object", "additionalProperties": False, "required": ["tipo"], "
     # atualizar_processo (capa do processo no EasyJur)
     "fase": {"type": "string", "enum": list(FASES_PROCESSO)}, "arquivar": B, "nota": S, "encerramento": S,
     # prazo (agenda_id) e publicacao (item do resumo ou processo_numero): controladoria sem códigos (04/12)
-    "o_que": {"type": "string", "enum": list(O_QUE_PRAZO + O_QUE_PUB + sx.O_QUE_TAREFA)}, "item": S, "processo_numero": S,
+    "o_que": {"type": "string", "enum": list(O_QUE_PRAZO + O_QUE_PUB + sx.O_QUE_TAREFA + sx.O_QUE_TRELLO)}, "item": S, "processo_numero": S,
     "workflow": {"type": "string", "enum": list(_WF_NOMES)}, "fatal": S, "interno": S,
     # cadastrar_pessoa (EasyJur)
     "fisica_juridica": {"type": "string", "enum": ["F", "J"]}, "papel": {"type": "string", "enum": list(PAPEIS_PESSOA)},
@@ -1824,7 +1824,8 @@ ACAO = {"type": "object", "additionalProperties": False, "required": ["tipo"], "
     "contrato_lido": S, "criar_contrato": B,
     # funções de 23/12 (secretario_extra.py)
     "tarefa_id": S, "agendamento_id": S, "midia_ids": {"type": "array", "items": S, "maxItems": 10}, "pasta": S,
-    "area_pasta": {"type": "string", "enum": list(sx.AREAS_PASTA)}, "annie_item": I, "situacao": S, "resposta": S}}
+    "area_pasta": {"type": "string", "enum": list(sx.AREAS_PASTA)}, "annie_item": I, "situacao": S, "resposta": S,
+    "cartao_id": S, "lista": S}}
 
 FERRAMENTAS = [
     _ferramenta("buscar_contato", "Procura cliente/lead na Za.Ia por nome (ou parte). Devolve contato_id, nome, final do "

@@ -16,10 +16,12 @@ from datetime import datetime, timedelta, timezone
 
 import encaminhar_midia
 import financeiro_ia as fin
+import trello
 
 AREAS_PASTA = ("TRABALHISTA", "PREVIDENCIÁRIO", "CÍVEL", "FAMÍLIA", "CRIMINAL")
-TIPOS = ("atualizar_tarefa", "cancelar_programada", "guardar_documentos", "regra_annie")
+TIPOS = ("atualizar_tarefa", "cancelar_programada", "guardar_documentos", "regra_annie", "cartao_trello")
 O_QUE_TAREFA = ("concluir", "mudar")
+O_QUE_TRELLO = ("criar", "mover", "comentar")   # e "mudar", que já está acima
 MAX_LEITURAS_DIA = 40
 MAX_TEXTO = 9000
 WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -277,6 +279,33 @@ def aprendizados_da_annie(s, adv, a):
         or "não há lista de aprendizados dos últimos 3 dias"
 
 
+def _quadro():
+    """[(lista, cartão)] do Trello; guarda os cartões vistos, para a ação só aceitar cartão que existe."""
+    sec, vistos, ls = _sec(), {}, trello.listas()
+    pares = [(l["name"], c) for l in ls for c in l.get("cards") or []]
+    for nome, c in pares:
+        vistos[c["id"]] = {"nome": c["name"], "lista": nome}
+    sec._estado.setdefault("trello", {}).update(vistos)
+    return {l["name"]: l["id"] for l in ls}, pares
+
+
+def trello_cartoes(s, adv, a):
+    sec = _sec()
+    if not trello.configurado():
+        return "o Trello ainda não foi ligado; diga isso em uma linha e ofereça tarefa na agenda ou na Za.Ia"
+    listas, pares = _quadro()
+    busca, lista = sec.norm(a.get("busca") or "").split(), sec.norm(a.get("lista") or "")
+    achados = [(l, c) for l, c in pares if (not lista or sec.norm(l) == lista)
+               and all(p in sec.norm(c["name"] + " " + (c.get("desc") or "")) for p in busca)]
+    if not achados:
+        return "nenhum cartão com esse filtro. Listas do quadro: " + ", ".join(listas)
+    detalhe = 900 if len(achados) <= 3 else 0
+    saida = [{"cartao_id": c["id"], "cartao": sec.mascarar(c["name"])[:140], "lista": l,
+              "prazo": f"{sec.ler_iso(c['due']).astimezone(sec.BRT):%d/%m/%Y}" if c.get("due") else "", "link": c.get("shortUrl"),
+              **({"descricao": sec.mascarar(c.get("desc") or "")[:detalhe]} if detalhe else {})} for l, c in achados[:50]]
+    return saida + ([{"aviso": f"mostro 50 de {len(achados)} cartões"}] if len(achados) > 50 else [])
+
+
 # ------------------------------------------------------------------ quando a busca comum não resolve
 def contato_parecido(s, busca):
     """Nome completo não achado na Za.Ia: telefone do cadastro do EasyJur e, depois, contatos com o mesmo primeiro nome."""
@@ -365,6 +394,8 @@ def validar(s, acao, adv):
             destino = {"id": "", "caminho": f"Processos › {acao['area_pasta']} › {nome}", "criar": True}
         acao["_destino"], acao["_nome"], acao["_midias"] = destino, nome, [
             {k: m[k] for k in ("tel", "t", "tipo")} for m in midias]
+    elif t == "cartao_trello":
+        _validar_cartao(acao)
     elif t == "regra_annie":
         if adv != "lucas":
             raise ValueError("só o Dr. Lucas aprova regra da Annie; mande um recado a ele")
@@ -380,6 +411,74 @@ def validar(s, acao, adv):
                 raise ValueError("a regra não pode levar telefone nem CPF")
 
 
+def _validar_cartao(acao):
+    sec, o = _sec(), acao.get("o_que")
+    if o not in O_QUE_TRELLO + ("mudar",):
+        raise ValueError("o_que deve ser criar, mover, comentar ou mudar")
+    listas, pares = _quadro()
+    if o in ("criar", "mover"):
+        lista = next((n for n in listas if sec.norm(n) == sec.norm(acao.get("lista") or "")), None)
+        if not lista:
+            raise ValueError("diga a lista do quadro: " + ", ".join(listas))
+        acao["lista"], acao["_lista_id"] = lista, listas[lista]
+    if o == "criar":
+        if not (acao.get("titulo") or "").strip():
+            raise ValueError("cartão sem título")
+        nome = [p for p in re.findall(r"[^\W\d_]+", sec.norm(acao["titulo"])) if len(p) > 2][:2]
+        acao["_parecidos"] = [f"{c['name'][:80]} ({l})" for l, c in pares
+                              if len(nome) == 2 and all(p in sec.norm(c["name"]).split() for p in nome)][:3]
+    else:
+        visto = {c["id"]: (l, c) for l, c in pares}.get(acao.get("cartao_id"))
+        if not visto:
+            raise ValueError("cartao_id desconhecido: ache o cartão com trello_cartoes")
+        acao["_cartao"], acao["_de"] = visto[1]["name"], visto[0]
+    if o == "comentar" and not (acao.get("texto") or "").strip():
+        raise ValueError("comentário sem texto")
+    if o == "mudar" and not any(acao.get(k) for k in ("titulo", "descricao", "prazo")):
+        raise ValueError("diga o que mudar: titulo, descricao ou prazo")
+    if acao.get("prazo"):
+        _prazo_iso(acao["prazo"])
+
+
+def _prazo_iso(p):
+    sec = _sec()
+    return sec.iso(sec._quando(p if "T" in p else sec._data_iso(p) + "T18:00"))
+
+
+def _descrever_cartao(acao):
+    o = acao["o_que"]
+    dados = "".join(f"\n   • {rot}: {acao[k]}" for k, rot in (("titulo", "Título"), ("descricao", "Descrição"),
+                                                              ("prazo", "Prazo")) if acao.get(k))
+    if o == "criar":
+        return (f"Criar cartão no Trello, lista *{acao['lista']}*:{dados}" + ("" if acao.get("prazo") else "\n   • Sem prazo")
+                + ("\n   ⚠️ Já existe cartão parecido: " + "; ".join(acao["_parecidos"]) if acao.get("_parecidos") else ""))
+    alvo = f"o cartão do Trello \"{acao['_cartao']}\""
+    if o == "mover":
+        return f"Mover {alvo} de *{acao['_de']}* para *{acao['lista']}*"
+    if o == "comentar":
+        return f"Comentar n{alvo}:\n   _\"{acao['texto']}\"_"
+    return f"Mudar {alvo}:{dados}" + ("\n   • A descrição atual é substituída" if acao.get("descricao") else "")
+
+
+def _executar_cartao(acao):
+    o = acao["o_que"]
+    if o == "criar":
+        c = trello.criar(acao["_lista_id"], acao["titulo"].strip(), acao.get("descricao") or "",
+                         _prazo_iso(acao["prazo"]) if acao.get("prazo") else None)
+        return f"cartão criado no Trello, em {acao['lista']}: {c.get('shortUrl') or ''}".rstrip(": ")
+    if o == "mover":
+        trello.mudar(acao["cartao_id"], idList=acao["_lista_id"])
+        return f"cartão movido para {acao['lista']}"
+    if o == "comentar":
+        trello.comentar(acao["cartao_id"], acao["texto"].strip())
+        return "comentário posto no cartão"
+    campos = {api: acao[k] for k, api in (("titulo", "name"), ("descricao", "desc")) if acao.get(k)}
+    if acao.get("prazo"):
+        campos["due"] = _prazo_iso(acao["prazo"])
+    trello.mudar(acao["cartao_id"], **campos)
+    return "cartão do Trello atualizado"
+
+
 def descrever(acao, adv):
     sec, t = _sec(), acao["tipo"]
     if t == "atualizar_tarefa":
@@ -389,6 +488,8 @@ def descrever(acao, adv):
         mud = [f"{rot}: {acao[k]}" for k, rot in (("titulo", "título"), ("descricao", "descrição"), ("prazo", "prazo"),
                                                ("responsavel", "responsável")) if acao.get(k)]
         return f"Mudar a tarefa da Za.Ia \"{titulo}\":" + "".join(f"\n   • {m}" for m in mud)
+    if t == "cartao_trello":
+        return _descrever_cartao(acao)
     if t == "cancelar_programada":
         x = acao.get("_msg") or {}
         return f"Cancelar a mensagem programada para *{x.get('nome') or 'o contato'}*:\n   _\"{x.get('texto', '')}\"_"
@@ -413,6 +514,8 @@ def executar(s, acao, adv):
             campos["responsavelId"] = sec.EQUIPE_ZAIA[acao["responsavel"]]
         s.zaia.chamar("atualizar_tarefa", tarefaId=acao["tarefa_id"], campos=campos)
         return "tarefa atualizada na Za.Ia"
+    if t == "cartao_trello":
+        return _executar_cartao(acao)
     if t == "cancelar_programada":
         s.zaia.chamar("cancelar_agendamento", agendamentoId=acao["agendamento_id"])
         return "mensagem programada cancelada"
@@ -453,7 +556,7 @@ CONSULTAS = {"valores_do_periodo": valores_do_periodo, "publicacoes": publicacoe
              "informacoes_do_escritorio": informacoes_do_escritorio, "tarefas_zaia": tarefas_zaia,
              "mensagens_programadas": mensagens_programadas, "assinaturas": assinaturas,
              "documentos_do_cliente": documentos_do_cliente, "ler_arquivo": ler_arquivo,
-             "aprendizados_da_annie": aprendizados_da_annie}
+             "aprendizados_da_annie": aprendizados_da_annie, "trello_cartoes": trello_cartoes}
 
 
 def ferramentas(f, S, B, quem):
@@ -478,12 +581,16 @@ def ferramentas(f, S, B, quem):
         f("ler_arquivo", "Lê PDF, foto ou Word (.docx) pelo midia_id e devolve o texto. Para contrato assinado que vai ser "
           "cadastrado, use ler_contrato.", {"midia_id": S}, ["midia_id"]),
         f("aprendizados_da_annie", "Regras sugeridas para a Annie que esperam aprovação (Dr. Lucas).", {}, []),
+        f("trello_cartoes", "Cartões do quadro DISTRIBUIÇÕES PENDENTES do Trello (casos a distribuir, em produção, em revisão e "
+          "distribuídos), com cartao_id. Filtra por nome (busca) ou por lista.", {"busca": S, "lista": S}, []),
     ]
 
 
 PLANO = ("; atualizar_tarefa(tarefa_id, o_que concluir|mudar, titulo?, descricao?, prazo?, responsavel?) [Za.Ia]; "
          "cancelar_programada(agendamento_id); guardar_documentos(midia_ids, contato_id ou cliente_nome_completo, pasta? (se "
-         "houver mais de uma), area_pasta? (só para criar pasta)); regra_annie(annie_item da lista, ou situacao + resposta). ")
+         "houver mais de uma), area_pasta? (só para criar pasta)); regra_annie(annie_item da lista, ou situacao + resposta); "
+         "cartao_trello(o_que criar|mover|comentar|mudar, cartao_id (menos em criar), lista (criar e mover), titulo?, "
+         "descricao?, prazo?, texto (comentar)). ")
 
 INSTRUCOES = """- O QUE VOCÊ TAMBÉM FAZ (23/12). Antes de dizer "não consigo", confira se uma destas ferramentas resolve:
   * "o que temos a receber/pagar hoje, esta semana": valores_do_periodo.
@@ -499,7 +606,9 @@ INSTRUCOES = """- O QUE VOCÊ TAMBÉM FAZ (23/12). Antes de dizer "não consigo"
     aprendizados_da_annie e uma regra_annie por item, com o texto já ajustado. Nunca mande ele escrever comando.
   * "a Annie não deve mais falar com ele", "tira o fechador": etiqueta "Bloquear IA" (acao colocar) no contato.
   * Recado ou pedido para a Thalyta: tarefa na Za.Ia com responsavel thalyta e o recado inteiro na descrição.
-  * Trello: ainda sem acesso. Diga isso em uma linha e ofereça tarefa na agenda ou na Za.Ia.
+  * Trello ("tá no Trello?", "cria o card", "passa para revisão"): trello_cartoes e cartao_trello. Antes de criar, procure o
+    cliente. Listas de entrada: a da área do caso. Título no padrão do escritório: NOME COMPLETO (DD/MM do fechamento) (DANI,
+    FÊ ou LUCAS, quem responde pelo caso). Não invente prazo: sem prazo dito, deixe sem e avise. Você não apaga cartão.
 - EASYJUR SEM COTA: agenda e prazos vêm da última cópia, com aviso. Diga a data da cópia. O que só o EasyJur tem fica para
   quando a cota voltar: ofereça um lembrete, não peça para ele "tentar depois".
 """

@@ -582,5 +582,5 @@ Tiradas dos pedidos que os advogados fizeram e ele não atendia. Consultas na ho
 publicação com o texto, base de informações do escritório, tarefas da Za.Ia, mensagens programadas, ZapSign (assinado ou não,
 modelos), documentos do cliente no Drive e leitura de PDF, foto e Word. Com o "sim": concluir ou mudar tarefa, cancelar mensagem
 programada, guardar documentos na pasta do cliente e ensinar regra à Annie (só o Dr. Lucas). Sem cota no EasyJur, agenda e
-prazos vêm da última cópia, com aviso. Falta o Trello (precisa de chave criada pelo escritório). Teste:
+prazos vêm da última cópia, com aviso. Trello (`trello.py`): ver, criar, mover, mudar e comentar cartão, com o "sim"; liga com os segredos TRELLO_CHAVE e TRELLO_TOKEN. Teste:
 `python teste_secretario_extra.py`.
