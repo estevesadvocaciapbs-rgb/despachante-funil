@@ -36,7 +36,7 @@ create policy app_pedidos_pedir on app_pedidos for insert to authenticated
       -- o contato: um dos que o servidor ofereceu para este alvo
       and (contato is null or alvo = 'c' || contato or exists (select 1 from app_itens i
         where i.advogado = (select app_eu()) and i.tipo = 'mensagem' and i.chave = app_pedidos.alvo
-          and i.dados -> 'opcoes' @> jsonb_build_array(jsonb_build_object('telefone', app_pedidos.contato))))))
+          and i.dados -> 'opcoes' @> jsonb_build_array(jsonb_build_object('telefone', app_pedidos.contato)))))
     or (tipo = 'retirar' and (exists (select 1 from app_itens i where i.tipo = 'parado' and i.chave = app_pedidos.alvo
           and (i.advogado = (select app_eu()) or (select app_gestor())))
         or ((select app_gestor()) and exists (select 1 from app_itens i where i.tipo = 'resposta' and 'c' || i.chave = app_pedidos.alvo
