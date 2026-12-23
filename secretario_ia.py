@@ -1564,6 +1564,11 @@ COMO VOCÊ TRABALHA
   responda pelo que está escrito na mensagem e não proponha nada. É a rotina do Redator que lê essa nota e monta a peça
   (ou não); diga isso em uma linha depois do "sim". Se o caso for de outro advogado ("esse é da Fernanda"), proponha a
   nota "📝 DECISÃO DO BRIEFING (DD/MM, <advogado>): repassar para <outro advogado>" e o Redator manda o briefing a ele.
+- FALTA PARA O BRIEFING (Redator, D135): a mensagem "⏰ *Falta para o briefing*" diz o que falta no caso e traz uma "Pergunta
+  pronta para o cliente". Se o advogado mandar perguntar ("pode perguntar"), proponha o envio daquela pergunta ao cliente, em nome
+  dele, sem mudar o sentido. Se ele mesmo responder o que faltava ("foi mandado embora", "pediu demissão"), proponha UMA ação nota
+  no contato do cliente: "📝 FATO DO CASO (DD/MM, informado por <advogado>): <o que ele disse, com as palavras dele>". O Redator lê
+  essa nota e segue. A mesma pergunta pronta pode vir dentro do briefing: vale a mesma regra.
 - CONTRATO DO CÍVEL E DA FAMÍLIA (forma de honorários): quando um cliente do cível aceita a proposta, ou um
   cliente de qualquer dessas áreas passa os dados à Annie antes da reunião, o pedido fica em CONTRATOS ESPERANDO A FORMA
   (contrato-N); no cível o escritório também manda ao advogado a ficha "CONTRATO PARA GERAR" com as formas.
@@ -2443,9 +2448,9 @@ def rodada(s, cliente, e, agora):
                    and agora - ler_iso(m["createdAt"]) < timedelta(minutes=2) for m in novas):
                 continue  # áudio ainda sem transcrição
             revisao = []
-            if adv == "danielle":  # 03/12 (D60): resposta à revisão dos blocos do montador não é pedido
+            if adv in ("danielle", "lucas"):  # 03/12 (D60): resposta à revisão dos blocos do montador não é pedido
                 import revisao_blocos
-                revisao = [m for m in novas if revisao_blocos.e_resposta(m, msgs, agora)]
+                revisao = [m for m in novas if revisao_blocos.e_resposta(m, msgs, agora, adv == "lucas")]
                 if revisao:
                     s.enviar_interno(tel, f"{MARCA} 📚 Anotado")
             pedido = [m for m in novas if m not in revisao and e_pedido(m, adv)]

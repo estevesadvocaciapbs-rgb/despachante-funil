@@ -32,7 +32,7 @@ agora = T0 + timedelta(hours=3)
 # 1. rodada aberta: número da rodada, blocos e nada respondido
 r = rb.rodada_aberta(BLOCOS + [msg(0, "USER", "*Dr. Lucas*:\n📚 Bloco 3 velho", -60 * 80)], agora)
 ok(r and r["rodada"] == 4 and r["blocos"] == [1, 2, 3], f"rodada errada: {r}")
-ok(rb.rodada_aberta(BLOCOS, T0 + timedelta(hours=73)) is None, "rodada de mais de 72 h continua aberta")
+ok(rb.rodada_aberta(BLOCOS, T0 + timedelta(days=11)) is None, "rodada de mais de 10 dias continua aberta")
 
 # 2. respostas em texto livre: "1 ok", "no 2 troca", áudio "o 3 não usa"; número no meio do texto não confunde
 msgs = BLOCOS + [
@@ -76,6 +76,17 @@ ok(len(gravados) == 1 and gravados[0][0] == "revisao_blocos.json", f"gravou {len
 ok("99999" not in gravados[0][1] and "[telefone]" in gravados[0][1], "telefone foi ao ramo público")
 rb.olhar(msgs + [msg(5, "CONTACT", "2 ok", 35)], agora, f, print)
 ok(len(gravados) == 2 and len(json.loads(gravados[1][1])["respostas"]) == 2, "resposta nova não regravou")
+
+# 6b. depois de 72 h só vale o que cita o número e decide; Dr. Lucas sempre assim (D135)
+tarde = T0 + timedelta(hours=100)
+r2 = rb.respostas(BLOCOS + [msg(20, "CONTACT", "2 ok", 60 * 90), msg(21, "CONTACT", "2 audiências amanhã?", 60 * 91),
+                            msg(22, "CONTACT", "tudo certo", 60 * 92)], tarde)[1]
+ok([x["msg_id"] for x in r2] == ["m20"], f"resposta tardia: {r2}")
+lu = BLOCOS + [msg(23, "CONTACT", "sim", 5), msg(24, "CONTACT", "1 processo novo, cadastra", 6), msg(25, "CONTACT", "1 ok e o 3 não usa", 7)]
+ok([(x["bloco"], x["msg_id"]) for x in rb.respostas(lu, agora, True)[1]] == [(1, "m25"), (3, "m25")], f"Dr. Lucas: {rb.respostas(lu, agora, True)}")
+g2 = []
+rb.olhar(lu, agora, lambda arq, txt, m: g2.append(arq) or True, print, lucas=True)
+ok(g2 == ["revisao_blocos_lucas.json"], f"arquivo do Dr. Lucas: {g2}")
 
 # 7. e_resposta: só mensagem dela que responde
 ok(rb.e_resposta(msgs[-1], msgs, agora) and not rb.e_resposta(BLOCOS[0], msgs, agora), "e_resposta errado")

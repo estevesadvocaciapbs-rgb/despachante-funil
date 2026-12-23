@@ -73,6 +73,13 @@ assert [i[2] for i in itens if i[0] == "texto"] == ["Dra. Danielle", "sistema (i
 assert dict(json.loads(l[7]))["Documentos"] == "parcial"
 f = p.linhas_fila(fila, [l], HOJE)
 assert len(f) == 3 and f[0][5] == "FULANO INVENTADO" and f[-1][2] == "na fila" and f[0][3] == "3"
+pronta = caso(["RT - rascunho.docx"], (), {"PENDENCIAS.md": "**Situação:** PRONTO PARA O ADVOGADO\n",
+                                           "fatos.json": json.dumps({"lacunas": ["valores dos pedidos (PJe-Calc)"]})})
+assert sit(pronta)[3] == "pronto"
+par2 = p.ler_fila("rodada_atual: 5\nitens:\n- {id: a-b, estado: aplicado, rodada: 5}\n- {id: c-d, estado: enviado, rodada: 5, decisao_lucas_em: x}\n"
+                  "- {id: e-f, estado: enviado, rodada: 5, bloco: 7}", {"rodada": 5, "respostas": [{"bloco": 7}]})
+assert [i["estado"] for i in par2] == ["aplicado", "com_lucas", "respondido"]
+assert p.prioritarios(fila, [["x"] * 8 + [json.dumps([["texto", "tema parado", ""], ["texto", "dispensa ficticia", ""]])]]) == ["tema-parado-valor"]
 ilegivel = caso(["RT - rascunho.docx"], (), {"fatos.json": "{quebrado"})
 assert json.loads(sit(ilegivel)[8])[0][0] == "defeito"
 print("ok — criador de peças")

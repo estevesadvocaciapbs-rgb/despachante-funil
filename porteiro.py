@@ -168,11 +168,11 @@ def pedido_no_privado(m, quem):
 
 def _resposta_revisao(m, msgs, quem, agora):
     """Resposta da Dra. Danielle a um "📚 Bloco" do montador: vai para revisao_blocos.json, não acorda IA (D60)."""
-    if quem != "danielle":
+    if quem not in ("danielle", "lucas"):   # Dr. Lucas: D135, depois de 72 h úteis sem resposta dela
         return False
     try:
         import revisao_blocos
-        return revisao_blocos.e_resposta(m, msgs, agora)
+        return revisao_blocos.e_resposta(m, msgs, agora, quem == "lucas")
     except Exception:
         return False
 
@@ -679,10 +679,10 @@ def rodada(zaia, agora=None, contagem=None, conversas_lidas=None):
                 if not ultima or ler_iso(ultima) <= base:
                     continue
                 msgs = (zaia.chamar("ler_conversa", conversaId=conv["id"]) or {}).get("messages", [])
-            if quem == "danielle":  # 03/12 (D60): respostas dela à revisão dos blocos do montador → revisao_blocos.json
+            if quem in ("danielle", "lucas"):  # 03/12 (D60): respostas dela à revisão dos blocos do montador → revisao_blocos.json
                 try:
                     import revisao_blocos
-                    revisao_blocos.olhar(msgs, agora, gravar_no_ramo, _log)
+                    revisao_blocos.olhar(msgs, agora, gravar_no_ramo, _log, quem == "lucas")
                 except Exception as erro:
                     _log(f"revisão de blocos não gravada: {type(erro).__name__}")
             if tel == LUCAS_TEL:  # olha 3 h para trás: resposta EA mandada na troca de plantão não se perde

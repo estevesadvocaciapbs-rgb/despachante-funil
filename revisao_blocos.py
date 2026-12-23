@@ -7,6 +7,8 @@ Uma tarefa local do PC manda ao privado dela até 3 mensagens "📚 Bloco N" (um
 - reconhece as respostas dela a essa rodada e liga cada trecho ao número do bloco (sem saber, "bloco": null);
 - o porteiro grava tudo em revisao_blocos.json no ramo "sinal" (reconstruído da conversa a cada volta, então não
   repete nem perde resposta); o secretário com IA não trata essas mensagens como pedido e responde só "📚 Anotado".
+Dr. Lucas (D135, 23/12/2026): sem resposta dela em 72 h úteis, a rotina manda os mesmos blocos ao privado dele; a resposta vai
+para revisao_blocos_lucas.json. Com ele só vale mensagem que cita o número e decide ("2 ok"), para não engolir pedido comum.
 O ramo "sinal" é público: CPF e telefone saem mascarados (os blocos não têm dado de cliente, regra da ficha).
 """
 import json
@@ -15,7 +17,10 @@ import unicodedata
 from datetime import datetime, timedelta
 
 ARQUIVO = "revisao_blocos.json"
-JANELA = timedelta(hours=72)
+ARQUIVO_LUCAS = "revisao_blocos_lucas.json"
+JANELA = timedelta(days=10)          # a rodada fica aberta até o fim do prazo do Dr. Lucas (com fim de semana e feriado)
+SOLTA = timedelta(hours=72)          # depois disso só vale resposta que cita o número e decide
+RE_DECIDE = re.compile(r"\b(ok|okay|pode|podem|aprov\w*|usa|usar|nao usa|troca\w*|muda\w*|tira\w*|inclu\w*|corrig\w*|descart\w*|certo|sim)\b")
 MESMA_RODADA = timedelta(hours=2)
 RE_ENVIO = re.compile(r"📚\s*\*?\s*bloco\s*(\d+)", re.I)
 RE_RODADA = re.compile(r"\brodada\s*(?:n[º°o.]?\s*)?(\d+)", re.I)
@@ -45,7 +50,7 @@ def _enviada(m):
 
 
 def rodada_aberta(msgs, agora):
-    """{'rodada', 'inicio', 'ultimo_envio', 'blocos'} do último lote de "📚 Bloco" das últimas 72 h, ou None."""
+    """{'rodada', 'inicio', 'ultimo_envio', 'blocos'} do último lote de "📚 Bloco" dos últimos 10 dias, ou None."""
     envios = sorted((m for m in msgs if _enviada(m) and agora - _ler_iso(m["createdAt"]) <= JANELA),
                     key=lambda m: m["createdAt"])
     if not envios:
@@ -83,7 +88,7 @@ def _referencias(texto, blocos):
     return saida
 
 
-def respostas(msgs, agora):
+def respostas(msgs, agora, estrito=False):
     """Respostas da Dra. Danielle à rodada aberta: (rodada, [{'bloco','texto','quando','msg_id'}])."""
     r = rodada_aberta(msgs, agora)
     if not r:
@@ -103,9 +108,11 @@ def respostas(msgs, agora):
         if not texto:
             continue
         refs = _referencias(texto, r["blocos"])
+        if estrito or q > r["inicio"] + SOLTA:
+            refs = [(b, t) for b, t in refs if RE_DECIDE.search(_norm(t))]
         if refs:
             saida += [{"bloco": b, "texto": t, "quando": m["createdAt"], "msg_id": m.get("id")} for b, t in refs]
-        elif q > r["ultimo_envio"] and logo_depois:
+        elif q > r["ultimo_envio"] and logo_depois and not estrito and q <= r["inicio"] + SOLTA:
             respondidos = {x["bloco"] for x in saida}
             faltam = [b for b in r["blocos"] if b not in respondidos]
             bloco = faltam[0] if len(r["blocos"]) == 1 or (len(faltam) == 1 and respondidos) else None
@@ -115,17 +122,17 @@ def respostas(msgs, agora):
     return r, saida
 
 
-def e_resposta(m, msgs, agora):
+def e_resposta(m, msgs, agora, estrito=False):
     """A mensagem da Dra. Danielle responde à revisão de blocos aberta? (o secretário não a trata como pedido)"""
     if m.get("sender") != "CONTACT":
         return False
-    _, rs = respostas(msgs, agora)
+    _, rs = respostas(msgs, agora, estrito)
     return any(x["msg_id"] == m.get("id") for x in rs)
 
 
-def conteudo(msgs, agora):
+def conteudo(msgs, agora, estrito=False):
     """Texto do revisao_blocos.json, ou None sem rodada aberta."""
-    r, rs = respostas(msgs, agora)
+    r, rs = respostas(msgs, agora, estrito)
     if not r:
         return None
     return json.dumps({"rodada": r["rodada"], "blocos": r["blocos"],
@@ -134,19 +141,20 @@ def conteudo(msgs, agora):
                       ensure_ascii=False, sort_keys=True)
 
 
-_gravado = {"conteudo": None}
+_gravado = {"conteudo": None, "lucas": None}
 
 
-def olhar(msgs, agora, gravar_no_ramo, log):
-    """Chamado pelo porteiro com as mensagens do privado da Dra. Danielle. Grava só quando muda."""
-    c = conteudo(msgs, agora)
-    if c is None or c == _gravado["conteudo"]:
+def olhar(msgs, agora, gravar_no_ramo, log, lucas=False):
+    """Chamado pelo porteiro com as mensagens do privado da Dra. Danielle (ou do Dr. Lucas). Grava só quando muda."""
+    k = "lucas" if lucas else "conteudo"
+    c = conteudo(msgs, agora, lucas)
+    if c is None or c == _gravado[k]:
         return False
     dados = json.loads(c)
     dados["atualizado_em"] = agora.strftime("%Y-%m-%dT%H:%M:%SZ")
-    if gravar_no_ramo(ARQUIVO, json.dumps(dados, ensure_ascii=False, indent=1) + "\n",
+    if gravar_no_ramo(ARQUIVO_LUCAS if lucas else ARQUIVO, json.dumps(dados, ensure_ascii=False, indent=1) + "\n",
                       f"revisão de blocos: rodada {dados['rodada']}, {len(dados['respostas'])} resposta(s)"):
-        _gravado["conteudo"] = c
+        _gravado[k] = c
         log(f"revisão de blocos: rodada {dados['rodada']} com {len(dados['respostas'])} resposta(s) gravada")
         return True
     return False

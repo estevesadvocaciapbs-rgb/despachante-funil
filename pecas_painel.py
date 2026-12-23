@@ -23,7 +23,7 @@ import trello
 BELEM = timezone(timedelta(hours=-3))
 INICIO_REDATOR = date(2026, 12, 4)          # cartão anterior é trabalho manual
 AUDIO = re.compile(r"\.(m4a|mp3|ogg|opus|wav|aac)$", re.I)
-RESPOSTAS = "https://raw.githubusercontent.com/estevesadvocaciapbs-rgb/despachante-funil/sinal/revisao_blocos.json"
+RESPOSTAS = "https://raw.githubusercontent.com/estevesadvocaciapbs-rgb/despachante-funil/sinal/"
 NAO_INICIAL = re.compile(r"\b(recurso|contesta|r[ée]plica|contraminuta|contrarraz|embargos)", re.I)
 ETAPAS = ["Pasta", "Relato", "Documentos", "Briefing", "Decisão", "Rascunho", "Completa"]
 COLUNAS = {
@@ -94,19 +94,21 @@ def achar_bloco(linha, fila):
 def ler_fila(texto, respostas):
     import yaml
     d = yaml.safe_load(texto) or {}
-    nr = {r.get("bloco") for r in respostas.get("respostas") or []} if respostas.get("rodada") == d.get("rodada_atual") else set()
+    nr = {r.get("bloco") for r in respostas.get("respostas") or [] if respostas.get("rodada") == d.get("rodada_atual")}
     fila, pos = [], 0
     for i in d.get("itens") or []:
         i = dict(i)
-        if i.get("estado") == "enviado" and i.get("rodada") == d.get("rodada_atual"):
+        if i.get("rodada") == d.get("rodada_atual"):
             pos += 1
-            if pos in nr:
+            if i.get("estado") == "enviado" and (i.get("bloco") or pos) in nr:
                 i["estado"] = "respondido"
+            elif i.get("estado") == "enviado" and i.get("decisao_lucas_em"):
+                i["estado"] = "com_lucas"
         fila.append(i)
     return fila
 
 
-ESTADO_BLOCO = {"enviado": "esperando a Dra. Danielle", "respondido": "respondido, falta instalar", "aplicado": "aprovado",
+ESTADO_BLOCO = {"enviado": "esperando a Dra. Danielle", "com_lucas": "esperando o Dr. Lucas", "respondido": "respondido, falta instalar", "aplicado": "aprovado",
                 "ajustado_reconfirmar": "ajustado, volta para confirmar", "na_fila": "na fila", "descartado": "descartado"}
 
 
@@ -132,7 +134,7 @@ def itens_do_caso(c, resp, fila):
             continue
         b = achar_bloco(l, fila)
         est = b["estado"] if b else ""
-        quem = {"aplicado": "Redator (entra na próxima montagem)", "respondido": "sistema (instalar a resposta)"}.get(
+        quem = {"aplicado": "Redator (entra na próxima montagem)", "respondido": "sistema (instalar a resposta)", "com_lucas": "Dr. Lucas"}.get(
             est, "Dra. Danielle" if b and est != "descartado" else "sem dono: criar o texto")
         itens.append(["texto", l.strip().split(": bloco na fila")[0], quem])
     for l in (t.get("conferencia.md") or "").splitlines():
@@ -195,7 +197,10 @@ def montar_caso(card, c, fila, hoje):
         elif docx:
             revisor, nota = achados_revisor(t.get("RT - rascunho.revisor.md")), nota_revisor(t)
             crit = sum(1 for g, _ in revisor if g == "CRÍTICO")
-            if itens or crit:
+            dito = re.search(r"\*\*Situação:\*\* (.+)", t.get("PENDENCIAS.md") or "")   # o Redator decide (D135)
+            if dito and dito[1].startswith("PRONTO"):
+                sit, motivo, quem, est["Completa"] = "pronto", "Rascunho completo: falta o cálculo e a revisão final do advogado.", adv, "ok"
+            elif itens or crit:
                 cont = {}
                 for _, _, q in itens:
                     cont[q] = cont.get(q, 0) + 1
@@ -235,7 +240,7 @@ def linhas_fila(fila, casos, hoje):
     for i in fila:
         if i.get("estado") in ("aplicado", "descartado"):
             continue
-        dias = (hoje - quando(i["enviado_em"]).date()).days if i.get("estado") in ("enviado", "respondido") and i.get("enviado_em") else ""
+        dias = (hoje - quando(i["enviado_em"]).date()).days if i.get("estado") in ("enviado", "respondido", "com_lucas") and i.get("enviado_em") else ""
         nome = i["id"].replace("-", " ").replace(" fundamento", "").replace(" valor", "")
         saida.append([nome, i.get("area") or "trabalhista", ESTADO_BLOCO.get(i.get("estado"), i.get("estado")), str(dias),
                       str(i.get("pergunta") or "")[:600], ", ".join(sorted(set(segura.get(i["id"], []))))])
@@ -243,11 +248,44 @@ def linhas_fila(fila, casos, hoje):
 
 
 def baixar_respostas():
-    try:
-        with urllib.request.urlopen(f"{RESPOSTAS}?t={int(datetime.now().timestamp())}", timeout=30) as r:
-            return json.loads(r.read())
-    except (OSError, ValueError):
-        return {}
+    """Respostas da Dra. Danielle mais as do Dr. Lucas, quando são da mesma rodada."""
+    lidas = []
+    for nome in ("revisao_blocos.json", "revisao_blocos_lucas.json"):
+        try:
+            with urllib.request.urlopen(f"{RESPOSTAS}{nome}?t={int(datetime.now().timestamp())}", timeout=30) as r:
+                lidas.append(json.loads(r.read()))
+        except (OSError, ValueError):
+            lidas.append({})
+    if lidas[1] and lidas[1].get("rodada") == lidas[0].get("rodada"):
+        lidas[0]["respostas"] = (lidas[0].get("respostas") or []) + (lidas[1].get("respostas") or [])
+    return lidas[0]
+
+
+def prioritarios(fila, casos):
+    """Ids dos textos em aberto que seguram petição (só o nome do texto: vai para o ramo público, sem dado de cliente)."""
+    ids = set()
+    for linha in casos:
+        for tipo, texto, _ in json.loads(linha[8]):
+            b = achar_bloco(texto, fila) if tipo == "texto" else None
+            if b and b.get("estado") in ("na_fila", "ajustado_reconfirmar"):
+                ids.add(b["id"])
+    return sorted(ids)
+
+
+def publicar_prioridade(ids):
+    """A revisão dos blocos (nuvem) lê esta lista e manda esses textos primeiro (D135). Só grava quando muda."""
+    import os
+    os.environ.setdefault("RAMO_GIT_CHAVE", os.path.expanduser("~/despachante/chaves/deploy_ed25519"))
+    os.environ.setdefault("RAMO_GIT_PASTA", "~/despachante/ramos-pecas.git")   # à parte do plantão, que grava ao mesmo tempo
+    import git_ramo
+    novo = json.dumps({"ids": ids}) + "\n"
+    if git_ramo.ler("sinal", "blocos_prioritarios.json") != novo:
+        git_ramo.gravar("sinal", "blocos_prioritarios.json", novo, f"textos que seguram petição: {len(ids)}")
+        return True
+    return False
+
+
+PRIORIDADE = None
 
 
 def coletar(hoje=None):
@@ -292,6 +330,8 @@ def coletar(hoje=None):
         saude.append(["Cartões repetidos", "atenção", f"{rep} cliente(s) com mais de um cartão na coluna"])
     aud = sum(1 for l in linhas if ["Relato", "anda"] in json.loads(l[7]))
     saude.append(["Transcrição de áudio", "atenção" if aud else "ok", f"{aud} caso(s) com áudio esperando texto (10h e 15h)"])
+    global PRIORIDADE
+    PRIORIDADE = prioritarios(fila, linhas) if fila else None
     return {"pecas": linhas, "pecas_fila": linhas_fila(fila, linhas, hoje), "pecas_saude": saude}
 
 
@@ -313,6 +353,11 @@ def main():
     controladoria_painel.PARTES.update(COLUNAS)
     ok = [bool(controladoria_painel.gravar(p, l)) for p, l in partes.items()]
     _log(f"gravado: {sum(ok)}/{len(ok)}")
+    if PRIORIDADE is not None:
+        try:
+            _log(f"prioridade: {len(PRIORIDADE)} texto(s), {'publicada' if publicar_prioridade(PRIORIDADE) else 'sem mudança'}")
+        except Exception as e:  # noqa: BLE001  (a fila anda na ordem antiga)
+            _log(f"prioridade não publicada: {type(e).__name__}: {str(e)[:120]}")
     return 0 if all(ok) else 1
 
 
