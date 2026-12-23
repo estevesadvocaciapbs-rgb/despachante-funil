@@ -584,3 +584,6 @@ modelos), documentos do cliente no Drive e leitura de PDF, foto e Word. Com o "s
 programada, guardar documentos na pasta do cliente e ensinar regra à Annie (só o Dr. Lucas). Sem cota no EasyJur, agenda e
 prazos vêm da última cópia, com aviso. Trello (`trello.py`): ver, criar, mover, mudar e comentar cartão, com o "sim"; ligado em 23/12 com TRELLO_CHAVE e TRELLO_TOKEN, guardados só no VPS (para trocar: janela guardar-chave-trello.ps1, no computador do escritório, e renovar o plantão). Teste:
 `python teste_secretario_extra.py`.
+
+## Avisos só no aplicativo (fase 4, `app_desvio.py`, 23/12/2026)
+Chave por advogado em `app_usuarios.avisos_em` (tela de conta do aplicativo; nasce em `whatsapp`). Em `app`, o aviso assinado como Annie vai só para `app_avisos`, e `ler_conversa` devolve WhatsApp + aplicativo. Na dúvida (banco fora, nenhum aparelho), sai no WhatsApp. Urgente sem abrir por 1 h vai ao WhatsApp uma vez (7h às 20h). Comparação diária às 19h (`app_itens`, tipo `conferencia`). `APP_DESVIO=0` desliga tudo. SQL: `vps/supabase/app_fase4.sql`. Teste: `teste_app_desvio.py`.

@@ -24,7 +24,7 @@ SILENCIOSOS = {"secretario", "sistema", "marketing", "resumo"}
 NOMES = {"pendencia": ("pendência", "pendências"), "prazo": ("prazo", "prazos"), "audiencia": ("audiência", "audiências"),
          "andamento": ("andamento", "andamentos"), "financeiro": ("aviso financeiro", "avisos financeiros"),
          "documento": ("documento", "documentos"), "atendimento": ("atendimento", "atendimentos"),
-         "agenda": ("item de agenda", "itens de agenda"), "outros": ("aviso", "avisos")}
+         "resumo": ("resumo do dia", "resumos do dia"), "agenda": ("item de agenda", "itens de agenda"), "outros": ("aviso", "avisos")}
 JANELA_H = 6
 SITE = "https://estevesadvocaciapbs-rgb.github.io"
 # só os serviços de notificação dos navegadores: o endereço vem do aparelho, e o servidor não chama outro lugar
@@ -142,7 +142,7 @@ def rodada(banco, priv, agora=None, mandar=enviar):
         ult = banco._req("GET", "app_avisos?select=id&order=id.desc&limit=1") or []
         banco.gravar_estado("app_push", {"ultimo": ult[0]["id"] if ult else 0})
         return 0
-    novos = banco._req("GET", "app_avisos?select=id,advogado,assunto,urgente,criado_em,lido_em"
+    novos = banco._req("GET", "app_avisos?select=id,chave,advogado,assunto,urgente,criado_em,lido_em"
                        f"&id=gt.{int(antes['ultimo'])}&order=id.asc&limit=500") or []
     guardados = antes.get("espera") or []
     if not novos and not guardados:
@@ -151,13 +151,14 @@ def rodada(banco, priv, agora=None, mandar=enviar):
     espera, por = [], {}
     if guardados and not noite:
         ids = ",".join(str(int(i)) for i in guardados)
-        novos = (banco._req("GET", f"app_avisos?select=id,advogado,assunto,urgente,criado_em,lido_em&id=in.({ids})") or []) + novos
+        novos = (banco._req("GET", f"app_avisos?select=id,chave,advogado,assunto,urgente,criado_em,lido_em&id=in.({ids})") or []) + novos
     elif guardados:
         espera = list(guardados)
     corte = agora - timedelta(hours=JANELA_H)
     for a in novos:
         velho = a["id"] not in guardados and datetime.fromisoformat(a["criado_em"].replace("Z", "+00:00")) < corte
-        if a["assunto"] in SILENCIOSOS or a["lido_em"] or velho:
+        mudo = a["assunto"] in SILENCIOSOS and not (a["assunto"] == "resumo" and str(a.get("chave")).startswith("app:"))
+        if mudo or a["lido_em"] or velho:
             continue
         if noite and not a["urgente"]:
             espera.append(a["id"])   # sai junto às 7h
@@ -204,6 +205,16 @@ def main(argv):
     import banco
     if not (os.environ.get("VAPID_PRIVADA") and banco.disponivel()):
         return
+    try:   # fase 4: lembretes agendados e urgente sem abrir; só conecta na Za.Ia se alguém estiver com a chave ligada
+        import app_desvio
+        if any(c["app"] or c["desde"] for c in app_desvio.config(banco).values()):
+            import despachante as d
+            zaia, tels = d.MCP(d.ZAIA_URL, os.environ.get("ZAIA_TOKEN"), "Za.Ia"), app_desvio.telefones(d)
+            n, u = app_desvio.recolher(zaia, tels, banco), app_desvio.rede(zaia, tels, banco)
+            if n or u:
+                _log(f"{n} lembrete(s) no aplicativo, {u} urgente(s) no WhatsApp")
+    except (Exception, SystemExit) as erro:  # noqa: BLE001 — a notificação sai de qualquer jeito
+        _log(f"desvio falhou: {type(erro).__name__}")
     rodada(banco, chave_privada(os.environ["VAPID_PRIVADA"]))
 
 

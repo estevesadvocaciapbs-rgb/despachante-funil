@@ -392,14 +392,18 @@ class MCP:
             return self._easyjur_economico(ferramenta, args)
         if self.nome != "Za.Ia":
             return self._chamar_uma_vez(ferramenta, args)
+        import app_desvio  # 23/12, fase 4 do aplicativo: com a chave do advogado ligada, o aviso vai só para o aplicativo
+        tels = app_desvio.telefones(sys.modules[__name__])
+        pronto = app_desvio.desviar(ferramenta, args, tels)
+        if pronto:
+            return pronto
         for tentativa in range(3):
             freio_zaia(ferramenta)
             try:
                 resultado = self._chamar_uma_vez(ferramenta, args)
                 import app_avisos  # 22/12: cópia dos avisos do privado dos advogados para o aplicativo (só observa)
-                app_avisos.observar(ferramenta, args, resultado, {DANIELLE["tel"]: "danielle", FERNANDA["tel"]: "fernanda",
-                                                                  LUCAS["tel"]: "lucas"}, log)
-                return resultado
+                app_avisos.observar(ferramenta, args, resultado, tels, log)
+                return app_desvio.juntar(ferramenta, resultado, tels, _modulo_chamador)
             except RuntimeError as e:
                 m = RE_LIMITE_ZAIA.search(str(e))
                 instavel = re.search(r"HTTP (50[0234]|52\d)\b|prisma|timed out|resposta sem dados", str(e))  # 14/12 e 17/12: queda da Za.Ia some em segundos

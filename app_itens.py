@@ -200,6 +200,12 @@ def main(argv):
             app_rascunhos.rodada(banco, zaia)
     except Exception as erro:  # noqa: BLE001
         _log(f"rascunhos falharam: {type(erro).__name__}")
+    if datetime.now(BRT).hour == 19:   # fase 4: comparação do dia entre WhatsApp e aplicativo
+        try:
+            import app_desvio
+            app_desvio.conferir(zaia, app_desvio.telefones(despachante), banco)
+        except Exception as erro:  # noqa: BLE001
+            _log(f"conferência falhou: {type(erro).__name__}")
     return 1 if falhas else 0
 
 

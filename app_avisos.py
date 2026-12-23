@@ -24,7 +24,8 @@ _gravadas = set()        # chaves já no banco (nesta execução)
 _trava = threading.Lock()
 
 RE_ASSINATURA = re.compile(r"^\s*\*(?:Annie|Automa[çc][ãa]o)[^*\n]*\*:?\s*", re.I)
-RE_URGENTE = re.compile(r"⚠️|🚨|prazo fatal|fatal hoje|vence hoje|vencid[oa]|urgente|audi[êe]ncia designada", re.I)
+RE_URGENTE = re.compile(r"⚠️|🚨|prazo fatal|fatal hoje|vence hoje|vencid[oa]|urgente|audi[êe]ncia designada|n[ãa]o consegui gravar a reuni", re.I)
+RE_FATAL = re.compile(r"prazo fatal|fatal (?:é )?(?:hoje|amanh[ãa])|venc(?:e|em) hoje|vencid[oa]s?\b", re.I)
 ASSUNTOS = [  # vale o título; a primeira que casar
     ("secretario", r"^🧭|^✅ Item"),
     ("resumo", r"^bom dia, dr|briefing|aprendizados|precedentes"),
@@ -44,6 +45,12 @@ ASSUNTOS = [  # vale o título; a primeira que casar
 
 def ligado():
     return os.environ.get("APP_AVISOS", "1") != "0"
+
+
+def fatal(texto):
+    """Prazo fatal ou vencido no corpo do aviso ("nenhum prazo vence hoje" não conta)."""
+    return any(RE_FATAL.search(l) and not re.search(r"\bnenhum|\bsem prazo|\bn[ãa]o h[áa]\b", l, re.I)
+               for l in (texto or "").splitlines())
 
 
 def titulo_de(texto):
@@ -68,6 +75,8 @@ def linhas(advogado, msgs, agora=None):
             continue
         if not RE_ASSINATURA.match(m.get("content") or ""):
             continue   # digitada por pessoa
+        if "Urgente ainda não aberto no aplicativo" in (m.get("content") or "")[:120]:
+            continue   # segunda via que a rede de segurança mandou (app_desvio.py): já está no aplicativo
         if datetime.fromisoformat(quando.replace("Z", "+00:00")) < corte:
             continue
         for i, parte in enumerate(matinal.expandir([m])):
