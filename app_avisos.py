@@ -1,9 +1,12 @@
 """Aplicativo do advogado, fase 1 (22/12/2026): cópia dos avisos do WhatsApp no banco privado. Sem IA.
 
 Observa, dentro de MCP.chamar_cru, as leituras que o plantão JÁ faz do privado de cada advogado (o Secretário relê a
-conversa sempre que chega mensagem). Toda mensagem do escritório ali vira uma linha em app_avisos (Supabase), venha
+conversa sempre que chega mensagem). Toda mensagem de AUTOMAÇÃO ali vira uma linha em app_avisos (Supabase), venha
 do despachante, de rotina na nuvem ou de agendamento. Não faz leitura extra na Za.Ia, não envia nada e não muda o que
 sai no WhatsApp. A mensagem única da manhã e a do fim do dia são separadas por seção.
+
+Só entra o que sai assinado como Annie: o que uma pessoa digitou (Thalyta, os próprios advogados) não tem essa
+assinatura e fica fora, porque é conversa entre pessoas e não aviso.
 
 Chave = id da mensagem + seção: reiniciar o plantão não duplica. Só os últimos DIAS dias.
 Desligar: APP_AVISOS=0. Falha do banco nunca derruba o plantão: tenta de novo na leitura seguinte, depois da pausa.
@@ -23,7 +26,11 @@ _trava = threading.Lock()
 RE_ASSINATURA = re.compile(r"^\s*\*(?:Annie|Automa[çc][ãa]o)[^*\n]*\*:?\s*", re.I)
 RE_URGENTE = re.compile(r"⚠️|🚨|prazo fatal|fatal hoje|vence hoje|vencid[oa]|urgente|audi[êe]ncia designada", re.I)
 ASSUNTOS = [  # vale o título; a primeira que casar
-    ("falha", r"\berros?\b|falh|autocorre|cota da api|rob[ôo] do easyjur"),
+    ("secretario", r"^🧭|^✅ Item"),
+    ("resumo", r"^bom dia, dr|briefing|aprendizados|precedentes"),
+    ("marketing", r"stories|marketing|instagram|\breels?\b|carrossel"),
+    ("sistema", r"\berros?\b|falh|autocorre|cota da api|rob[ôo] do easyjur|chamado easyjur|fechador|confer[êe]ncia das|"
+                r"conversas do"),
     ("pendencia", r"pend[êe]ncia|sem resposta"),
     ("prazo", r"\bprazos?\b|protocolo|controladoria"),
     ("audiencia", r"audi[êe]ncia"),
@@ -46,11 +53,11 @@ def titulo_de(texto):
 
 
 def assunto_de(titulo):
-    return next((nome for nome, r in ASSUNTOS if re.search(r, titulo, re.I)), "conversa")
+    return next((nome for nome, r in ASSUNTOS if re.search(r, titulo, re.I)), "outros")
 
 
 def linhas(advogado, msgs, agora=None):
-    """As mensagens do escritório viram linhas de app_avisos; o que o próprio advogado escreveu fica de fora."""
+    """As mensagens do escritório viram linhas de app_avisos; o que foi digitado por pessoa fica de fora."""
     import copia_zaia
     import matinal
     corte = (agora or datetime.now(timezone.utc)) - timedelta(days=DIAS)
@@ -59,6 +66,8 @@ def linhas(advogado, msgs, agora=None):
         quando = m.get("createdAt")
         if not m.get("id") or not quando or str(m.get("sender") or "").upper() == "CONTACT":
             continue
+        if not RE_ASSINATURA.match(m.get("content") or ""):
+            continue   # digitada por pessoa
         if datetime.fromisoformat(quando.replace("Z", "+00:00")) < corte:
             continue
         for i, parte in enumerate(matinal.expandir([m])):

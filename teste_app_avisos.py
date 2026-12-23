@@ -29,9 +29,11 @@ unica = matinal.montar([{"titulo": "Prazos", "parte": 1, "quando": "1", "texto":
 MSGS = [
     {"id": "m1", "sender": "AGENT", "createdAt": iso(agora), "content": "*Annie*:\n" + unica},
     {"id": "m2", "sender": "CONTACT", "createdAt": iso(agora), "content": "pode mandar"},
-    {"id": "m3", "sender": "USER", "createdAt": iso(agora), "content": "⚠️ *Audiência designada*\nCPF 529.982.247-25"},
-    {"id": "m4", "sender": "AGENT", "createdAt": iso(agora - timedelta(days=30)), "content": "antiga"},
+    {"id": "m3", "sender": "USER", "createdAt": iso(agora), "content": "*Annie*:\n⚠️ *Audiência designada*\nCPF 529.982.247-25"},
+    {"id": "m4", "sender": "AGENT", "createdAt": iso(agora - timedelta(days=30)), "content": "*Annie*:\nantiga"},
     {"id": "m5", "sender": "AGENT", "createdAt": iso(agora), "content": None},
+    {"id": "m6", "sender": "AGENT", "createdAt": iso(agora), "content": "Oi, Dra., o cliente do prazo ligou"},
+    {"id": "m7", "sender": "USER", "createdAt": iso(agora), "content": "*Thalyta*:\nTem uma audiência"},
 ]
 log = []
 b = Banco()
@@ -54,6 +56,8 @@ assert ls["zaia:m1:1"]["assunto"] == "agenda"
 m3 = ls["zaia:m3:0"]
 assert m3["urgente"] and m3["assunto"] == "audiencia" and "529" not in m3["texto"] and "[CPF]" in m3["texto"]
 assert all(l["advogado"] == "fernanda" for l in ls.values())
+assert [a.assunto_de(t) for t in ("🧭 Deixa eu ver o prazo", "Bom dia, Dra. Fernanda", "📱 Stories de hoje", "🤖 FECHADOR — lead",
+                                   "📎 Documento de cliente", "Olá")] == ["secretario", "resumo", "marketing", "sistema", "documento", "outros"]
 # segunda leitura igual: nada de novo
 assert obs("ler_conversa", {"conversaId": "c1"}, {"messages": MSGS}) == 0 and len(b.lotes) == 1
 # resposta estranha da Za.Ia e chave desligada
