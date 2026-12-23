@@ -614,10 +614,13 @@ class Copia:
             for linha in pendentes:
                 try:
                     n, tp = self._mensagens(linha)
-                except RuntimeError:
+                except RuntimeError as erro:
                     # a Za.Ia às vezes devolve "resposta vazia" para uma conversa: pula e tenta de novo amanhã;
-                    # 5 seguidas é a Za.Ia ou o banco fora do ar, aí para
+                    # 5 seguidas é a Za.Ia ou o banco fora do ar, aí para. "Vazia" não conta para as 5 (22/12: 8
+                    # conversas longas voltam sempre vazias, no fim da fila, e a rodada parava nelas todo dia)
                     com_erro += 1
+                    if "vazia" in str(erro).lower():
+                        continue
                     seguidas += 1
                     if seguidas >= 5:
                         raise

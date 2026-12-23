@@ -1,0 +1,107 @@
+"""Aplicativo do advogado, fase 1 (22/12/2026): cópia dos avisos do WhatsApp no banco privado. Sem IA.
+
+Observa, dentro de MCP.chamar_cru, as leituras que o plantão JÁ faz do privado de cada advogado (o Secretário relê a
+conversa sempre que chega mensagem). Toda mensagem do escritório ali vira uma linha em app_avisos (Supabase), venha
+do despachante, de rotina na nuvem ou de agendamento. Não faz leitura extra na Za.Ia, não envia nada e não muda o que
+sai no WhatsApp. A mensagem única da manhã e a do fim do dia são separadas por seção.
+
+Chave = id da mensagem + seção: reiniciar o plantão não duplica. Só os últimos DIAS dias.
+Desligar: APP_AVISOS=0. Falha do banco nunca derruba o plantão: tenta de novo na leitura seguinte, depois da pausa.
+Privacidade: CPF mascarado; o log só leva contagens.
+"""
+import os
+import re
+import threading
+from datetime import datetime, timedelta, timezone
+
+DIAS = 14
+LOTE = 200
+_conversas = {}          # id da conversa -> advogado
+_gravadas = set()        # chaves já no banco (nesta execução)
+_trava = threading.Lock()
+
+RE_ASSINATURA = re.compile(r"^\s*\*(?:Annie|Automa[çc][ãa]o)[^*\n]*\*:?\s*", re.I)
+RE_URGENTE = re.compile(r"⚠️|🚨|prazo fatal|fatal hoje|vence hoje|vencid[oa]|urgente|audi[êe]ncia designada", re.I)
+ASSUNTOS = [  # vale o título; a primeira que casar
+    ("falha", r"\berros?\b|falh|autocorre|cota da api|rob[ôo] do easyjur"),
+    ("pendencia", r"pend[êe]ncia|sem resposta"),
+    ("prazo", r"\bprazos?\b|protocolo|controladoria"),
+    ("audiencia", r"audi[êe]ncia"),
+    ("andamento", r"publica[çc]|andamento|movimenta|fase processual|\bdjen\b|o que foi"),
+    ("financeiro", r"financeir|receita|parcela|repasse|pagamento|comprovante"),
+    ("documento", r"document|contrato|zapsign|assinatura|procura[çc]"),
+    ("atendimento", r"reuni|atendimento|\blead\b|proposta|resgate|retorno mensal"),
+    ("agenda", r"agenda|compromisso|lembrete"),
+]
+
+
+def ligado():
+    return os.environ.get("APP_AVISOS", "1") != "0"
+
+
+def titulo_de(texto):
+    corpo = RE_ASSINATURA.sub("", texto or "", count=1)
+    linha = next((l for l in corpo.splitlines() if re.search(r"\w", l)), "Aviso do escritório")
+    return re.sub(r"[*_~]", "", linha).strip()[:140]
+
+
+def assunto_de(titulo):
+    return next((nome for nome, r in ASSUNTOS if re.search(r, titulo, re.I)), "conversa")
+
+
+def linhas(advogado, msgs, agora=None):
+    """As mensagens do escritório viram linhas de app_avisos; o que o próprio advogado escreveu fica de fora."""
+    import copia_zaia
+    import matinal
+    corte = (agora or datetime.now(timezone.utc)) - timedelta(days=DIAS)
+    saida = []
+    for m in msgs or []:
+        quando = m.get("createdAt")
+        if not m.get("id") or not quando or str(m.get("sender") or "").upper() == "CONTACT":
+            continue
+        if datetime.fromisoformat(quando.replace("Z", "+00:00")) < corte:
+            continue
+        for i, parte in enumerate(matinal.expandir([m])):
+            texto, _ = copia_zaia.mascarar_cpf(RE_ASSINATURA.sub("", parte.get("content") or "", count=1).strip())
+            if not texto:
+                continue   # arquivo sem legenda
+            titulo = titulo_de(texto)
+            saida.append({"chave": f"zaia:{m['id']}:{i}", "advogado": advogado, "assunto": assunto_de(titulo),
+                          "titulo": titulo, "texto": texto, "urgente": bool(RE_URGENTE.search(titulo)),
+                          "criado_em": quando, "whatsapp_em": quando})
+    return saida
+
+
+def observar(ferramenta, args, resultado, advogados, log=print, banco=None):
+    """advogados: telefone -> chave. Chamado depois de cada leitura da Za.Ia; devolve quantas linhas gravou."""
+    if ferramenta not in ("buscar_conversa_por_telefone", "ler_conversa") or not ligado():
+        return 0
+    try:
+        if not isinstance(resultado, dict):
+            return 0
+        if ferramenta == "buscar_conversa_por_telefone":
+            adv = advogados.get("".join(c for c in str(args.get("telefone") or "") if c.isdigit()))
+            conv = (resultado.get("conversa") or {}).get("id")
+            if adv and conv:
+                _conversas[conv] = adv
+            return 0
+        adv = _conversas.get(args.get("conversaId"))
+        if not adv:
+            return 0
+        if banco is None:
+            import banco
+        if not banco.disponivel():
+            return 0
+        with _trava:
+            novas = [l for l in linhas(adv, resultado.get("messages")) if l["chave"] not in _gravadas]
+            for i in range(0, len(novas), LOTE):
+                lote = novas[i:i + LOTE]
+                banco._req("POST", "app_avisos?on_conflict=chave", lote,
+                           {"Prefer": "resolution=ignore-duplicates,return=minimal"})
+                _gravadas.update(l["chave"] for l in lote)
+        if novas:
+            log(f"app: {len(novas)} aviso(s) copiado(s) para o banco")
+        return len(novas)
+    except Exception as erro:  # noqa: BLE001 — a cópia nunca pode atrapalhar o plantão
+        log(f"app: aviso não copiado ({type(erro).__name__})")
+        return 0

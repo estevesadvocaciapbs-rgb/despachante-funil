@@ -395,7 +395,11 @@ class MCP:
         for tentativa in range(3):
             freio_zaia(ferramenta)
             try:
-                return self._chamar_uma_vez(ferramenta, args)
+                resultado = self._chamar_uma_vez(ferramenta, args)
+                import app_avisos  # 22/12: cópia dos avisos do privado dos advogados para o aplicativo (só observa)
+                app_avisos.observar(ferramenta, args, resultado, {DANIELLE["tel"]: "danielle", FERNANDA["tel"]: "fernanda",
+                                                                  LUCAS["tel"]: "lucas"}, log)
+                return resultado
             except RuntimeError as e:
                 m = RE_LIMITE_ZAIA.search(str(e))
                 instavel = re.search(r"HTTP (50[0234]|52\d)\b|prisma|timed out|resposta sem dados", str(e))  # 14/12 e 17/12: queda da Za.Ia some em segundos
