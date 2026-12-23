@@ -43,6 +43,7 @@ function doPost(e) {
     var p = JSON.parse(e.postData.contents);
     var chave = PropertiesService.getScriptProperties().getProperty('CHAVE');
     if (!chave || p.chave !== chave) return saida({ ok: false, erro: 'chave inválida' });
+    if (p.acao === 'painel_ler') return saida(painelLer(p.parte));  // painel.gs: só leitura, não segura a trava
     var trava = LockService.getScriptLock();
     trava.waitLock(30000);
     try {

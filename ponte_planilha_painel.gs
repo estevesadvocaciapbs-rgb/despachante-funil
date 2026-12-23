@@ -493,6 +493,116 @@ function painelAppLer() {
     easyjur_em: PropertiesService.getScriptProperties().getProperty('PAINEL_EASYJUR_EM') || '' };
 }
 
+/**
+ * Ação "painel_ler" do doPost (23/12/2026): tudo o que as telas do Painel de Gestão mostram, para o painel_dados.py (VPS)
+ * levar ao banco do aplicativo. Só leitura. parte 'djen' = página das teses (aba oculta _djen).
+ * O Painel de Gestão mora no aplicativo do advogado (aba Gestão, só o gestor); painel_site.gs ficou aposentado.
+ */
+var PAINEL_SITE_DIAS = 120;      // até quantos dias de arquivos o painel carrega
+function pSiteTexto(v, fmt) {
+  if (v instanceof Date) return Utilities.formatDate(v, FUSO, fmt || 'yyyy-MM-dd');
+  return v === null || v === undefined ? '' : v;
+}
+function pSiteAba(pl, nome) {
+  var sh = pl.getSheetByName(nome);
+  if (!sh || sh.getLastRow() < 2) return [];
+  var v = sh.getDataRange().getValues();
+  v.shift();
+  return v;
+}
+function painelLer(parte) {
+  if (parte === 'djen') {
+    var sh = pPlanilha().getSheetByName('_djen');
+    if (!sh || sh.getLastRow() < 2) return { ok: false, erro: 'sem teses' };
+    return { ok: true, html: sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map(function (l) { return String(l[0]); }).join(''),
+      em: String(pSiteTexto(sh.getRange(1, 1).getValue(), 'yyyy-MM-dd HH:mm')) };
+  }
+  var pl = pPlanilha();
+  var corte = Utilities.formatDate(new Date(Date.now() - PAINEL_SITE_DIAS * 864e5), FUSO, 'yyyy-MM-dd');
+  var gravado = '';
+  // Arquivos: data, cliente, área, origem, pessoa, ação, início, fim, minutos, custo, arquivo, tipo, link
+  var arquivos = pSiteAba(pl, 'Arquivos').filter(function (l) { return pSiteTexto(l[0]) >= corte; }).map(function (l) {
+    var g = String(pSiteTexto(l[17], 'yyyy-MM-dd HH:mm'));
+    if (g > gravado) gravado = g;
+    return [pSiteTexto(l[0]), l[1], l[2], l[3], l[4], l[6], String(pSiteTexto(l[7], 'HH:mm')), String(pSiteTexto(l[8], 'HH:mm')),
+      Number(l[9]) || 0, Number(l[10]) || 0, l[11], l[12], l[14]];
+  });
+  // Prazos: prazo, status, advogado, cliente, descrição, peça, pasta achada, nº arquivos novos, exemplos, alerta, pasta,
+  // fatal, concluído em, processo, id (16/12)
+  var prazos = pSiteAba(pl, 'Prazos da semana').map(function (l) {
+    return [pSiteTexto(l[0]), l[1], l[2], l[3], l[4], l[5], l[6], l[7], l[8], l[9], l[10], pSiteTexto(l[11]), pSiteTexto(l[12]),
+      String(l[13] || ''), String(l[14] || '')];
+  });
+  // Parados (regra de 16/12): cliente, área, última ação, dias sem ação, processos ativos, última conversa, pasta,
+  // situação (parado/aguardando), próximo item em aberto, movimentações 12 meses, de onde vem a última ação, id
+  var parados = pSiteAba(pl, 'Clientes parados').map(function (l) {
+    return [l[0], l[1], String(pSiteTexto(l[2])), l[3], l[4], pSiteTexto(l[5]), l[6], String(l[7] || 'parado'), String(l[8] || ''),
+      l[9] === '' || l[9] == null ? '' : Number(l[9]), String(l[10] || ''), String(l[11] || '')];
+  });
+  // Conversas: data, nome, tipo, total msgs, sem resposta, quem respondeu, 1ª msg, última msg (telefone fica de fora)
+  var conversas = pSiteAba(pl, 'Conversas (WhatsApp)').map(function (l) {
+    return [pSiteTexto(l[0]), l[1], l[3], Number(l[5]) || 0, l[6], l[7], String(pSiteTexto(l[8], 'HH:mm')),
+      String(pSiteTexto(l[9], 'HH:mm'))];
+  });
+  var equipe = pSiteAba(pl, 'Equipe').map(function (l) { return [l[1], Number(l[2]) || 0, l[3], String(l[0] || ''), String(l[6] || '')]; });
+  // Timesheet (365 dias): dia, pessoa, cliente, id_cliente, tipo, descrição, categoria, minutos, fonte, atrasado, fatal
+  var corte365 = Utilities.formatDate(new Date(Date.now() - 365 * 864e5), FUSO, 'yyyy-MM-dd');
+  var timesheet = pSiteAba(pl, 'Timesheet').filter(function (l) { return pSiteTexto(l[0]) >= corte365; }).map(function (l) {
+    return [pSiteTexto(l[0]), l[1], l[2], String(l[3] || ''), l[5], String(l[6] || '').slice(0, 90), l[7], Number(l[8]) || 0,
+      l[9], l[10], pSiteTexto(l[12]), String(l[15] || ''), String(l[16] || ''), Number(l[17]) || 0,
+      String(l[18] || '').slice(0, 300), Number(l[19]) || 0];
+  });
+  // Valor da hora: pessoa, horas, horas 90d, itens, % atrasados, gerado, gerado/h, recebido, recebido/h, comerciais, internas
+  var valorHora = pSiteAba(pl, 'Valor da hora');
+  // Rentabilidade: cliente, id, honorários, 12 meses, horas, R$/h, repasses, R$/h líquido, itens, quem, último
+  var rentab = pSiteAba(pl, 'Rentabilidade por cliente').map(function (l) {
+    return [l[0], String(l[1]), Number(l[2]) || 0, Number(l[3]) || 0, Number(l[4]) || 0, Number(l[5]) || 0,
+      Number(l[6]) || 0, Number(l[7]) || 0, Number(l[8]) || 0, l[9], pSiteTexto(l[10]), Number(l[11]) || 0, Number(l[12]) || 0,
+      Number(l[13]) || 0, Number(l[14]) || 0, Number(l[15]) || 0, Number(l[16]) || 0, Number(l[17]) || 0, Number(l[18]) || 0,
+      Number(l[19]) || 0, Number(l[20]) || 0];
+  });
+  // Rendimento por entrega (04/12): por advogado e por caso, sem medir tempo
+  var rendAdv = pSiteAba(pl, 'Rendimento por advogado').map(function (l) {
+    return [l[0]].concat(l.slice(1, 13).map(function (v) { return Number(v) || 0; }));
+  });
+  var rendCaso = pSiteAba(pl, 'Rendimento por caso').map(function (l) {
+    return [l[0], String(l[1]), String(l[2]), Number(l[3]) || 0, Number(l[4]) || 0, Number(l[5]) || 0, Number(l[6]) || 0,
+      pSiteTexto(l[7]), Number(l[8]) || 0, Number(l[9]) || 0, Number(l[10]) || 0, Number(l[11]) || 0, Number(l[12]) || 0,
+      Number(l[13]) || 0, String(l[14] || ''), pSiteTexto(l[15])];
+  });
+  var pastas = pSiteAba(pl, 'Pastas dos clientes');
+  // Controladoria (12/12): abas ocultas _ctrl_* gravadas pelo despachante (controladoria_painel.py)
+  var ctrl = { em: {} };
+  ['prazos', 'vencidos', 'publicacoes', 'protocolo', 'semana', 'pecas', 'pecas_fila', 'pecas_saude'].forEach(function (p) {
+    ctrl[p] = pSiteAba(pl, '_ctrl_' + p).map(function (l) { return l.map(function (c) { return String(pSiteTexto(c)); }); });
+  });
+  pSiteAba(pl, '_ctrl_em').forEach(function (l) { ctrl.em[String(l[0])] = String(pSiteTexto(l[1], 'yyyy-MM-dd HH:mm')); });
+  return { ok: true, dados: {
+    arquivos: arquivos, prazos: prazos, parados: parados, conversas: conversas, equipe: equipe,
+    timesheet: timesheet, valorHora: valorHora, rentab: rentab, rendAdv: rendAdv, rendCaso: rendCaso,
+    pastasAchadas: pastas.filter(function (l) { return l[2]; }).length, pastasTotal: pastas.length,
+    deOutros: pSiteAba(pl, 'Arquivos de outras contas').length,
+    clientesAtivos: pSiteAba(pl, '_clientes_easyjur').length, atualizado: gravado, ctrl: ctrl, comercial: pSiteComercial(pl),
+    djenEm: (function () { var sh = pl.getSheetByName('_djen'); return sh ? String(pSiteTexto(sh.getRange(1, 1).getValue(), 'yyyy-MM-dd HH:mm')) : ''; })(),
+    planilha: pl.getUrl()
+  } };
+}
+
+function pSiteComercial(pl) {
+  var sh = pl.getSheetByName('Custo comercial');
+  if (!sh) {
+    sh = pl.insertSheet('Custo comercial');
+    sh.getRange(1, 1, 1, 4).setValues([['mês (AAAA-MM)', 'custo do mês (R$)', 'horas contratadas no mês', 'quem (opcional)']])
+      .setFontWeight('bold');
+    sh.getRange('A:A').setNumberFormat('@');
+    sh.setFrozenRows(1);
+    return [];
+  }
+  return pSiteAba(pl, 'Custo comercial').filter(function (l) { return l[0]; }).map(function (l) {
+    return [String(pSiteTexto(l[0], 'yyyy-MM')).slice(0, 7), Number(l[1]) || 0, Number(l[2]) || 0, String(l[3] || '')];
+  });
+}
+
 // ------------------------------------------------------------------ abas montadas pelo script
 
 function pEscrever(nome, cab, linhas, formatos) {
