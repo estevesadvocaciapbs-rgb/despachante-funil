@@ -1810,6 +1810,9 @@ def cliente_em_andamento(L):
 
 def equipe_assumiu(L):
     """Alguém do escritório escreveu depois do briefing (fora a Annie): o atendimento é humano a partir dali."""
+    # 23/12: "Bloquear IA" posta no meio da conversa (pelo painel ou pelo Secretário) também para o fechador
+    if any(isinstance(x, dict) and x.get("id") == "claude-etiqueta-3" for x in ((L.conv.get("contact") or {}).get("labels") or [])):
+        return True
     corte = L.lead["quando"] - timedelta(minutes=5)
     return any(equipe_falou(m) and L.d.ler_iso(m["createdAt"]) >= corte for m in L.msgs)
 

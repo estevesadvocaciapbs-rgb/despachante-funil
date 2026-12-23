@@ -42,6 +42,10 @@ class FichaInvalida(ValueError):
     pass
 
 
+class ClienteNaoAchado(RuntimeError):
+    pass
+
+
 def ler_iso(t):
     return datetime.fromisoformat(t.replace("Z", "+00:00"))
 
@@ -170,7 +174,7 @@ def _cliente(ej, f):
     achados = [p for p in (ej.chamar("list_pessoas", nome=f["cliente_nome"], page_size=20) or {}).get("data") or []
                if _sem_acento(re.sub(r"\s+", " ", p.get("nome") or "")) == alvo]
     if len(achados) != 1:
-        raise RuntimeError(f"cliente pelo nome: {len(achados)} cadastro(s) com esse nome completo no EasyJur")
+        raise ClienteNaoAchado(f"cliente pelo nome: {len(achados)} cadastro(s) com esse nome completo no EasyJur")
     return achados[0]["id"]
 
 
@@ -209,14 +213,20 @@ def _gravar(ej, chave, f):
             if marca in (i.get("descricao") or ""):
                 return f"agenda nº {i.get('id')} já estava gravada"
         conflito = _conflito(ej, f["advogado"], f["data"], f["hora"], f["fim"])
-        args = {"tipo": f["tipo"], "id_advogado": f["advogado"], "data": f["data"].isoformat(),
+        # o EasyJur não tem o tipo COMPROMISSO e recusava tudo (erro 422, visto em 23/12): vai como OUTROS
+        args = {"tipo": "OUTROS" if f["tipo"] == "COMPROMISSO" else f["tipo"], "id_advogado": f["advogado"], "data": f["data"].isoformat(),
                 "data_fim": f["data"].isoformat(), "hora_inicio": f["hora"], "hora_fim": f["fim"],
                 "descricao": f"{f['desc']} (criado pelo WhatsApp) {marca}"}
         for k_ficha, k_api in (("advogado2", "id_advogado2"), ("processo", "processo"),
                                ("publicacao", "codigo_publicacao"), ("local", "local")):
             if k_ficha in f:
                 args[k_api] = f[k_ficha]
-        cliente = _cliente(ej, f)
+        solto = ""
+        try:
+            cliente = _cliente(ej, f)
+        except ClienteNaoAchado:   # não trava a agenda: vai com o nome na descrição e o aviso (23/12)
+            cliente, solto = None, " ⚠️ sem ligar ao cadastro: não achei um cliente único com esse nome no EasyJur"
+            args["descricao"] = f"{f['desc']} · cliente: {f['cliente_nome']} (criado pelo WhatsApp) {marca}"
         if cliente:
             args["cliente"] = cliente
         novo = _id(ej.chamar("create_agenda", **args))
@@ -225,7 +235,7 @@ def _gravar(ej, chave, f):
             if not ok:
                 raise RuntimeError("o EasyJur não confirmou a gravação")
             novo = ok[0].get("id")
-        frase = f"agenda nº {novo} ({f['data']:%d/%m} {f['hora']})"
+        frase = f"agenda nº {novo} ({f['data']:%d/%m} {f['hora']})" + solto
         return frase + (f" ⚠️ já havia outro compromisso às {conflito} nesse dia" if conflito else "")
     aid = _achar_agenda(ej, f)
     try:

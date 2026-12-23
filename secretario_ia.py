@@ -35,6 +35,7 @@ from datetime import datetime, timedelta, timezone
 import encaminhar_midia
 import aprendizado
 import financeiro_ia as fin
+import secretario_extra as sx
 
 BRT = timezone(timedelta(hours=-3))
 MODELO = os.environ.get("SECRETARIO_MODELO", "claude-haiku-5-5")
@@ -310,6 +311,8 @@ def f_buscar_contato(s, adv, a):
         etq = [_texto_campo(e) for e in (c.get("etiquetas") or c.get("tags") or [])]
         saida.append({"contato_id": cid, "nome": c.get("name") or c.get("nome"), "final_telefone": tel[-4:],
                       "etiquetas": [e for e in etq if e][:8]})
+    if not saida:
+        saida = sx.contato_parecido(s, a["busca"])
     return saida or "nenhum contato encontrado com esse nome"
 
 
@@ -338,7 +341,13 @@ def f_agenda(s, adv, a):
             "data_interna_fim": _data_iso(a.get("ate") or a["de"]), "page_size": 100}
     if a.get("tipo"):
         args["tipo"] = a["tipo"]
-    itens = _lista(s.ej("list_agenda", **args))
+    try:
+        itens = _lista(s.ej("list_agenda", **args))
+    except Exception as erro:
+        copia = sx.da_copia(quem, erro, args["data_interna_inicio"], args["data_interna_fim"])
+        if copia is None:
+            raise
+        return copia
     saida = []
     for i in itens:
         if i.get("status") == "S":
@@ -369,7 +378,15 @@ def f_prazos(s, adv, a):
     if (a.get("cliente") or "").strip():
         args["cliente_nome"] = a["cliente"].strip()
     saida = []
-    for i in _lista(s.ej("list_agenda", **args)):
+    try:
+        itens = _lista(s.ej("list_agenda", **args))
+    except Exception as erro:
+        copia = None if a.get("concluidos") else sx.da_copia(
+            quem, erro, args["data_interna_inicio"], args["data_interna_fim"], so_prazo=True)
+        if copia is None:
+            raise
+        return copia
+    for i in itens:
         if i.get("status") == "S" or (i.get("status") == "C" and not a.get("concluidos")):
             continue
         o_que, proc = controladoria.assunto(i)
@@ -418,8 +435,8 @@ def f_pendentes(s, adv, a):
     resp = EQUIPE_ZAIA.get(quem)
     if resp:
         for t in _lista(s.zaia.chamar("listar_tarefas", responsavelId=resp, slugColuna="a_fazer", limit=100))[:40]:
-            saida["tarefas_abertas"].append({"titulo": mascarar(t.get("titulo") or "")[:120],
-                                             "prazo": t.get("prazo"), "contato": _texto_campo(t.get("contato"))})
+            saida["tarefas_abertas"].append({"titulo": mascarar(t.get("title") or t.get("titulo") or "")[:120],
+                                             "prazo": t.get("dueDate") or t.get("prazo"), "contato": _texto_campo(t.get("contato"))})
     return saida
 
 
@@ -521,7 +538,7 @@ def f_remover_licao(s, adv, a, e, agora):
 # ------------------------------------------------------------------ plano (só com o "sim")
 TIPOS_ACAO = ("mensagem_cliente", "compromisso", "tarefa", "etiqueta", "nota", "lancamento", "salvar_contato",
               "contrato_zapsign", "atualizar_processo", "prazo", "publicacao", "cadastrar_pessoa", "encaminhar_cartao",
-              "cadastro_do_contrato")
+              "cadastro_do_contrato") + sx.TIPOS
 # encaminhar_cartao (04/12, pedido do Dr. Lucas): o cartão de contato que chegou numa conversa vai a outra pessoa. A API
 # da Za.Ia não manda cartão nativo do WhatsApp (testado: .vcf chega como documento), então vão o arquivo .vcf (no
 # celular, tocar nele abre "adicionar contato") e uma linha com nome e telefone. Sai só com o "sim" (vai a terceiro).
@@ -585,7 +602,12 @@ def linha_ficha(acao, adv):
     elif op != "AGENDA":
         partes.append(f"de {_data_br(acao['data_antiga'])} {acao.get('hora_antiga') or ''}".strip())
     if op != "DESMARCAR":
-        partes += [f"data {_data_br(acao['data'])}", f"hora {acao['hora']}"]
+        hora = str(acao.get("hora") or "").strip()
+        if not hora:   # tarefa e prazo podem ir sem horário (o EasyJur grava 00:00); o resto precisa da hora
+            if (op == "AGENDA" and acao.get("tipo_agenda") not in ("TAREFA", "PRAZO")) or "hora" not in acao and op == "REMARCAR":
+                raise ValueError("falta o horário (hora HH:MM); tarefa sem horário vai com hora vazia")
+            hora = "00:00"
+        partes += [f"data {_data_br(acao['data'])}", f"hora {hora}"]
         if acao.get("fim"):
             partes.append(f"fim {acao['fim']}")
     if op == "AGENDA":
@@ -963,7 +985,11 @@ def validar_acao(s, acao, adv, acoes=()):
     if t in ACOES_ZAIA and pediu_easyjur(_estado.get("pedido")):
         raise ValueError("o advogado pediu no EasyJur, e esta ação é da Za.Ia. Tarefa ou compromisso no EasyJur = "
                          "compromisso (tipo_agenda TAREFA); cadastro de pessoa/cliente no EasyJur = cadastrar_pessoa")
-    if t == "lancamento":
+    for k in [k for k in acao if k.startswith("_")]:   # campo interno é só do programa
+        acao.pop(k)
+    if t in sx.TIPOS:
+        sx.validar(s, acao, adv)
+    elif t == "lancamento":
         fin.validar(acao, acoes)
     elif t == "cadastrar_pessoa":
         validar_pessoa(s, acao)
@@ -1167,6 +1193,8 @@ def assina(acao, adv):
 
 def descrever(acao, adv):
     t = acao["tipo"]
+    if t in sx.TIPOS:
+        return sx.descrever(acao, adv)
     if t == "lancamento":
         return fin.descrever(acao)
     if t == "prazo":
@@ -1300,6 +1328,8 @@ def e_financeiro(plano):
 
 def executar_acao(s, acao, adv, plano_id, ordem):
     t = acao["tipo"]
+    if t in sx.TIPOS:
+        return sx.executar(s, acao, adv)
     if t == "mensagem_cliente":
         c = contato_info(s, acao["contato_id"])
         texto = f"{ADVS[assina(acao, adv)]['assinatura']}\n{acao['texto'].strip()}"
@@ -1742,9 +1772,7 @@ COMO VOCÊ TRABALHA
     nunca de número de item, de workflow ou de agenda_id.
   * Os comandos antigos (OK 2, LIDA 1 3, PRAZO 2 fatal 13/10, MANTER 2) quem executa é o programa; se chegarem a você no
     meio de um texto, trate como o mesmo pedido em português.
-- Arquivos no Drive (mover, salvar em pasta): ainda não consigo; diga isso em uma linha e sugira o comando PASTA do aviso
-  de documento, quando existir.
-- APRENDER (vale também no financeiro e no grupo): se o advogado corrigir você ("não foi isso", "errado", "não pedi isso",
+""" + sx.INSTRUCOES + """- APRENDER (vale também no financeiro e no grupo): se o advogado corrigir você ("não foi isso", "errado", "não pedi isso",
   "de novo?", "o plano está errado", "não era receita, era baixa"), entenda o erro, chame
   registrar_licao com uma regra GERAL curta para não repetir (sem nome de cliente, telefone ou dado pessoal) e então faça
   certo. Se ele pedir para esquecer uma lição, use remover_licao.
@@ -1787,13 +1815,16 @@ ACAO = {"type": "object", "additionalProperties": False, "required": ["tipo"], "
     # atualizar_processo (capa do processo no EasyJur)
     "fase": {"type": "string", "enum": list(FASES_PROCESSO)}, "arquivar": B, "nota": S, "encerramento": S,
     # prazo (agenda_id) e publicacao (item do resumo ou processo_numero): controladoria sem códigos (04/12)
-    "o_que": {"type": "string", "enum": list(O_QUE_PRAZO + O_QUE_PUB)}, "item": S, "processo_numero": S,
+    "o_que": {"type": "string", "enum": list(O_QUE_PRAZO + O_QUE_PUB + sx.O_QUE_TAREFA)}, "item": S, "processo_numero": S,
     "workflow": {"type": "string", "enum": list(_WF_NOMES)}, "fatal": S, "interno": S,
     # cadastrar_pessoa (EasyJur)
     "fisica_juridica": {"type": "string", "enum": ["F", "J"]}, "papel": {"type": "string", "enum": list(PAPEIS_PESSOA)},
     "email": S, "observacoes": S,
     # cadastro_do_contrato (contrato assinado lido por ler_contrato)
-    "contrato_lido": S, "criar_contrato": B}}
+    "contrato_lido": S, "criar_contrato": B,
+    # funções de 23/12 (secretario_extra.py)
+    "tarefa_id": S, "agendamento_id": S, "midia_ids": {"type": "array", "items": S, "maxItems": 10}, "pasta": S,
+    "area_pasta": {"type": "string", "enum": list(sx.AREAS_PASTA)}, "annie_item": I, "situacao": S, "resposta": S}}
 
 FERRAMENTAS = [
     _ferramenta("buscar_contato", "Procura cliente/lead na Za.Ia por nome (ou parte). Devolve contato_id, nome, final do "
@@ -1856,7 +1887,7 @@ FERRAMENTAS = [
                 "favorecido_nome, plano_despesa, valor, vencimento, pago_em?+forma, advogado (responsável), "
                 "cliente_pessoa_id?, descricao; baixa_despesa → despesa_id, favorecido_nome?, pago_em, forma, valor? (SÓ quando o que saiu do banco difere do valor da despesa: o valor pago), descricao? (só deste item); processo → "
                 "processo_id, tipo_processo, valor, vencimento, pago_em?+forma, descricao; cancelar_despesa → despesa_id; cancelar_receita → receita_id, cliente_nome_completo). "
-                "Datas DD/MM/AAAA.",
+                "Datas DD/MM/AAAA" + sx.PLANO,
                 {"acoes": {"type": "array", "items": ACAO, "minItems": 1, "maxItems": 8}}, ["acoes"]),
     _ferramenta("cancelar_plano", "Descarta o plano que esperava o 'sim'.", {}, []),
     _ferramenta("ler_contrato", "Lê o PDF ou a foto de um contrato assinado que o advogado mandou NESTE privado "
@@ -1876,14 +1907,14 @@ FERRAMENTAS = [
     _ferramenta("registrar_licao", "Guarda uma regra geral aprendida com uma correção do advogado (sem dado de cliente).",
                 {"licao": S}, ["licao"]),
     _ferramenta("remover_licao", "Apaga uma lição pelo número.", {"numero": I}, ["numero"]),
-]
+] + sx.ferramentas(_ferramenta, S, B, list(EQUIPE_ZAIA))
 LEITURA = {"buscar_contato": f_buscar_contato, "conversa_do_contato": f_conversa_do_contato, "agenda": f_agenda,
            "prazos": f_prazos, "pessoa_easyjur": f_pessoa_easyjur, "processos_do_cliente": f_processos_do_cliente,
            "processo_por_numero": f_processo_por_numero, "pendentes_de_resposta": f_pendentes,
            "receitas_do_cliente": fin.f_receitas_do_cliente, "despesas": fin.f_despesas,
-           "financeiro_do_processo": fin.f_financeiro_do_processo}
+           "financeiro_do_processo": fin.f_financeiro_do_processo, **sx.CONSULTAS}
 LEITURA_EASYJUR = {"agenda", "prazos", "pessoa_easyjur", "processos_do_cliente", "processo_por_numero",
-                   "receitas_do_cliente", "despesas", "financeiro_do_processo"}
+                   "receitas_do_cliente", "despesas", "financeiro_do_processo"} | sx.CONSULTAS_EASYJUR
 INTERNAS = {"enviar_recado": f_enviar_recado, "responder_recado": f_responder_recado, "lembrete": f_lembrete,
             "encaminhar_midia": f_encaminhar_midia, "ler_contrato": f_ler_contrato,
             "vigiar_resposta": f_vigiar_resposta, "registrar_licao": f_registrar_licao, "remover_licao": f_remover_licao}

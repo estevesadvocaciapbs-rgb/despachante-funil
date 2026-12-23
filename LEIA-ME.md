@@ -576,3 +576,11 @@ Dias úteis, 7h40 (Belém), no VPS. Lê fontes públicas (Comitê Gestor do IBS,
 STJ, Diário Oficial, DJEN e imprensa jurídica), sem IA, e manda **só ao Dr. Lucas** o que ainda não foi mandado, dentro
 da mensagem única da manhã. Sem novidade não manda nada; na segunda-feira confirma que está funcionando. Fonte com 3
 falhas seguidas aparece no aviso. Ver sem enviar: `python radar_reforma.py --simular`.
+
+## Funções novas do Secretário (23/12/2026, `secretario_extra.py`)
+Tiradas dos pedidos que os advogados fizeram e ele não atendia. Consultas na hora: valores a receber e a pagar por período,
+publicação com o texto, base de informações do escritório, tarefas da Za.Ia, mensagens programadas, ZapSign (assinado ou não,
+modelos), documentos do cliente no Drive e leitura de PDF, foto e Word. Com o "sim": concluir ou mudar tarefa, cancelar mensagem
+programada, guardar documentos na pasta do cliente e ensinar regra à Annie (só o Dr. Lucas). Sem cota no EasyJur, agenda e
+prazos vêm da última cópia, com aviso. Falta o Trello (precisa de chave criada pelo escritório). Teste:
+`python teste_secretario_extra.py`.
