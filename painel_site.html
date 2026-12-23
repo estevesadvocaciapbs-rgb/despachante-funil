@@ -205,6 +205,26 @@ main{padding:20px 28px 70px;max-width:1440px}
   .dois{grid-template-columns:1fr}
   input[type=search]{width:100%}
 }
+/* ---- criador de peças (23/12) ---- */
+.pc{border:1px solid var(--line);border-radius:12px;background:var(--surface);margin-top:10px}
+.pc>summary{list-style:none;cursor:pointer;padding:14px 16px;display:grid;grid-template-columns:minmax(190px,1.1fr) minmax(300px,1.5fr) minmax(200px,1.3fr) 118px;gap:14px;align-items:center}
+.pc>summary::-webkit-details-marker{display:none}
+.pc>summary:hover{background:var(--surface-2);border-radius:12px}
+.pc .nm{font-weight:650}
+.pc .etp{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.pc .etp span{font-size:10.5px;color:var(--muted);text-align:center;line-height:1.25}
+.pc .etp i{display:block;height:7px;border-radius:4px;background:var(--surface-3);margin-bottom:4px}
+.pc .etp .ok i{background:var(--good)} .pc .etp .ok{color:var(--good-ink)}
+.pc .etp .anda i{background:var(--s1)} .pc .etp .anda{color:var(--s1)}
+.pc .etp .espera i,.pc .etp .parcial i{background:var(--warn)} .pc .etp .espera,.pc .etp .parcial{color:var(--warn-ink)}
+.pc .etp .falta i,.pc .etp .trava i{background:var(--crit)} .pc .etp .falta,.pc .etp .trava{color:var(--crit-ink)}
+.pc .dd{text-align:right;font-size:12px;color:var(--text-2);white-space:nowrap}
+.pc .dentro{border-top:1px solid var(--line);padding:4px 16px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:4px 24px}
+.pc .dentro h3{font-size:12.5px;margin:14px 0 6px}
+.pc .dentro ul{margin:0;padding-left:16px} .pc .dentro li{margin:5px 0;font-size:13px}
+.pc .dentro .det{display:block}
+.pcsaude{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:12.5px;color:var(--text-2)}
+@media (max-width:1000px){.pc>summary{grid-template-columns:1fr}.pc .dd{text-align:left}}
 </style>
 </head>
 <body>
@@ -242,6 +262,7 @@ main{padding:20px 28px 70px;max-width:1440px}
       <section class="secao" id="s-geral"></section>
       <section class="secao" id="s-ctrl"></section>
       <section class="secao" id="s-prazos"></section>
+      <section class="secao" id="s-pecas"></section>
       <section class="secao" id="s-equipe"></section>
       <section class="secao" id="s-comercial"></section>
       <section class="secao" id="s-clientes"></section>
@@ -627,11 +648,53 @@ function djen(){
 }
 function djenMontar(){ var f=document.getElementById('djenQuadro'); if(f && DJEN && DJEN.html && !f.srcdoc) f.srcdoc=DJEN.html; }
 
+/* ================= Criador de peças (23/12) ================= */
+var PC={cli:0,resp:1,entrada:2,sit:3,motivo:4,quem:5,dias:6,etapas:7,itens:8,nota:9,rev:10,link:11,mov:12};
+var PCSIT={travado:['crit','travado',0],decisao:['warn','espera decisão',1],incompleto:['warn','incompleto',2],pronto:['good','pronto para revisar',3],andando:['neu','andando',4],encerrado:['neu','encerrado',5],manual:['neu','feito à mão',6]};
+var PCTIPO=[['decisão','Decisões do advogado'],['fato','Fatos que faltam'],['documento','Documentos que faltam'],['texto','Textos sem aprovação'],['cálculo','Cálculo'],['defeito','Defeitos do sistema']];
+var PCABERTO={};
+function pcJ(t){ try{ return JSON.parse(t||'[]'); }catch(e){ return []; } }
+function pcCaso(l){
+  var s=PCSIT[l[PC.sit]]||['neu',l[PC.sit],9], it=pcJ(l[PC.itens]), rv=pcJ(l[PC.rev]), d=Number(l[PC.dias])||0;
+  var et=pcJ(l[PC.etapas]).map(function(e){ return '<span class="'+esc(e[1])+'"><i></i>'+esc(e[0])+'</span>'; }).join('');
+  var grupos=PCTIPO.map(function(t){ var g=it.filter(function(i){return i[0]===t[0];}); return g.length? '<div><h3>'+esc(t[1])+' ('+g.length+')</h3><ul>'+g.map(function(i){return '<li>'+esc(i[1])+'<span class="det">com: '+esc(i[2])+'</span></li>';}).join('')+'</ul></div>' : ''; }).join('');
+  if(rv.length) grupos+='<div><h3>O que o Revisor manda ajustar ('+rv.length+')</h3><ul>'+rv.map(function(r){return '<li>'+st(r[0]==='CRÍTICO'?'crit':'warn',r[0].toLowerCase())+' '+esc(r[1])+'</li>';}).join('')+'</ul></div>';
+  return '<details class="pc" data-pc="'+esc(l[PC.cli])+'"'+(PCABERTO[l[PC.cli]]?' open':'')+'><summary><div><div class="nm">'+esc(l[PC.cli])+'</div>'+advTag(l[PC.resp])+'</div><div class="etp">'+et+'</div>'+
+    '<div>'+st(s[0],s[1])+(l[PC.nota]?' <span class="det" style="display:inline">nota '+esc(l[PC.nota])+'</span>':'')+'<div class="det">'+esc(l[PC.motivo])+'</div>'+(l[PC.quem]?'<div class="det">Com: <b>'+esc(l[PC.quem])+'</b></div>':'')+'</div>'+
+    '<div class="dd">'+(d? d+(d===1?' dia':' dias')+' sem mudança':'mexido hoje')+'</div></summary>'+
+    '<div class="dentro">'+(grupos||'<p class="nota" style="margin-top:12px">Nada listado como pendente.</p>')+'</div>'+
+    '<p class="nota" style="padding:0 16px 14px;margin:0">'+(l[PC.link]?'<a href="'+esc(l[PC.link])+'" target="_blank" rel="noopener">Abrir a pasta</a> · ':'')+'Entrou em '+br(l[PC.entrada])+'</p></details>';
+}
+function pecas(){
+  var C=D.ctrl||{}, L=(C.pecas||[]).filter(function(l){return okAdv(l[PC.resp])&&okBusca(l[PC.cli]);}), fila=C.pecas_fila||[], sd=C.pecas_saude||[];
+  L=L.slice().sort(function(a,b){ return (PCSIT[a[PC.sit]]||[0,0,9])[2]-(PCSIT[b[PC.sit]]||[0,0,9])[2] || (Number(b[PC.dias])||0)-(Number(a[PC.dias])||0); });
+  var n=function(s){ return L.filter(function(l){return l[PC.sit]===s;}).length; }, auto=L.filter(function(l){return l[PC.sit]!=='manual';}), mao=L.filter(function(l){return l[PC.sit]==='manual';});
+  var quem={}; auto.forEach(function(l){ var it=pcJ(l[PC.itens]); if(!it.length&&l[PC.quem]) quem[l[PC.quem]]=(quem[l[PC.quem]]||0)+1; it.forEach(function(i){ quem[i[2]]=(quem[i[2]]||0)+1; }); });
+  var hb=Object.keys(quem).map(function(k){return {k:k,v:quem[k]};}).sort(function(a,b){return b.v-a.v;});
+  var segura=fila.filter(function(f){return f[5];}).length, cor={ok:'good','atenção':'warn',erro:'crit'};
+  var cab=[{t:'texto'},{t:'área'},{t:'situação'},{t:'dias',num:1},{t:'segura a peça de'},{t:'o que foi perguntado'}];
+  return ajuda('Como ler o criador de peças','<ul><li>Cada linha é um cliente. A barra tem <b>7 etapas</b>: verde está feito, azul está andando, amarelo espera alguém ou tem ressalva, vermelho trava, cinza ainda não começou.</li><li>Clique na linha para ver <b>o que falta e com quem está</b>.</li><li><b>Travado</b>: o sistema não consegue seguir. <b>Incompleto</b>: o rascunho existe, mas ainda não pode ser usado. <b>Pronto para revisar</b>: só falta o advogado.</li><li>Atualiza sozinho a cada 30 minutos, nos dias úteis.</li></ul>')+
+    '<div class="grid kpis">'+
+      kpi('Travados',num(n('travado')),'o sistema não consegue seguir',{cor:'var(--crit)'})+
+      kpi('Esperam decisão',num(n('decisao')),'briefing sem resposta do advogado',{cor:'var(--warn)'})+
+      kpi('Incompletos',num(n('incompleto')),'rascunho com pendência',{cor:'var(--warn)'})+
+      kpi('Prontos para revisar',num(n('pronto')),'só falta o advogado',{cor:'var(--good)'})+
+      kpi('Textos em revisão',num(fila.length),segura+' seguram peça de cliente',{cor:'var(--s1)'})+
+    '</div>'+
+    '<div style="margin-top:16px">'+(auto.length? auto.map(pcCaso).join('') : '<div class="card vazio">Nenhum caso no criador de peças'+(F.adv||F.q?' com esse filtro':'')+'.</div>')+'</div>'+
+    (mao.length?'<details class="ajuda" style="margin-top:12px"><summary>'+num(mao.length)+(mao.length===1?' cartão feito':' cartões feitos')+' à mão, de antes do Redator</summary><ul>'+mao.map(function(l){return '<li>'+esc(l[PC.cli])+' · '+advTag(l[PC.resp])+' · desde '+br(l[PC.entrada])+'</li>';}).join('')+'</ul></details>':'')+
+    '<div class="grid dois" style="margin-top:16px">'+card('Com quem está','Pendências de todos os casos acima, por quem resolve.',hbarras(hb,num))+
+    card('O sistema está funcionando?',esc(ctrlEm('pecas_saude')),'<div class="pcsaude">'+sd.map(function(x){return '<div>'+st(cor[x[1]]||'neu',x[1])+' <b>'+esc(x[0])+'</b><div class="det">'+esc(x[2])+'</div></div>';}).join('')+'</div>')+'</div>'+
+    '<div style="margin-top:16px">'+card('Textos na revisão da Dra. Danielle','Primeiro os que seguram peça de cliente.',tabela('pcfila',cab,fila.map(function(f){ var d=Number(f[3])||0; return {v:[f[0],f[1],f[2],d,f[5],f[4]], h:['<b>'+esc(f[0])+'</b>',esc(f[1]),st(/respondido/.test(f[2])?'good':/esperando/.test(f[2])?'warn':'neu',f[2]),f[3]===''?'':(d>=3?st('crit',d+' dias'):num(d)),esc(f[5]),'<div class="desc">'+esc(f[4])+'</div>']}; }),{lim:10,vazio:'Nenhum texto na fila.'}))+'</div>';
+}
+document.addEventListener('toggle',function(e){ if(e.target.dataset&&e.target.dataset.pc!==undefined) PCABERTO[e.target.dataset.pc]=e.target.open; },true);
+
 /* ================= navegação ================= */
 var ICONE={
   geral:'<path d="M3 12l9-8 9 8M5 10v10h14V10"/>', ctrl:'<path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',
   prazos:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', equipe:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.6c1.9.7 3 2.6 3.5 5.4"/>',
   comercial:'<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>', clientes:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 20V10"/>',
+  pecas:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"/>',
   parados:'<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>', whats:'<path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/>',
   djen:'<path d="M12 3v18M5 7h14M5 7l-3 7a4 4 0 0 0 6 0L5 7zM19 7l-3 7a4 4 0 0 0 6 0l-3-7zM8 21h8"/>'};
 var SECOES=[
@@ -639,6 +702,7 @@ var SECOES=[
   {s:'geral',t:'Resumo',sub:'O escritório num relance: entregas, horas, honorários e o que pede atenção.',f:'pab',fn:geral},
   {s:'ctrl',t:'Controladoria',sub:'Prazos, publicações e protocolos de cada advogado.',f:'ab',fn:ctrl},
   {s:'prazos',t:'Prazos da semana',sub:'De 7 dias atrás a 7 dias à frente, com a situação de cada prazo explicada.',f:'ab',fn:prazos},
+  {s:'pecas',t:'Criador de peças',sub:'Em que etapa está cada petição, o que trava e com quem.',f:'ab',fn:pecas},
   {g:'Pessoas e dinheiro'},
   {s:'equipe',t:'Equipe e rendimento',sub:'Quanto rende o trabalho de cada advogado, sem cronômetro.',f:'pa',fn:equipe},
   {s:'comercial',t:'Comercial (SDR / fechador)',sub:'Custo da hora de quem capta e o retorno em leads e casos novos.',f:'p',fn:comercial},
@@ -655,6 +719,8 @@ function montarMenu(){
   document.getElementById('advs').innerHTML='<button data-adv="" class="on">Todos</button>'+ADVS.map(function(a){return '<button data-adv="'+a+'"><span class="bol" style="background:'+COR[a]+'"></span>'+a+'</button>';}).join('');
   var C=D.ctrl||{}, vc=(C.vencidos||[]).length, pz=D.prazos.filter(function(p){var g=sitPrazo(p).g; return g==='vencido'||g==='hoje';}).length;
   if(vc) document.querySelector('#menu [data-s=ctrl]').insertAdjacentHTML('beforeend','<span class="badge" title="vencidos em aberto">'+vc+'</span>');
+  var tv=(C.pecas||[]).filter(function(l){return l[3]==='travado'||l[3]==='decisao';}).length;
+  if(tv) document.querySelector('#menu [data-s=pecas]').insertAdjacentHTML('beforeend','<span class="badge" title="travados ou esperando decisão">'+tv+'</span>');
   if(pz) document.querySelector('#menu [data-s=prazos]').insertAdjacentHTML('beforeend','<span class="badge" title="vencem hoje ou venceram">'+pz+'</span>');
 }
 function desenhar(){

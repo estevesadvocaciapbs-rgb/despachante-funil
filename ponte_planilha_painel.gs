@@ -442,7 +442,8 @@ function painelGravarEasyjur(prazos, clientes, extras) {
  * vencidos, publicacoes, protocolo, semana). Cada parte troca inteira a aba oculta "_ctrl_<parte>"; a aba "_ctrl_em"
  * guarda quando cada parte foi gravada. O site do painel lê essas abas na seção Controladoria.
  */
-var CTRL_PARTES = ['prazos', 'vencidos', 'publicacoes', 'protocolo', 'semana', 'computador'];  // computador: tempo_computador.py (15/12)
+var CTRL_PARTES = ['prazos', 'vencidos', 'publicacoes', 'protocolo', 'semana', 'computador',
+  'pecas', 'pecas_fila', 'pecas_saude'];  // pecas*: pecas_painel.py, seção Criador de peças (23/12); computador: tempo_computador.py (15/12)
 function painelGravarControladoria(parte, colunas, linhas) {
   if (CTRL_PARTES.indexOf(parte) < 0) return { ok: false, erro: 'parte desconhecida' };
   colunas = colunas || [];

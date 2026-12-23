@@ -41,3 +41,5 @@
 20 10 * * 1 /home/escritorio/despachante/rotina.sh app-parcelas app_itens.py --parcelas
 # Rotinas do despachante: áudio de atendimento presencial vira texto (dias úteis 10h e 15h de Belém, antes do Redator; sem Claude)
 0 13,18 * * 1-5 /home/escritorio/despachante/rotina.sh transcrever-atendimentos transcrever_atendimentos.py
+# Rotinas do despachante: painel Criador de peças (dias úteis, 7h-19h de Belém, a cada 30 min; sem Claude)
+12,42 10-22 * * 1-5 /home/escritorio/despachante/rotina.sh pecas-painel pecas_painel.py

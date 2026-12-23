@@ -109,6 +109,8 @@ function doPost(e) {
     if (p.acao === 'audios_sem_texto') return saida(audiosSemTexto(p));    // versão 15 (23/12): atendimento presencial
     if (p.acao === 'ler_audio') return saida(lerAudio(p));
     if (p.acao === 'gravar_texto') return saida(gravarTexto(p));
+    if (p.acao === 'pecas_ler') return saida(pecasLer(p));                 // versão 16 (23/12): painel Criador de peças
+    if (p.acao === 'pecas_fila') return saida(pecasFila());
     if (p.acao === 'teste') return saida({ ok: true, calendario: CALENDARIO, versao: VERSAO });
     return saida({ ok: false, erro: 'ação desconhecida' });
   } catch (err) {
@@ -273,7 +275,7 @@ function criarSalaAberta() {
  * e prova encaminhada por lead que ainda não era cliente se perdia). Mídia de GRUPO (pasta com o número do grupo,
  * 18 dígitos, não telefone) não interessa: vai para a lixeira na limpeza seguinte, de qualquer idade.
  */
-var VERSAO = 15;
+var VERSAO = 16;
 var PASTA_MIDIAS = '1x8EkMbdFFHt8Bl4uF-QRHxi8t9jfbYH8';
 var DIAS_MIDIAS = 30;
 var DIAS_DOCS = 30;
@@ -1028,4 +1030,62 @@ function gravarTexto(p) {
   while (iguais.hasNext()) if (!iguais.next().isTrashed()) return { ok: true, ja_existia: true };
   achado.pasta.createFile(nome, texto, 'text/plain');
   return { ok: true, ja_existia: false };
+}
+
+/**
+ * Versão 16 (23/12/2026): painel "Criador de peças" (pecas_painel.py, no VPS). Só leitura.
+ * pecas_ler {pastas: [id]}: de cada pasta de cliente dentro de Processos, os nomes dos arquivos de Atendimento, Reuniões e
+ * "RT - rascunho" e o texto dos arquivos de controle do Redator (lista fechada). O documento do cliente não é lido.
+ * pecas_fila: a fila da revisão dos blocos, da cópia do montador no Drive.
+ */
+var PECAS_TEXTOS = ['PENDENCIAS.md', 'RT - rascunho.revisor.md', 'fatos.json', 'sem_bloco.txt', 'blocos_fora.txt', 'conferencia.md',
+  'lacunas.slots.txt', 'travado.md', 'recusado.md', 'aprovacao.md', 'montado.md'];
+var PECAS_LIMITE = 60000;   // caracteres por arquivo
+
+function pecasArquivos(pasta, textos, saidaTextos) {
+  var it = pasta.getFiles(), nomes = [];
+  while (it.hasNext()) {
+    var a = it.next(), n = a.getName().normalize('NFC');
+    if (n === 'desktop.ini') continue;
+    nomes.push([n, a.getLastUpdated().toISOString()]);
+    if (textos && PECAS_TEXTOS.indexOf(n) >= 0) saidaTextos[n] = a.getBlob().getDataAsString('UTF-8').slice(0, PECAS_LIMITE);
+  }
+  return nomes;
+}
+
+function pecasLer(p) {
+  var casos = {};
+  (p.pastas || []).slice(0, 40).forEach(function (id) {
+    try {
+      var pasta = DriveApp.getFolderById(String(id));
+      if (pasta.isTrashed() || !dentroDeProcessos(pasta)) { casos[id] = { erro: 'fora de Processos' }; return; }
+      var c = { nome: pasta.getName(), link: pasta.getUrl(), relato: [], rascunho: null, caso: [], textos: {} }, subs = pasta.getFolders();
+      while (subs.hasNext()) {
+        var s = subs.next(), n = s.getName().normalize('NFC');
+        if (PASTAS_ATENDIMENTO.indexOf(n) >= 0) c.relato = c.relato.concat(pecasArquivos(s));
+        if (n !== 'RT - rascunho') continue;
+        c.rascunho = pecasArquivos(s, true, c.textos);
+        c.link_rascunho = s.getUrl();
+        var k = s.getFoldersByName('caso');
+        if (k.hasNext()) c.caso = pecasArquivos(k.next(), true, c.textos);
+      }
+      casos[id] = c;
+    } catch (err) { casos[id] = { erro: String(err).slice(0, 120) }; }
+  });
+  return { ok: true, casos: casos };
+}
+
+function pecasFila() {
+  var it = DriveApp.getFoldersByName('montador-teses');
+  while (it.hasNext()) {
+    var b = it.next().getFoldersByName('biblioteca');
+    if (!b.hasNext()) continue;
+    var r = b.next().getFoldersByName('_revisao');
+    if (!r.hasNext()) continue;
+    var f = r.next().getFilesByName('fila.yaml');
+    if (!f.hasNext()) continue;
+    var a = f.next();
+    return { ok: true, texto: a.getBlob().getDataAsString('UTF-8'), em: a.getLastUpdated().toISOString() };
+  }
+  return { ok: false, erro: 'fila da revisão não achada' };
 }
