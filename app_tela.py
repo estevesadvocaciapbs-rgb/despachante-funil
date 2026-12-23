@@ -5,6 +5,7 @@
 2. Pedidos da tela (app_pedidos, linha própria do plantão, a cada 5 s):
    atualizar -> relê a planilha do painel e as conversas dos clientes DA PESSOA, e escreve as propostas que faltam
    preparar  -> acha o contato e sugere mensagens a um cliente (app_mensagens.py)
+   retirar   -> tira o cliente da lista sem enviar nada (já resolvido, ou não precisa de providência); repor -> desfaz
   voltar    -> desfaz o "Não precisa responder" que a própria pessoa tocou
 A lista A responder nasce da etiqueta PENDÊNCIA na Za.Ia: devolver é pôr a etiqueta E gravar o item na hora.
 Repositório PÚBLICO: o log leva só contagens e situações.
@@ -21,6 +22,7 @@ PRESO = timedelta(minutes=6)
 DESCANSO = timedelta(seconds=60)       # dois "atualizar" seguidos leem a Za.Ia uma vez só
 DESFAZER = timedelta(days=1)
 GESTOR = "lucas"
+MOTIVOS = ("resolvido", "sem_providencia")
 O_QUE = ("voltar_cliente", "tirar_cliente", "avisos_lidos", "avisos_resolvidos", "avisos_reabrir", "decidir_caso")
 DECISOES = {"seguir": "Seguir com o caso", "reuniao": "Marcar reunião", "nao": "Não seguir", "arquivar": "Tirar da lista (já resolvido)"}
 FUNDO = "(secretario,sistema,marketing,resumo)"
@@ -227,7 +229,60 @@ def voltar(banco, zaia, p, agora):
     return False
 
 
-def rodada(banco, zaia_fn, ponte=None, agora=None, ej=None, tipos="atualizar,voltar,preparar"):
+def retirar(banco, zaia, p, agora):
+    """Tira da lista sem enviar nada. c<telefone> = A responder de outra pessoa (gestor); número = Sem movimento."""
+    import app_itens
+    import app_ordens
+    adv, alvo = p["advogado"], p["alvo"]
+    tipo, chave = ("resposta", alvo[1:]) if alvo.startswith("c") else ("parado", alvo)
+    ls = banco._req("GET", f"app_itens?select=advogado,tipo,chave,dados,quando&tipo=eq.{tipo}&chave=eq.{chave}") or []
+    if tipo == "resposta":       # a própria lista usa o "Não precisa responder" (app_ordens.py)
+        ls = [l for l in ls if adv == GESTOR and l["advogado"] != adv]
+    else:
+        ls = [l for l in ls if adv == GESTOR or l["advogado"] == adv]
+    if not ls or p.get("motivo") not in MOTIVOS:
+        return False
+    if tipo == "resposta":
+        conv = (zaia.chamar("buscar_conversa_por_telefone", telefone=chave) or {}).get("conversa") or {}
+        velhos = [l for l in ls if l["dados"].get("mexeu") != conv.get("lastMessageAt")]
+        if velhos:      # o cliente escreveu depois do que estava na tela: mostra a conversa atual e não tira
+            msgs = (zaia.chamar("ler_conversa", conversaId=conv["id"]) or {}).get("messages") or [] if conv.get("id") else []
+            for l in velhos:
+                app_ordens._atualizar_item(banco, {"advogado": l["advogado"], "contato": chave}, conv, msgs)
+            return False
+    tirados = {k: v for k, v in (banco.ler_estado(app_itens.RETIRADOS) or {}).items()
+               if agora - datetime.fromisoformat(v["em"]) < (DESFAZER if k.startswith("c") else timedelta(days=400))}
+    tirados[alvo] = {"motivo": p["motivo"], "por": adv, "em": agora.isoformat(), "ultima": ls[0]["dados"].get("ultima"), "linhas": ls}
+    banco.gravar_estado(app_itens.RETIRADOS, tirados)
+    for l in ls:
+        if tipo == "resposta":
+            tirar(banco, zaia, l["advogado"], chave)
+        else:
+            banco._req("DELETE", f"app_itens?advogado=eq.{l['advogado']}&tipo=in.(parado)&chave=eq.{chave}", None, MINIMO)
+    return True
+
+
+def repor(banco, zaia, p, agora):
+    import app_itens
+    tirados = banco.ler_estado(app_itens.RETIRADOS) or {}
+    r = tirados.get(p["alvo"])
+    if not r or r["por"] != p["advogado"] or agora - datetime.fromisoformat(r["em"]) > DESFAZER:
+        return False
+    if p["alvo"].startswith("c"):
+        tel = p["alvo"][1:]
+        c = next((c for c in (zaia.chamar("buscar_contatos", query=tel, limit=3) or {}).get("contatos") or []
+                  if "".join(x for x in str(c.get("phone") or "") if x.isdigit()) == tel), None)
+        if not c or not all([devolver(banco, zaia, l["advogado"], tel, c.get("name"), c["id"], agora) for l in r["linhas"]]):
+            return False
+    else:
+        banco._req("POST", "app_itens?on_conflict=advogado,tipo,chave", [dict(l, atualizado_em=agora.isoformat()) for l in r["linhas"]],
+                   {"Prefer": "resolution=merge-duplicates,return=minimal"})
+    tirados.pop(p["alvo"])
+    banco.gravar_estado(app_itens.RETIRADOS, tirados)
+    return True
+
+
+def rodada(banco, zaia_fn, ponte=None, agora=None, ej=None, tipos="atualizar,voltar,preparar,retirar,repor"):
     agora = agora or _agora()
     if not banco.disponivel():
         return []
@@ -242,6 +297,8 @@ def rodada(banco, zaia_fn, ponte=None, agora=None, ej=None, tipos="atualizar,vol
         try:
             if p["tipo"] == "voltar":
                 certo = voltar(banco, zaia_fn(), p, agora)
+            elif p["tipo"] in ("retirar", "repor"):
+                certo = (retirar if p["tipo"] == "retirar" else repor)(banco, zaia_fn(), p, agora)
             elif p["tipo"] == "preparar":
                 import app_mensagens
                 certo = app_mensagens.preparar(banco, zaia_fn(), p, ej, agora=agora)
@@ -290,7 +347,7 @@ def iniciar(d):
         return None
     if not (_estado["thread"] and _estado["thread"].is_alive()):
         # "atualizar" leva até 1 min: quem abre uma mensagem não espera por ele
-        for tipos in ("atualizar,voltar", "preparar"):
+        for tipos in ("atualizar,voltar", "preparar,retirar,repor"):
             _estado["thread"] = threading.Thread(target=_laco, args=(d, tipos), name="app_tela", daemon=True)
             _estado["thread"].start()
     return _estado["thread"]
@@ -303,6 +360,7 @@ INSTRUCOES = """- O APLICATIVO DO ADVOGADO (23/12): Hoje, Avisos, Prazos, Proces
   movimento) e Secretário. Quando ele falar em "lista", "aba", "tela" ou "aplicativo", veja tela_do_aplicativo e use a ação
   aplicativo. "Coloca a Fulana de volta nos clientes", "tirei sem querer", "marquei que não precisava responder": é
   voltar_cliente (ache o contato_id com buscar_contato), NUNCA a etiqueta "Cliente". "Limpa meus avisos": avisos_lidos.
+  Tirar cliente da lista Sem movimento, ou da lista de outra advogada: ele toca em Tirar da lista, no próprio cliente.
   "Pode seguir com o caso da Fulana": decidir_caso. Claro ou escuro, notificações e onde recebe avisos: isso ele muda em
   Minha conta (o ícone de pessoa no alto); diga o caminho. Prazo e publicação das telas mudam no EasyJur (prazo, publicacao).
 """

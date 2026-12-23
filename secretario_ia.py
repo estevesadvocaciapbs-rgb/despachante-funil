@@ -50,6 +50,7 @@ PRECO_FIN = {"fin_in": 2.00, "fin_out": 10.00, "fin_cache_r": 0.10, "fin_cache_w
 RE_FINANCEIRO = re.compile(r"repass|receita|parcela|\bbaixa|pag[oaou]|paguei|\bpix\b|despesa|honor[aá]rio|r\$|"
                            r"\d+,\d{2}\b|lan[cç]a|alvar[aá]|acordo|boleto|transfer|comprovante|entrada|rateio", re.I)
 INTERVALO_S = 20
+APP_S = 4                                   # aplicativo: confere fala nova nesse passo
 ESPERA_RAJADA = timedelta(seconds=8)       # espera o advogado terminar de mandar (texto + áudio)
 PLANO_VALE = timedelta(hours=2)
 PLANO_VALE_FIN = timedelta(hours=24)        # lançamento esperando o "sim": lembra em 2 h, vale 1 dia
@@ -2013,12 +2014,12 @@ def _chamar_modelo(cliente, fin, **kw):
                                         betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kw)
 
 
-def conversar(s, cliente, adv, msgs, novas, e, agora, canal="privado", contexto_pronto=None):
+def conversar(s, cliente, adv, msgs, novas, e, agora, canal="privado", contexto_pronto=None, extra=""):
     """Uma volta de conversa com o modelo. Devolve o texto a mandar ao advogado (ou ao grupo Financeiro)."""
     _estado["canal"] = canal
     _estado["pedido"] = "\n".join(texto_msg(m) for m in (novas or []))  # o que ele pediu agora (guarda EasyJur x Za.Ia)
     try:
-        return _conversar(s, cliente, adv, msgs, novas, e, agora, canal, contexto_pronto)
+        return _conversar(s, cliente, adv, msgs, novas, e, agora, canal, contexto_pronto, extra)
     finally:
         _estado["canal"] = None
         _estado["pedido"] = ""
@@ -2091,10 +2092,10 @@ def conversa_sombra(s, cliente, adv, canal, contexto_txt, e, agora):
         _estado["canal"], _estado["sombra"] = None, False
 
 
-def _conversar(s, cliente, adv, msgs, novas, e, agora, canal, contexto_pronto):
+def _conversar(s, cliente, adv, msgs, novas, e, agora, canal, contexto_pronto, extra=""):
     chave = chave_plano(canal, adv)
     sistema = _sistema(e)
-    mensagens = [{"role": "user", "content": contexto_pronto or contexto(adv, msgs, novas, e, agora)}]
+    mensagens = [{"role": "user", "content": (contexto_pronto or contexto(adv, msgs, novas, e, agora)) + extra}]
     novo_plano = None
     fin = conversa_financeira(canal, novas, e["planos"].get(chave)) and not aprendizado.financeiro_barato(e)
     for _ in range(MAX_PASSOS):
@@ -2554,7 +2555,24 @@ def _laco(d):
                     gravar_estado(e)
         except Exception as erro:
             _log(f"volta falhou: {type(erro).__name__}: {str(erro)[:150]}")
-        time.sleep(max(3, INTERVALO_S - (time.monotonic() - inicio)))
+        try:
+            _espera(s, cliente, max(3, INTERVALO_S - (time.monotonic() - inicio)))
+        except Exception as erro:
+            _log(f"espera do aplicativo falhou: {type(erro).__name__}")
+            time.sleep(INTERVALO_S)
+
+
+def _espera(s, cliente, segundos):
+    """Entre uma volta e outra, atende na hora quem está com a tela do aplicativo aberta (só lê o banco próprio)."""
+    import app_secretario
+    fim = time.monotonic() + segundos
+    while (falta := fim - time.monotonic()) > 0:
+        time.sleep(min(APP_S, falta))
+        if ativo() and app_secretario.ha_novas():
+            with _trava:
+                e = ler_estado()
+                app_secretario.rodada(s, cliente, e, datetime.now(timezone.utc))
+                gravar_estado(e)
 
 
 def iniciar(d):

@@ -25,7 +25,7 @@ BASE = z(AG - timedelta(hours=2))
 class Banco:
     """PostgREST de mentira: filtros eq, lt, in; select e ordem por id."""
     def __init__(self):
-        self.t = {"app_envios": [], "app_conversa": [], "app_itens": []}
+        self.t = {"app_envios": [], "app_conversa": [], "app_itens": [], "app_avisos": []}
         self.e = {}
 
     def disponivel(self): return True
@@ -140,6 +140,32 @@ fala("outra"); assert fala("não", 7)["texto"] == "Combinado, não fiz nada." an
 b.t["app_conversa"].append({"id": 99, "advogado": "lucas", "de": "advogado", "texto": "x", "plano": None, "situacao": "lendo", "criado_em": z(AG - timedelta(minutes=11))})
 aps.rodada(Sis(), None, e, AG, b); assert b.t["app_conversa"][-1]["texto"] == aps.CAIU
 assert all(l["situacao"] == "lida" for l in b.t["app_conversa"])
+
+# ---- tratativa de aviso: contexto só do aviso, saídas viram botões, um assunto por vez
+assert aps.separar("a\n[[x | y | x | z | w]]") == ("a", ["x", "y", "z"]) and aps.separar("a") == ("a", [])
+visto = []
+def conversar(s, c, adv, msgs, novas, e, ag, canal, extra="", **k):
+    visto.append((extra, [m["content"] for m in msgs]))
+    return saida[0]
+sec.conversar = conversar
+class SisZap:
+    def conversa(self, tel): visto.append("zap"); return None, []
+b, e = Banco(), sec.ler_estado()
+b.t["app_avisos"] = [{"id": 5, "advogado": "lucas", "assunto": "financeiro", "titulo": "t", "texto": "Repasse. CPF 123.456.789-09 {x}", "criado_em": z(AG)},
+                     {"id": 6, "advogado": "fernanda", "assunto": "prazo", "titulo": "t", "texto": "segredo", "criado_em": z(AG)}]
+def linha(i, t, av): b.t["app_conversa"].append({"id": i, "advogado": "lucas", "de": "advogado", "texto": t, "plano": None, "aviso": av, "situacao": "nova", "criado_em": z(AG)})
+saida = ["🧭 Falta lançar.\n\n[[Lançar o repasse | Criar tarefa]]"]
+linha(1, "conversa geral antiga", None); b.t["app_conversa"][0]["situacao"] = "lida"
+linha(2, "Ver solução", 5); linha(3, "outro assunto", None)
+assert aps.ha_novas(b)
+aps.rodada(SisZap(), None, e, AG + timedelta(seconds=9), b)
+r = b.t["app_conversa"][-1]; assert (r["texto"], r["opcoes"], r["aviso"], r["plano"]) == ("Falta lançar.", ["Lançar o repasse", "Criar tarefa"], 5, None), r
+ex, ms = visto[0]; assert "Repasse." in ex and "{x}" in ex and "123.456" not in ex and len(ms) == 1 and "receita" in ms[0] and "zap" not in visto, visto
+assert b.t["app_conversa"][2]["situacao"] == "nova"
+aps.rodada(SisZap(), None, e, AG + timedelta(seconds=9), b); assert visto[1] == "zap" and visto[2][0] == "" and b.t["app_conversa"][-1]["aviso"] is None and not aps.ha_novas(b)
+e["planos"]["app:lucas"] = {"id": 9, "criado": sec.iso(AG), "acoes": [], "do_aviso": 5}   # plano do aviso 5 não vira botão em outro assunto
+linha(19, "mais um", None); aps.rodada(SisZap(), None, e, AG + timedelta(seconds=9), b); assert b.t["app_conversa"][-1]["plano"] is None and "app:lucas" not in e["planos"]
+linha(20, "Ver solução", 6); visto.clear(); aps.rodada(SisZap(), None, e, AG + timedelta(seconds=9), b); assert "segredo" not in str(visto), "aviso de outra pessoa não entra"
 
 # ---- rascunhos
 class IA:

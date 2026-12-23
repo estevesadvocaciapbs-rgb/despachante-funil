@@ -88,6 +88,17 @@ def itens_da_planilha(p):
     return {"agenda": agenda, "publicacao": pubs, "protocolo": prots, "parado": par}
 
 
+RETIRADOS = "app_retirados"              # {id do cliente ou c<telefone>: quem tirou da lista, por quê e o que estava lá}
+DESCANSA = timedelta(days=30)            # "não precisa de providência" volta a aparecer depois disso, se continuar parado
+
+
+def fora(retirados, chave, ultima, agora):
+    """Cliente tirado da lista Sem movimento: volta se houver ação nova e ele parar de novo, ou depois do descanso."""
+    r = retirados.get(str(chave))
+    return bool(r) and r.get("ultima") == ultima and (
+        r.get("motivo") == "resolvido" or agora - datetime.fromisoformat(r["em"]) < DESCANSA)
+
+
 def respostas(zaia, antigos, so=None):
     """Clientes com etiqueta PENDÊNCIA (so = só os deste advogado). antigos: {(advogado, chave): dados}, para não reler conversa parada."""
     from copia_zaia import mascarar_cpf
@@ -161,7 +172,9 @@ def rodada(banco, ponte=None, zaia=None, agora=None, so=None):
     if ponte:
         try:
             p = ponte("app_ler")
-            conta = {t: trocar(banco, t, l, agora) for t, l in itens_da_planilha(p).items()}
+            tipos, tirados = itens_da_planilha(p), banco.ler_estado(RETIRADOS) or {}
+            tipos["parado"] = [l for l in tipos["parado"] if not fora(tirados, l["chave"], l["dados"]["ultima"], agora)]
+            conta = {t: trocar(banco, t, l, agora) for t, l in tipos.items()}
             trocar(banco, "fonte", [_item(a, "fonte", "easyjur", {"em": p.get("easyjur_em") or "",
                                     "completa": any("id_advogado" in x for x in p.get("abertos") or [])})
                                     for a in TODOS], agora)
