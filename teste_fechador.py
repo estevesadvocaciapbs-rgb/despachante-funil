@@ -394,7 +394,7 @@ def novo_mundo(**campos):
     w, cli = Mundo(), Cliente()
     conv = Conversas(w)
     f._estado.update(falhas={}, devolvidos=set(), iniciados=set(), eventos=[], erros=0, privados={},
-                     motivados=set())
+                     motivados=set(), feitos={})
     w.msg(TEL, "AGENT", "*Annie*:\nobrigada", seg=-300)
     cli.campos.update(campos)
     rodada(3)
@@ -592,6 +592,53 @@ ok(not f.no_teste(iso(T0 - timedelta(hours=1)), d), "teste vencido ainda engole 
 f._estado.update(teste_janela=(ini, None))
 ok(not f.no_teste(iso(T0), d), "teste aberto há 4 dias ainda engole as mensagens")
 f._estado.update(teste_janela=None)
+
+# 28. caso V8694 (18 a 22/12): aviso de assinatura repetido, "Ok" virando dúvida e pergunta repetida
+def reinicia():
+    """Plantão novo: memória zerada e o grupo já não mostra os avisos antigos."""
+    for k in ("motivados", "feitos", "zapsign_visto"):
+        f._estado.pop(k, None)
+    w.grupo[:] = [g for g in w.grupo if f.MARCA_MOTIVO not in g["content"]]
+
+
+def recebidos():
+    return sum(f.RECEBI in m["content"] for m in conv.de(TEL)[1])
+
+
+ate_o_resumo_confirmado(9)
+fecha_os_dados()
+assina()
+ok(recebidos() == 1, "não avisou a assinatura uma vez")
+w.grupo.append({"sender": "CONTACT", "senderName": "Dra Danielle", "content": "Maria, pode seguir",
+                "createdAt": iso(w.agora + timedelta(seconds=30))})
+rodada(1, privados={})
+ok(f.SEGUE in ultima(), "OK em frase comum não avisou o cliente: " + ultima())
+reinicia()
+w.agora += timedelta(days=2)
+assina()
+rodada(3, privados={})
+ok(recebidos() == 1 and not [g for g in w.grupo if f.MARCA_MOTIVO in g["content"]],
+   "plantão novo repetiu o aviso de assinatura")
+n, ng = len(w.env), len(w.grupo)
+lead_diz("Ok, obrigado!")
+rodada(3, privados={})
+ok((len(w.env), len(w.grupo)) == (n, ng), "'Ok, obrigado!' virou dúvida")
+lead_diz("Posso pedir demissão e começar em outra empresa?")
+rodada(3, privados={})
+ok(f.PASSEI in ultima() and "já assinou" in w.grupo[-1]["content"], "pergunta depois de assinar não foi à equipe")
+ng = len(w.grupo)
+lead_diz("E o meu FGTS, como fica?")
+rodada(3, privados={})
+rodada(3, privados={})
+ok(len(w.grupo) == ng + 1 and "FGTS" in w.grupo[-1]["content"], "segunda pergunta não foi ao grupo uma vez só")
+ok(sum(f.PASSEI in m["content"] for m in conv.de(TEL)[1]) == 1, "repetiu 'vou passar a sua pergunta'")
+# conversa que já tinha o aviso repetido depois da decisão (é o estado do V8694): não reabre a decisão
+w.msg(TEL, "AGENT", f"*Annie*:\nMaria, recebi {f.RECEBI} pela confiança! Agora {f.ANALISE}.", seg=5)
+ok(f.etapa(conv.de(TEL)[1]) == "fim", "aviso repetido reabriu a decisão")
+for q in ("ok", "certo", "ta bom", "muito obrigada", "blz"):
+    ok(f.cortesia(q), f"'{q}' não é cortesia")
+for q in ("ok?", "aqui pede a foto do rg", "ok aqui pede obrigatoriamente a foto do rg", "posso assinar amanha"):
+    ok(not f.cortesia(q), f"'{q}' passou por cortesia")
 
 # 15. textos ao cliente sem travessão
 for nome in ("PERGUNTAS", "IMPACTO", "RESPOSTAS", "DADOS_CONTRATO"):

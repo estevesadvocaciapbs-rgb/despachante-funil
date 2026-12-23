@@ -98,7 +98,7 @@ def novo(area_txt, area, campos=None):
     conv = Conversas(w)
     LEAD = {"nome": "Joana Teste", "tel": TEL, "quando": T0, "texto": f"🆕 NOVA OPORTUNIDADE\nÁREA: {area_txt}\nx"}
     f._estado.update(falhas={}, devolvidos=set(), iniciados=set(), eventos=[], erros=0, privados={},
-                     motivados=set(), segurados=set())
+                     motivados=set(), feitos={}, segurados=set())
     w.msg(TEL, "CONTACT", "Oi, preciso de ajuda", seg=-600)
     w.msg(TEL, "AGENT", "*Annie*:\nobrigada", seg=-300)
 

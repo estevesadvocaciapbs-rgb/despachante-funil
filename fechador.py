@@ -301,17 +301,20 @@ def etapa(msgs):
     """Etapa do lead, tirada da última frase-marca do escritório: None, escolha, basicas, coleta, recap, parecer,
     proposta, dados, fim."""
     ordem = [(INTRO_BASICAS, "basicas"), (ESCOLHA, "escolha"), (INTRO, "coleta"), (ANALISE, "analise"), (RECAP, "recap"), (ENTREGUE, "parecer"), (PROPOSTA, "proposta"), (DADOS, "dados")]
-    atual = None
+    atual, decidido = None, False
     for m in msgs:
         if not do_escritorio(m):
             continue
         t = texto(m)
+        decidido = (decidido or SEGUE in t or CANCELADO in t) and PREPARANDO not in t
         if any(f in t for f in FINAIS):
             atual = "fim"
             continue
         for marca, nome in ordem:
             if marca in t:
                 atual = nome
+        if atual == "analise" and decidido:  # aviso de assinatura repetido não reabre a decisão já dada (22/12)
+            atual = "fim"
     return atual
 
 
@@ -1387,6 +1390,93 @@ SEM_FOTO = "Tirei do seu link a etapa da foto do documento"  # marca da resposta
 DOC_DEPOIS = "Depois que você assinar, eu te peço por aqui uma foto do seu RG ou da CNH"
 
 
+PASSEI = "Vou passar a sua pergunta para o advogado responsável, e ele te responde por aqui."
+RECEBI = "o seu contrato assinado, obrigada"  # aviso ao cliente de que a assinatura chegou
+# "Ok", "certo", "obrigado": não é pergunta e não pede resposta (caso V8694, 19/12: cada "Ok" virava dúvida no grupo)
+RE_CORTESIA = re.compile(r"(?:(?:ok|okay|oks|certo|ta|bom|bem|tudo|ta bom|esta|blz|beleza|obrigad[oa]|muito|valeu|"
+                         r"combinado|entendi|perfeito|otimo|show|joia|sim|desculpa|a|demora|eu|que|agradeco)\s*)+")
+MIDIAS = ("IMAGE", "DOCUMENT", "VIDEO", "STICKER")
+
+
+def cortesia(q):
+    limpo = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9? ]+", " ", q)).strip()
+    return "?" not in limpo and bool(not limpo or RE_CORTESIA.fullmatch(limpo))
+
+
+def _feitos_arq():
+    pasta = os.environ.get("ESTADO_DIR") or (os.path.expanduser("~/despachante/estado")
+                                             if os.environ.get("PLANTAO_LOCAL") == "vps" else "")
+    return os.path.join(pasta, "fechador_feitos.json") if pasta else ""
+
+
+def _feitos():
+    """O que o fechador já fez, em disco: a memória zera a cada plantão e o grupo só mostra as últimas mensagens."""
+    if "feitos" not in _estado:
+        try:
+            with open(_feitos_arq(), encoding="utf-8") as fh:
+                _estado["feitos"] = json.load(fh)
+        except (OSError, ValueError):
+            _estado["feitos"] = {}
+    return _estado["feitos"]
+
+
+def ja_feito(chave):
+    return chave in _feitos()
+
+
+def marcar_feito(chave, agora):
+    feitos = _feitos()
+    feitos[chave] = agora.isoformat()
+    corte = (agora - timedelta(days=120)).isoformat()
+    for k in [k for k, v in feitos.items() if v < corte]:
+        feitos.pop(k)
+    arq = _feitos_arq()
+    if not arq:
+        return
+    try:
+        with open(arq + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump(feitos, fh)
+        os.replace(arq + ".tmp", arq)
+    except OSError as e:
+        _log(f"não gravei o que já foi feito ({type(e).__name__})")
+
+
+def chave_assinatura(L):
+    """Um aviso de assinatura por contrato (o mesmo cliente pode ter outro caso depois)."""
+    return f"assinado|{L.tel}|{(ultima_com(L.msgs, PREPARANDO) or {}).get('createdAt', '')}"
+
+
+def ja_assinou(L):
+    """O fechador já tratou a assinatura deste contrato (disco ou a própria conversa do cliente)."""
+    m_prep, m_rec = ultima_com(L.msgs, PREPARANDO), ultima_com(L.msgs, RECEBI)
+    return ja_feito(chave_assinatura(L)) or bool(
+        m_prep and m_rec and m_rec["createdAt"] > m_prep["createdAt"]
+        and L.agora - L.d.ler_iso(m_rec["createdAt"]) > timedelta(hours=1))
+
+
+def passar_a_equipe(L, pergunta, titulo):
+    """Leva a pergunta ao grupo uma vez só e não repete ao cliente a mesma frase no mesmo dia."""
+    chave = f"duvida|{L.tel}|{L.msgs[-1]['createdAt']}"
+    if ja_feito(chave):
+        return
+    dita = ultima_com(L.msgs, PASSEI)
+    if not dita or L.agora - L.d.ler_iso(dita["createdAt"]) > timedelta(hours=12):
+        L.annie(PASSEI)
+    L.grupo(f"❓ *{titulo}* — {L.lead.get('nome', '')} ({L.tel})\n"
+            f"\"{pergunta[:300]}\"\nO fechador não sabe responder; alguém da equipe responde na conversa.")
+    marcar_feito(chave, L.agora)
+    L.evento("dúvida depois do link passada à equipe")
+
+
+def duvida_pos_assinatura(L):
+    """Contrato já assinado: documento e cortesia não pedem resposta; pergunta vai à equipe."""
+    i = max((k for k, m in enumerate(L.msgs) if do_escritorio(m)), default=-1)
+    pergunta = " ".join(texto(m) for m in L.msgs[i + 1:]
+                        if not do_escritorio(m) and m.get("contentType") not in MIDIAS)
+    if not cortesia(L.d.sem_acento(pergunta).lower()):
+        passar_a_equipe(L, pergunta, "Dúvida de cliente que já assinou")
+
+
 def sem_documento(q):
     """O cliente disse que não tem (ou perdeu) o documento com foto que o link pede."""
     return bool(RE_SEM_DOC.search(q) and (RE_DOC_FOTO.search(q) or re.search(r"\bperd", q)))
@@ -1417,8 +1507,14 @@ def duvida_pos_link(L):
     i = max(k for k, m in enumerate(L.msgs) if do_escritorio(m))
     pergunta = " ".join(texto(m) for m in L.msgs[i + 1:] if not do_escritorio(m))
     q = L.d.sem_acento(pergunta).lower()
+    if cortesia(q):
+        return
     ja_ditas = " ".join(texto(m) for m in L.msgs if do_escritorio(m))
-    if sem_documento(q) and SEM_FOTO not in ja_ditas:
+    # quem já disse que perdeu o documento e volta travado na foto ("não consigo avançar por conta das fotos")
+    i_link = max((k for k, m in enumerate(L.msgs) if do_escritorio(m) and LINK_CONTRATO in texto(m)), default=0)
+    falas = L.d.sem_acento(". ".join(texto(m) for m in L.msgs[i_link:] if not do_escritorio(m))).lower()
+    travou_na_foto = bool(re.search(r"\bfotos?\b", q)) and sem_documento(falas)
+    if (sem_documento(q) or travou_na_foto) and SEM_FOTO not in ja_ditas:
         if tirar_foto_do_link(L):
             abre = f"Sem problema, {L.nome}." if L.nome else "Sem problema."
             L.annie(f"{abre} {SEM_FOTO}. É só abrir o mesmo link, conferir os seus dados e assinar. {DOC_DEPOIS}, "
@@ -1437,10 +1533,7 @@ def duvida_pos_link(L):
         L.annie(abre + "\n" + "\n".join(f"• {r}" for r in respostas) + "\nQualquer dúvida no caminho, me chama aqui.")
         L.evento(f"respondeu dúvida depois do link ({len(respostas)} ponto(s))")
         return
-    L.annie("Vou passar a sua pergunta para o advogado responsável, e ele te responde por aqui.")
-    L.grupo(f"❓ *Dúvida depois do link do contrato* — {L.lead.get('nome', '')} ({L.tel})\n"
-            f"\"{pergunta[:300]}\"\nO fechador não sabe responder; alguém da equipe responde na conversa.")
-    L.evento("dúvida depois do link passada à equipe")
+    passar_a_equipe(L, pergunta, "Dúvida depois do link do contrato")
 
 
 def assinou(L, grupo):
@@ -1511,11 +1604,14 @@ def pos_assinatura(L, grupo, privados):
     """Contrato assinado: motivo do fechamento no grupo; se a proposta saiu sozinha, aviso ao cliente e pedido de
     OK / NAO ao advogado da área (Dra. Danielle no trabalhista)."""
     cod = codigo(L.tel)
-    if L.tel in _estado.setdefault("motivados", set()):
+    chave = chave_assinatura(L)
+    if ja_assinou(L):
         return
+    avisado = ultima_com(L.msgs, RECEBI)  # o grupo falhou depois do aviso ao cliente: refaz só o que falta
+    avisado = bool(avisado and avisado["createdAt"] > (ultima_com(L.msgs, PREPARANDO) or avisado)["createdAt"])
     pela_annie = not texto(ultima_com(L.msgs, PROPOSTA) or {}).startswith(ASSINATURAS)
     if any(MARCA_MOTIVO + cod in texto(m) and "assinado" in texto(m) for m in (grupo or {}).get("mensagens", [])):
-        _estado["motivados"].add(L.tel)
+        marcar_feito(chave, L.agora)
         return
     import analista
     r = L.ler("contrato assinado")
@@ -1527,7 +1623,8 @@ def pos_assinatura(L, grupo, privados):
         motivo += "\n\n" + detalhes_do_caso(L, r)
         motivo += "\n\n" + jeito_de_decidir(L.lead.get("nome"), L.adv["curto"] if L.c.get("so_decide") else None,
                                             pos_assinatura=True)
-        L.annie(f"{L.nome + ', recebi' if L.nome else 'Recebi'} o seu contrato assinado, obrigada pela confiança! "
+        if not avisado:
+            L.annie(f"{L.nome + ', recebi' if L.nome else 'Recebi'} o seu contrato assinado, obrigada pela confiança! "
                 f"Agora {ANALISE}. Se ele entender que não vale a pena seguir com a ação, o escritório te avisa por "
                 "aqui e você não tem custo nenhum. Pode ser que ele te peça algum documento por aqui."
                 + (PEDE_DOC if sem_foto(L) else ""))
@@ -1535,14 +1632,14 @@ def pos_assinatura(L, grupo, privados):
         motivo = texto_motivo(L, p, r, filtros(r, L.tese, L.agora, L.area),
                               f"contrato assinado com o OK de um advogado ao parecer V{cod}")
         motivo += "\n\n" + detalhes_do_caso(L, r) + "\n\nSe alguém discordar, avise aqui."
-        if sem_foto(L):
+        if sem_foto(L) and not avisado:
             L.annie(f"{L.nome + ', recebi' if L.nome else 'Recebi'} o seu contrato assinado, obrigada!" + PEDE_DOC)
     if sem_foto(L):
         motivo += "\n\n📎 Assinado sem a foto do documento: a Annie já pediu o RG ou a CNH ao cliente."
     L.grupo(motivo)
+    marcar_feito(chave, L.agora)
     if (L.agora < MOTIVO_AO_LUCAS_ATE) and not L.teste:
         L.privado(L.d.LUCAS, motivo)
-    _estado["motivados"].add(L.tel)
     L.evento("contrato assinado: motivo no grupo" + (", advogado vai confirmar" if pela_annie else ""))
 
 
@@ -2082,7 +2179,10 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
                     iniciar(L)
                     contagem["fechador"] = contagem.get("fechador", 0) + 1
             elif e == "fim":
-                if assinou(L, grupo):  # contrato assinado depois do fechador: motivo no grupo e, se preciso, OK/NAO
+                if ja_assinou(L):  # 22/12 (V8694): o aviso saiu da janela do grupo e foi repetido ao cliente
+                    if resposta_pronta(msgs, agora, d):
+                        duvida_pos_assinatura(L)
+                elif assinou(L, grupo):  # contrato assinado depois do fechador: motivo no grupo e, se preciso, OK/NAO
                     pos_assinatura(L, grupo, privados)
                     contagem["fechador"] = contagem.get("fechador", 0) + 1
                 elif ultima_com(msgs, LINK_CONTRATO) and resposta_pronta(msgs, agora, d):
