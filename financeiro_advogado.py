@@ -142,8 +142,8 @@ def main():
     try:
         v = coletar(ej, conhecidos, banco.ler_estado(ESTADO), datetime.now(timezone(timedelta(hours=-3))).strftime("%Y-%m-%d %H:%M"))
     except Exception as erro:  # noqa: BLE001 — sem dado de cliente no log; fica valendo a última lista boa
-        cota = "429" in str(erro) or "Too Many" in str(erro)
-        print("financeiro por advogado: " + ("cota do EasyJur esgotada, tento amanhã" if cota else f"falhou: {type(erro).__name__}"), flush=True)
+        cota = isinstance(erro, despachante.OrcamentoEasyJur) or "429" in str(erro)
+        print("financeiro por advogado: " + ("sem cota no EasyJur, tento amanhã" if cota else f"falhou: {type(erro).__name__}"), flush=True)
         return 0 if cota else 1
     banco.gravar_estado(ESTADO, v)
     print(f"financeiro por advogado: {len(v['abertas'])} parcela(s) em aberto, {len(v['donos'])} receita(s) com advogado", flush=True)
