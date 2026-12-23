@@ -39,3 +39,5 @@
 */5 * * * * /home/escritorio/despachante/rotina.sh app-push app_push.py
 # Rotinas do despachante: parcelas atrasadas no aplicativo, só para o Dr. Lucas (segunda, 7h20 de Belém)
 20 10 * * 1 /home/escritorio/despachante/rotina.sh app-parcelas app_itens.py --parcelas
+# Rotinas do despachante: áudio de atendimento presencial vira texto (dias úteis 10h e 15h de Belém, antes do Redator; sem Claude)
+0 13,18 * * 1-5 /home/escritorio/despachante/rotina.sh transcrever-atendimentos transcrever_atendimentos.py

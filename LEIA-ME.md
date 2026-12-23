@@ -590,3 +590,10 @@ Chave por advogado em `app_usuarios.avisos_em` (tela de conta do aplicativo; nas
 
 ## Casos para decidir (`app_casos.py`, 23/12/2026)
 Aba do aplicativo com o parecer que espera resposta e o contrato assinado que espera confirmação. O fechador continua dono da regra: `manter` publica em `app_itens` (tipo `caso`) o mesmo texto que foi ao grupo Firma 2026, e `decisao` faz o toque no aplicativo (`app_decisoes`) valer como o "OK V1234" do grupo. Decidido em um lugar, some do outro. A decisão leva a `base` (etapa + hora): a de uma etapa não vale na seguinte. "Pedir documento" é envio assinado (`app_envios`, ação `documento`, `app_ordens.py`). Notificação: `app_push.rodada_casos`, só a quantidade, das 7h às 20h. Sem decisão em 7 dias, o caso fica marcado e não some. `APP_CASOS=0` desliga. SQL: `vps/supabase/app_casos.sql`. Testes: `teste_app_casos.py`, `vps/supabase/teste_app_casos.sql`.
+
+## Áudio de atendimento presencial (`transcrever_atendimentos.py`, 23/12/2026)
+- **O que faz:** nos dias úteis, às 10h e às 15h de Belém, transcreve o áudio posto à mão em `Atendimento` ou `Reuniões` do cliente trabalhista e grava o .txt ao lado, antes das rodadas do Redator. Sem Claude e sem computador ligado.
+- **Caminho:** ponte v15 (`audios_sem_texto`, `ler_audio`, `gravar_texto`) e o transcritor do VPS. Nada é apagado nem sobrescrito.
+- **Limites:** 3 áudios por rodada, 50 MB por arquivo, 3 tentativas (na 3ª falha, avisa o Dr. Lucas uma vez).
+- **Precisa no VPS:** `imageio-ffmpeg` no venv do despachante.
+- **Testes:** `teste_transcrever_atendimentos.py` e `teste_ponte_atendimento.js`.

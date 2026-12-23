@@ -106,6 +106,9 @@ function doPost(e) {
     if (p.acao === 'limpar_escritorio') return saida(limparEscritorio(p));   // versão 10 (04/12)
     if (p.acao === 'espelhar') return saida(espelhar(p));            // versão 13 (04/12): agenda do advogado
     if (p.acao === 'midia_da_mensagem') return saida(midiaDaMensagem(p));   // versão 14 (04/12): encaminhar mídia
+    if (p.acao === 'audios_sem_texto') return saida(audiosSemTexto(p));    // versão 15 (23/12): atendimento presencial
+    if (p.acao === 'ler_audio') return saida(lerAudio(p));
+    if (p.acao === 'gravar_texto') return saida(gravarTexto(p));
     if (p.acao === 'teste') return saida({ ok: true, calendario: CALENDARIO, versao: VERSAO });
     return saida({ ok: false, erro: 'ação desconhecida' });
   } catch (err) {
@@ -270,7 +273,7 @@ function criarSalaAberta() {
  * e prova encaminhada por lead que ainda não era cliente se perdia). Mídia de GRUPO (pasta com o número do grupo,
  * 18 dígitos, não telefone) não interessa: vai para a lixeira na limpeza seguinte, de qualquer idade.
  */
-var VERSAO = 14;
+var VERSAO = 15;
 var PASTA_MIDIAS = '1x8EkMbdFFHt8Bl4uF-QRHxi8t9jfbYH8';
 var DIAS_MIDIAS = 30;
 var DIAS_DOCS = 30;
@@ -944,4 +947,85 @@ function midiaDaMensagem(p) {
   if (tamanho > LIMITE_MIDIA) return { ok: true, achou: true, grande: true, tamanho: tamanho, nome: arq.getName() };
   return { ok: true, achou: true, nome: arq.getName(), mime: arq.getMimeType(), tamanho: tamanho,
            base64: Utilities.base64Encode(arq.getBlob().getBytes()) };
+}
+
+/**
+ * Versão 15 (23/12/2026), atendimento presencial: o áudio posto à mão em Atendimento ou Reuniões do cliente trabalhista
+ * é transcrito pelo VPS, sem depender de computador ligado (pedido do Dr. Lucas). Três ações, com a chave de sempre:
+ * audios_sem_texto: áudios criados desde `desde` que ainda não têm um .txt de mesmo nome ao lado (só id, tamanho e data);
+ * ler_audio: um pedaço do arquivo, a partir de `inicio`; gravar_texto: cria o .txt ao lado do áudio.
+ * Só valem dentro dessas duas subpastas; nada é apagado, movido nem sobrescrito.
+ */
+var PASTAS_ATENDIMENTO = ['Atendimento', 'Reuniões'];
+var AREA_ATENDIMENTO = 'trabalhista';
+var EXT_AUDIO = /\.(m4a|mp3|ogg|opus|wav|aac)$/i;
+var DO_GRAVADOR = /^(Reuniao|Aula) /;   // esses o próprio gravador transcreve
+var PEDACO_AUDIO = 8 * 1024 * 1024;
+
+function ehPastaDeAtendimento(pasta) {   // Processos › TRABALHISTA › Cliente [› Família] › Atendimento
+  if (PASTAS_ATENDIMENTO.indexOf(pasta.getName().normalize('NFC')) < 0) return false;
+  var atual = pasta;
+  for (var nivel = 0; nivel < 4; nivel++) {
+    var pais = atual.getParents();
+    if (!pais.hasNext()) return false;
+    var pai = pais.next();
+    if (pai.getId() === PASTA_PROCESSOS) return nivel >= 2 && normal(atual.getName()) === AREA_ATENDIMENTO;
+    atual = pai;
+  }
+  return false;
+}
+
+function nomeDoTexto(nome) { return nome.replace(/\.[^.]+$/, '') + '.txt'; }
+
+function audiosSemTexto(p) {
+  var desde = new Date(p.desde), achados = [];
+  if (isNaN(desde.getTime())) return { ok: false, erro: 'data inválida' };
+  PASTAS_ATENDIMENTO.forEach(function (nome) {
+    var it = DriveApp.searchFolders('title = "' + nome + '" and trashed = false');
+    while (it.hasNext()) {
+      var pasta = it.next();
+      if (!ehPastaDeAtendimento(pasta)) continue;
+      var arqs = pasta.getFiles(), audios = [], textos = {};
+      while (arqs.hasNext()) {
+        var a = arqs.next(), n = a.getName();
+        if (/\.txt$/i.test(n)) textos[n.toLowerCase()] = 1;
+        else if (EXT_AUDIO.test(n) && !DO_GRAVADOR.test(n) && a.getDateCreated() >= desde) audios.push(a);
+      }
+      audios.forEach(function (a) {
+        if (textos[nomeDoTexto(a.getName()).toLowerCase()]) return;
+        achados.push({ id: a.getId(), nome: a.getName(), tamanho: a.getSize(), criado: a.getDateCreated().toISOString() });
+      });
+    }
+  });
+  achados.sort(function (x, y) { return x.criado < y.criado ? -1 : 1; });
+  return { ok: true, audios: achados };
+}
+
+/** {arquivo, pasta} do áudio, se ele estiver mesmo numa pasta de atendimento; senão, erro. */
+function audioDeAtendimento(id) {
+  var a = DriveApp.getFileById(String(id || ''));
+  if (a.isTrashed() || !EXT_AUDIO.test(a.getName())) throw new Error('não é áudio de atendimento');
+  var pais = a.getParents();
+  while (pais.hasNext()) {
+    var pasta = pais.next();
+    if (ehPastaDeAtendimento(pasta)) return { arquivo: a, pasta: pasta };
+  }
+  throw new Error('áudio fora de Atendimento/Reuniões de cliente');
+}
+
+function lerAudio(p) {
+  var a = audioDeAtendimento(p.id).arquivo, total = a.getSize(), ini = Math.floor(Number(p.inicio) || 0);
+  if (ini < 0 || ini >= total) return { ok: false, erro: 'posição inválida' };
+  var fim = Math.min(ini + PEDACO_AUDIO, total);
+  var bytes = a.getBlob().getBytes().slice(ini, fim);   // o Google entrega até 50 MB por arquivo
+  return { ok: true, total: total, inicio: ini, fim: fim, base64: Utilities.base64Encode(bytes) };
+}
+
+function gravarTexto(p) {
+  var achado = audioDeAtendimento(p.id), texto = String(p.texto || ''), nome = nomeDoTexto(achado.arquivo.getName());
+  if (!texto.trim() || texto.length > 2 * 1024 * 1024) return { ok: false, erro: 'texto vazio ou grande demais' };
+  var iguais = achado.pasta.getFilesByName(nome);
+  while (iguais.hasNext()) if (!iguais.next().isTrashed()) return { ok: true, ja_existia: true };
+  achado.pasta.createFile(nome, texto, 'text/plain');
+  return { ok: true, ja_existia: false };
 }
