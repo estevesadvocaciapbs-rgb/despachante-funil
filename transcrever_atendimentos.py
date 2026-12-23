@@ -119,6 +119,22 @@ def enviar(mp3, inicio, chave):
         time.sleep(30)
 
 
+def em_loop(texto):
+    """Texto inventado no ruído: uma palavra em mais da metade da fala, ou uma expressão curta repetida em série
+    (mesma regra do gravador; visto em 23/12 no teste com áudio real)."""
+    p = re.findall(r"\w+", texto.lower())
+    if len(p) < 6:
+        return False
+    if max(p.count(x) for x in set(p)) > len(p) / 2:
+        return True
+    for n in (2, 3, 4):
+        grupos = [tuple(p[i:i + n]) for i in range(len(p) - n + 1)]
+        vezes = max(grupos.count(g) for g in set(grupos))
+        if vezes >= 3 and vezes * n > len(p) / 2:
+            return True
+    return False
+
+
 def juntar(blocos):
     """[(início do bloco, segmentos)] -> falas em ordem, sem o que se repete na emenda e sem o que o Whisper inventa."""
     falas, seguidas = [], 0
@@ -130,7 +146,7 @@ def juntar(blocos):
                 continue   # é do próximo envio
             if ultimo and s["inicio"] < ini + EMENDA and texto == ultimo["texto"]:
                 continue
-            if not texto or INVENTADAS.fullmatch(texto) or (s.get("sem_fala", 0) > 0.8 and len(texto) < 40):
+            if not texto or em_loop(texto) or INVENTADAS.fullmatch(texto) or (s.get("sem_fala", 0) > 0.8 and len(texto) < 40):
                 continue
             seguidas = seguidas + 1 if falas and falas[-1]["texto"] == texto else 0
             if seguidas < 2:
