@@ -2,9 +2,10 @@
 
 1. Secretário (ferramenta tela_do_aplicativo e ação "aplicativo", só com o "sim"): devolver cliente à lista A responder,
    tirar cliente da lista, marcar avisos e decidir caso. Cada um mexe só no que é seu; caso de outra área, só o gestor.
-2. Pedidos da tela (app_pedidos, linha própria do plantão, a cada 8 s):
+2. Pedidos da tela (app_pedidos, linha própria do plantão, a cada 5 s):
    atualizar -> relê a planilha do painel e as conversas dos clientes DA PESSOA, e escreve as propostas que faltam
-   voltar    -> desfaz o "Não precisa responder" que a própria pessoa tocou
+   preparar  -> acha o contato e sugere mensagens a um cliente (app_mensagens.py)
+  voltar    -> desfaz o "Não precisa responder" que a própria pessoa tocou
 A lista A responder nasce da etiqueta PENDÊNCIA na Za.Ia: devolver é pôr a etiqueta E gravar o item na hora.
 Repositório PÚBLICO: o log leva só contagens e situações.
 """
@@ -15,7 +16,7 @@ import urllib.parse
 import uuid
 from datetime import datetime, timedelta, timezone
 
-INTERVALO_S = 8
+INTERVALO_S = 5
 PRESO = timedelta(minutes=6)
 DESCANSO = timedelta(seconds=60)       # dois "atualizar" seguidos leem a Za.Ia uma vez só
 DESFAZER = timedelta(days=1)
@@ -226,12 +227,12 @@ def voltar(banco, zaia, p, agora):
     return False
 
 
-def rodada(banco, zaia_fn, ponte=None, agora=None):
+def rodada(banco, zaia_fn, ponte=None, agora=None, ej=None, tipos="atualizar,voltar,preparar"):
     agora = agora or _agora()
     if not banco.disponivel():
         return []
     feitos = []
-    for p in banco._req("GET", "app_pedidos?select=*&situacao=in.(pendente,fazendo)&order=criado_em.asc&limit=10") or []:
+    for p in banco._req("GET", f"app_pedidos?select=*&tipo=in.({tipos})&situacao=in.(pendente,fazendo)&order=criado_em.asc&limit=10") or []:
         if p["situacao"] == "fazendo":     # resto de um plantão que caiu
             if agora - datetime.fromisoformat(p["atualizado_em"].replace("Z", "+00:00")) > PRESO:
                 _mudar(banco, p, "fazendo", "falhou")
@@ -241,6 +242,9 @@ def rodada(banco, zaia_fn, ponte=None, agora=None):
         try:
             if p["tipo"] == "voltar":
                 certo = voltar(banco, zaia_fn(), p, agora)
+            elif p["tipo"] == "preparar":
+                import app_mensagens
+                certo = app_mensagens.preparar(banco, zaia_fn(), p, ej, agora=agora)
             else:
                 corte = urllib.parse.quote((agora - DESCANSO).isoformat())
                 fresco = banco._req("GET", f"app_pedidos?select=id&advogado=eq.{p['advogado']}&tipo=eq.atualizar&situacao=eq.feito"
@@ -258,19 +262,24 @@ def rodada(banco, zaia_fn, ponte=None, agora=None):
     return feitos
 
 
-def _laco(d):
+def _laco(d, tipos):
     import banco
     from conversas_dia import ponte_padrao
-    z = [None]
+    z, x = [None], [None]
 
     def zaia():
         if z[0] is None or z[0].quebrado:
             z[0] = d.MCP(d.ZAIA_URL, os.environ.get("ZAIA_TOKEN"), "Za.Ia")
         return z[0]
+
+    def ej(f, **a):
+        if x[0] is None or x[0].quebrado:
+            x[0] = d.MCP(d.EASYJUR_URL, os.environ.get("EASYJUR_TOKEN"), "EasyJur")
+        return x[0].chamar(f, **a)
     _log(f"no ar, a cada {INTERVALO_S} s")
     while True:
         try:
-            rodada(banco, zaia, ponte_padrao)
+            rodada(banco, zaia, ponte_padrao, ej=ej, tipos=tipos)
         except Exception as erro:  # noqa: BLE001 — a linha não pode morrer
             _log(f"volta falhou: {type(erro).__name__}: {str(erro)[:120]}")
         time.sleep(INTERVALO_S)
@@ -280,8 +289,10 @@ def iniciar(d):
     if getattr(d, "DRY_RUN", False) or os.environ.get("APP_TELA", "1") == "0":
         return None
     if not (_estado["thread"] and _estado["thread"].is_alive()):
-        _estado["thread"] = threading.Thread(target=_laco, args=(d,), name="app_tela", daemon=True)
-        _estado["thread"].start()
+        # "atualizar" leva até 1 min: quem abre uma mensagem não espera por ele
+        for tipos in ("atualizar,voltar", "preparar"):
+            _estado["thread"] = threading.Thread(target=_laco, args=(d, tipos), name="app_tela", daemon=True)
+            _estado["thread"].start()
     return _estado["thread"]
 
 

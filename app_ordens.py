@@ -4,6 +4,7 @@ O aplicativo só grava o pedido em app_envios (Supabase); a regra do banco garan
 para cliente da lista dela. Aqui, numa linha própria do plantão, a cada 8 s:
   enviar    -> manda ao cliente com a assinatura do advogado e tira a etiqueta PENDÊNCIA dele
   documento -> pedido de documento da aba "Casos para decidir": igual a enviar, sem mexer em etiqueta
+  mensagem  -> mensagem avulsa preparada por app_mensagens.py: igual a enviar, sem mexer em etiqueta
   dispensar -> só tira a etiqueta ("não precisa responder"); o cliente volta à lista se escrever de novo
 Travas:
 - Cada pedido é reservado no banco antes do envio: dois plantões ao mesmo tempo não mandam duas vezes.
@@ -56,7 +57,10 @@ def _concluir(banco, zaia, ordem, adv, de, para):
     """Fim bom: marca, tira a etiqueta e tira da lista. Falha na etiqueta não desfaz o envio."""
     import secretaria
     _mudar(banco, ordem, de, para)
-    if ordem["acao"] == "documento":
+    if ordem["acao"] == "mensagem":
+        import app_mensagens
+        app_mensagens.enviada(banco, ordem)
+    if ordem["acao"] in ("documento", "mensagem"):
         return
     try:
         secretaria.tirar_etiqueta(zaia, ordem["contato"], adv["etiqueta"])
@@ -97,9 +101,12 @@ def executar(banco, zaia, ordem, agora):
     try:   # até aqui nada saiu: qualquer falha pode ser dita como "não enviado"
         conv = (zaia.chamar("buscar_conversa_por_telefone", telefone=ordem["contato"]) or {}).get("conversa") or {}
         ultima = conv.get("lastMessageAt")
-        if not conv.get("id") or not ultima:
+        novo = ordem["acao"] == "mensagem" and ordem["base"] == "sem conversa"      # nunca conversou com o escritório
+        if novo and ultima:
+            return fim("mudou", "Já existe conversa com este cliente. Abra de novo para ler antes de enviar.")
+        if not novo and (not conv.get("id") or not ultima):
             return fim("recusado", "Não achei a conversa deste cliente.")
-        if ler_iso(ultima) > ler_iso(ordem["base"]):
+        if not novo and ler_iso(ultima) > ler_iso(ordem["base"]):
             msgs = (zaia.chamar("ler_conversa", conversaId=conv["id"]) or {}).get("messages") or []
             _atualizar_item(banco, ordem, conv, msgs)
             fala = max((m for m in msgs if m.get("createdAt")), key=lambda m: m["createdAt"], default={})
