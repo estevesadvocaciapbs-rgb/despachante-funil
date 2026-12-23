@@ -1139,10 +1139,15 @@ def aguardando(L, privados):
     m_ent = ultima_com(L.msgs, ENTREGUE)
     desde = L.d.ler_iso(m_ent["createdAt"])
     cod = codigo(L.tel)
-    acao = decisao_do_advogado(privados, cod, desde, L.d, L.c.get("so_decide"), nome=L.lead.get("nome"))
+    import app_casos  # 23/12: o advogado também decide na aba "Casos para decidir" do aplicativo
+    pelo_app = app_casos.decisao(L, "parecer", m_ent["createdAt"])
+    acao = pelo_app["ordem"] if pelo_app else \
+        decisao_do_advogado(privados, cod, desde, L.d, L.c.get("so_decide"), nome=L.lead.get("nome"))
     if acao:  # 04/12: devolve no grupo o que entendeu, para corrigir na hora se leu errado
-        L.grupo(f"✅ Entendi a decisão sobre {L.lead.get('nome', '')}: " + {"OK": "fechar. Mando a proposta pelo chat.",
-                "REUNIAO": "marcar reunião. Ofereço os horários.", "NAO": "não pegar. Mando o encerramento cordial."}[acao])
+        L.grupo((f"✅ {app_casos.quem(pelo_app)} decidiu pelo aplicativo sobre" if pelo_app else "✅ Entendi a decisão sobre")
+                + f" {L.lead.get('nome', '')}: " + {"OK": "fechar. Mando a proposta pelo chat.",
+                "REUNIAO": "marcar reunião. Ofereço os horários.", "NAO": "não pegar. Mando o encerramento cordial."}[acao]
+                + app_casos.motivo(pelo_app))
     if acao == "OK":
         propor(L)
     elif acao == "REUNIAO":
@@ -1165,6 +1170,10 @@ def aguardando(L, privados):
         if intencao_geral(L, r) is None and r["intencao"] == "pergunta_outra":
             L.annie(fora(L.nome, L.adv_a()))
             L.evento("caso novo: pergunta enquanto aguarda a advogada")
+    if acao:
+        app_casos.concluir(L, pelo_app)
+    else:
+        app_casos.manter(L, "parecer", m_ent["createdAt"], _estado.get("grupo_msgs"), privados)
 
 
 # ---------------------------------------------------------------- tese principal e secundárias (pedido de 03/12)
@@ -1646,8 +1655,11 @@ def pos_assinatura(L, grupo, privados):
 def analise(L, privados):
     """Depois da assinatura: OK segue; NAO descarta com aviso cordial e pede o cancelamento do contrato."""
     m_an = ultima_com(L.msgs, ANALISE)
-    acao = decisao_do_advogado(privados, codigo(L.tel), L.d.ler_iso(m_an["createdAt"]), L.d, L.c.get("so_decide"),
-                               nome=L.lead.get("nome"))
+    import app_casos  # 23/12: decisão pelo aplicativo, com a mesma regra do grupo
+    pelo_app = app_casos.decisao(L, "analise", m_an["createdAt"])
+    acao = pelo_app["ordem"] if pelo_app else \
+        decisao_do_advogado(privados, codigo(L.tel), L.d.ler_iso(m_an["createdAt"]), L.d, L.c.get("so_decide"),
+                            nome=L.lead.get("nome"))
     if acao == "OK":
         L.annie(f"{L.nome + ', o' if L.nome else 'O'} advogado já analisou o seu caso e a gente vai seguir com a "
                 f"ação. {SEGUE}.")
@@ -1661,12 +1673,23 @@ def analise(L, privados):
         L.etiqueta(False)
         L.privado(L.d.LUCAS, f"🗑️ *CANCELAR CONTRATO — {L.lead.get('nome', '')} ({L.tel})*\nO advogado respondeu "
                              f"NAO {codigo(L.tel)} depois da assinatura e o cliente já foi avisado. 👉 Cancelar o "
-                             "documento no ZapSign e a oportunidade no EasyJur.")
+                             "documento no ZapSign e a oportunidade no EasyJur." + app_casos.motivo(pelo_app))
         L.evento("advogado descartou depois da assinatura (NAO); cancelamento pedido ao Dr. Lucas")
     elif resposta_pronta(L.msgs, L.agora, L.d):
         r = L.ler("aguardando a análise do advogado depois da assinatura")
         if intencao_geral(L, r) is None and r["intencao"] == "pergunta_outra":
             L.annie(fora(L.nome, L.adv_a()))
+    if not acao:
+        app_casos.manter(L, "analise", m_an["createdAt"], _estado.get("grupo_msgs"), privados, sem_foto(L))
+        return
+    if pelo_app:  # o grupo precisa saber que já foi decidido; falha aqui não repete o aviso ao cliente
+        try:
+            L.grupo(f"✅ {app_casos.quem(pelo_app)} decidiu pelo aplicativo sobre {L.lead.get('nome', '')}: "
+                    + {"OK": "vamos seguir. O cliente já foi avisado.",
+                       "NAO": "não vamos seguir. O cliente já foi avisado."}[acao] + app_casos.motivo(pelo_app))
+        except Exception as erro:
+            _log(f"aviso ao grupo não saiu: {type(erro).__name__}")
+    app_casos.concluir(L, pelo_app)
 
 
 def descartar(L):
@@ -2125,6 +2148,9 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
     if not ativo():
         return
     agora = agora.astimezone(timezone.utc)
+    import app_casos
+    app_casos.comecar()
+    pulados = set()
     try:
         proximos_casos(zaia, conversas, grupo, agora, d)
     except Exception as erro:
@@ -2142,6 +2168,7 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
         meus = [dict(l, teste=True, completo=True, inicio=tt[1]) if l["tel"] == tt[0] and l["quando"] >= tt[1] else l
                 for l in meus]
     if not meus:
+        app_casos.fechar(d, set(), pulados, agora)
         relatorio(zaia, conversas, leads, agora, d)
         return
     privados = privados if privados is not None else {}
@@ -2160,6 +2187,7 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
         else:
             msgs = do_caso(msgs, lead, d)
         if not conv or (not msgs and not lead.get("teste")):
+            pulados.add(tel)
             continue
         L = Lead(zaia, d, lead, conv, msgs, agora, cliente)
         e = etapa(msgs)
@@ -2209,6 +2237,7 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
                 lembretes(L)
             _estado["falhas"].pop(tel, None)
         except Exception as erro:
+            pulados.add(tel)
             _estado["erros"] += 1
             n = _estado["falhas"][tel] = _estado["falhas"].get(tel, 0) + 1
             _log(f"V{codigo(tel)}: falhou na etapa {e} ({type(erro).__name__}), tentativa {n}")
@@ -2220,6 +2249,7 @@ def rodada(zaia, conversas, leads, grupo, agora, contagem, d, privados=None, cli
                 _estado["teste_parado"] = lead["quando"]
             elif n >= MAX_FALHAS:
                 devolver(L, f"{n} falhas seguidas na etapa {e or 'início'} ({type(erro).__name__})")
+    app_casos.fechar(d, {l["tel"] for l in meus}, pulados, agora)
     relatorio(zaia, conversas, leads, agora, d)
 
 

@@ -184,6 +184,32 @@ def rodada(banco, priv, agora=None, mandar=enviar):
     return certos
 
 
+def rodada_casos(banco, priv, agora=None, mandar=enviar):
+    """Caso novo na aba "Casos para decidir": avisa o advogado da área e o gestor. Só a quantidade, sem nome."""
+    agora = agora or datetime.now(timezone.utc)
+    if not 7 <= agora.astimezone(BRT).hour < 20:
+        return 0                       # o que chegar à noite sai às 7h
+    itens = {f"{i['chave']}|{i['dados'].get('base')}": i["advogado"] for i in
+             banco._req("GET", "app_itens?select=advogado,chave,dados&tipo=eq.caso") or []}
+    vistos = banco.ler_estado("app_push_casos") or []
+    novos = [k for k in itens if k not in vistos]
+    if sorted(vistos) != sorted(itens):
+        banco.gravar_estado("app_push_casos", list(itens))   # antes de enviar: nunca repete
+    if not novos:
+        return 0
+    us = {u["id"]: u for u in banco._req("GET", "app_usuarios?select=id,advogado,gestor&ativo=is.true") or []}
+    certos = 0
+    for ap in banco._req("GET", "app_aparelhos?select=id,usuario,endereco,chaves") or []:
+        u = us.get(ap["usuario"])
+        n = sum(1 for k in novos if u and (u["gestor"] or itens[k] == u["advogado"]))
+        if n:
+            cod = mandar(ap, {"titulo": "Casos para decidir", "corpo": f"{n} caso{'s' if n > 1 else ''} para decidir",
+                              "abrir": "#casos"}, priv, False)
+            certos += 200 <= cod < 300
+    _log(f"casos para decidir: {certos} notificação(ões)")
+    return certos
+
+
 def criar_chave():
     """Uma vez, no VPS: grava VAPID_PRIVADA em segredos.json e mostra só a parte pública."""
     arq = os.path.expanduser("~/despachante/segredos.json")
@@ -215,7 +241,9 @@ def main(argv):
                 _log(f"{n} lembrete(s) no aplicativo, {u} urgente(s) no WhatsApp")
     except (Exception, SystemExit) as erro:  # noqa: BLE001 — a notificação sai de qualquer jeito
         _log(f"desvio falhou: {type(erro).__name__}")
-    rodada(banco, chave_privada(os.environ["VAPID_PRIVADA"]))
+    priv = chave_privada(os.environ["VAPID_PRIVADA"])
+    rodada(banco, priv)
+    rodada_casos(banco, priv)
 
 
 if __name__ == "__main__":

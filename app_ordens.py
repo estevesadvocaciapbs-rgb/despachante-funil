@@ -3,6 +3,7 @@
 O aplicativo só grava o pedido em app_envios (Supabase); a regra do banco garante que a pessoa pede só em nome próprio e só
 para cliente da lista dela. Aqui, numa linha própria do plantão, a cada 8 s:
   enviar    -> manda ao cliente com a assinatura do advogado e tira a etiqueta PENDÊNCIA dele
+  documento -> pedido de documento da aba "Casos para decidir": igual a enviar, sem mexer em etiqueta
   dispensar -> só tira a etiqueta ("não precisa responder"); o cliente volta à lista se escrever de novo
 Travas:
 - Cada pedido é reservado no banco antes do envio: dois plantões ao mesmo tempo não mandam duas vezes.
@@ -55,6 +56,8 @@ def _concluir(banco, zaia, ordem, adv, de, para):
     """Fim bom: marca, tira a etiqueta e tira da lista. Falha na etiqueta não desfaz o envio."""
     import secretaria
     _mudar(banco, ordem, de, para)
+    if ordem["acao"] == "documento":
+        return
     try:
         secretaria.tirar_etiqueta(zaia, ordem["contato"], adv["etiqueta"])
         banco._req("DELETE", _itens(ordem), None, {"Prefer": "return=minimal"})
@@ -89,7 +92,7 @@ def executar(banco, zaia, ordem, agora):
     if agora - ler_iso(ordem["criado_em"]) > VALE:
         return fim("recusado", "O servidor ficou fora do ar e o pedido passou de 10 minutos. Nada foi enviado.")
     texto = limpar_texto(ordem["texto"], adv["assinatura"])
-    if ordem["acao"] == "enviar" and (not texto or re.search(r"[⟨⟩]", texto)):
+    if ordem["acao"] != "dispensar" and (not texto or re.search(r"[⟨⟩]", texto)):
         return fim("recusado", "O texto está vazio ou tem um trecho para completar.")
     try:   # até aqui nada saiu: qualquer falha pode ser dita como "não enviado"
         conv = (zaia.chamar("buscar_conversa_por_telefone", telefone=ordem["contato"]) or {}).get("conversa") or {}
@@ -127,7 +130,7 @@ def conferir(banco, zaia, agora):
     for o in banco._req("GET", "app_envios?select=*&situacao=in.(enviando,conferindo)&atualizado_em=lt." + corte) or []:
         adv, idade = ADVS[o["advogado"]], agora - ler_iso(o["criado_em"])
         try:
-            chegou = o["acao"] == "enviar" and secretaria.chegou_ao_cliente(
+            chegou = o["acao"] != "dispensar" and secretaria.chegou_ao_cliente(
                 zaia, o["contato"], limpar_texto(o["texto"], adv["assinatura"]), ler_iso(o["criado_em"]))
         except Exception as erro:  # noqa: BLE001
             _log(f"conferência falhou: {type(erro).__name__}")
