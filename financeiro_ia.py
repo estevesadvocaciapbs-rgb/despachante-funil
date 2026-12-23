@@ -28,6 +28,7 @@ Nada de dado de cliente em log.
 import json
 import os
 import re
+import threading
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -661,7 +662,15 @@ def aprovados_esperando(msgs, agora):
     return saida
 
 
-def publicar(s, acoes, aprovado_por, pedido_de, canal, e, agora):
+_publicando = threading.Lock()      # 23/12: o aplicativo também publica; um por vez, para dois não pegarem o mesmo F
+
+
+def publicar(s, acoes, aprovado_por, pedido_de, canal, e, agora, esperar_cota=False):
+    with _publicando:
+        return _publicar(s, acoes, aprovado_por, pedido_de, canal, e, agora, esperar_cota)
+
+
+def _publicar(s, acoes, aprovado_por, pedido_de, canal, e, agora, esperar_cota=False):
     """No "sim": grava já pela API o que dá (receita, cliente novo, baixa de receita); o que precisa da tela vai ao
     robô pelo grupo Financeiro (linhas 🤖), e o robô é chamado na hora quando houver o token. Guarda para avisar."""
     # 03/12: o mesmo lançamento aprovado duas vezes (pedido repetido depois de um aviso do robô) lançaria em dobro
@@ -694,6 +703,8 @@ def publicar(s, acoes, aprovado_por, pedido_de, canal, e, agora):
         except ParaORobo:
             feito, sobra = [], itens
         except Exception as erro:  # tudo volta para o robô; a marca impede lançar duas vezes
+            if esperar_cota and type(erro).__name__ == "OrcamentoEasyJur":
+                raise                  # aplicativo: sem cota, o pedido espera na fila dele e nada vai ao grupo
             motivo = str(erro)[:160] if isinstance(erro, RuntimeError) else "o EasyJur não respondeu"
             print(f"[financeiro] {chave}: gravação direta falhou ({type(erro).__name__}); vai para o robô", flush=True)
             feito, sobra = [], itens

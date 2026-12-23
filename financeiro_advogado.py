@@ -5,7 +5,7 @@
   só entrega a cada um a sua, e todas ao gestor.
 - python financeiro_advogado.py: roda uma vez por noite (21h20 de Belém, cron do VPS), separado do painel_easyjur.py, que
   sozinho já usa quase todo o teto de 80 chamadas por hora. Lê as parcelas em aberto e de qual advogado é cada receita
-  (cerca de 20 chamadas ao EasyJur). O resultado fica no banco, em app_fin_abertas.
+  (cerca de 25 chamadas ao EasyJur), e as contas do escritório a pagar, que só o gestor vê. O resultado fica no banco, em app_fin_abertas.
 
 De quem é a receita: o advogado cadastrado nela no EasyJur. Enquanto essa lista não chega, vale o responsável pelo item de
 agenda mais recente do cliente, e o aplicativo avisa que é provisório. Receita sem dono não aparece para ninguém: vai só a
@@ -71,11 +71,13 @@ def montar(painel, donos_cliente, abertas, hoje):
         else:
             sem += 1
     for r in fin.get("repasses") or []:
-        r = list(r) + [""] * (8 - len(r))
+        r = list(r) + [""] * (8 - len(r))        # o 8º é o número do repasse no EasyJur, para a baixa
         dia, valor, para, pago = _dia(r[0]), round(float(r[1] or 0), 2), quem_recebe(r[3]), str(r[4]).lower().startswith("p")
         cli = str(r[5] or "")
         cli = cli if cli not in ("", "0") else cliente_da.get(str(r[6]), "")
         item = {"dia": dia, "valor": valor, "cliente": nomes.get(cli, "")}
+        if r[7] and not pago:
+            item["id"] = str(r[7])
         if pago and dia < de:
             continue
         if para:
@@ -88,7 +90,7 @@ def montar(painel, donos_cliente, abertas, hoje):
     for x in abertas.get("abertas") or []:
         a = oficiais.get(str(x["id"]))
         if a:
-            d[a]["parcelas"].append({k: x.get(k) for k in ("cliente", "valor", "dia", "parcela", "descricao")})
+            d[a]["parcelas"].append(dict({k: x.get(k) for k in ("cliente", "valor", "dia", "parcela", "descricao")}, id=str(x["id"])))
         else:
             sem += 1
     for a in d.values():
@@ -97,8 +99,35 @@ def montar(painel, donos_cliente, abertas, hoje):
             a[k].sort(key=lambda i: i["dia"])
         for k in ("recebidos", "feitos"):
             a[k].sort(key=lambda i: i["dia"], reverse=True)
+    for a in d.values():       # sugestões de nome na hora de criar uma receita: só os clientes da pessoa
+        a["clientes"] = []
+    for cli, i in donos_cliente.items():
+        if POR_ID.get(str(i)) and nomes.get(str(cli)):
+            d[POR_ID[str(i)]]["clientes"].append([str(cli), nomes[str(cli)]])
+    for a in d.values():
+        a["clientes"].sort(key=lambda c: c[1])
     d["lucas"]["sem_dono"] = sem       # só o gestor fica sabendo que há receita sem advogado
     return d
+
+
+def despesas(ej, hoje=None):
+    """Contas do escritório atrasadas e a pagar em 90 dias. Só o gestor vê. Repasse não entra: está na outra lista."""
+    import recebimentos as r
+    from painel_easyjur import PLANOS_REPASSE, _texto
+    linhas, nomes = [], {}
+    for x in r.despesas_em_aberto(ej, (hoje or date.today()) + timedelta(days=90)).values():
+        plano = x.get("tipo_despesa") or x.get("plano_contas") or {}
+        plano = plano if isinstance(plano, dict) else {"id": plano}
+        num, texto = str(x.get("id_plano_contas") or plano.get("id") or ""), _texto(plano.get("descricao"))
+        if num in {str(p) for p in PLANOS_REPASSE} or texto.startswith("3.4.0") or x.get("id_receita_comissao"):
+            continue
+        f = x.get("id_fornecedor")
+        if f and f not in nomes and len(nomes) < NOMES_POR_NOITE:
+            nomes[f] = _texto(((ej.chamar("get_pessoa", pessoa_id=int(f)) or {}).get("data") or {}).get("nome"))
+        linhas.append({"id": str(x["id"]), "favorecido": nomes.get(f) or "", "valor": float((x.get("valores") or {}).get("valor") or 0),
+                       "dia": _dia((x.get("datas") or {}).get("vencimento")), "plano": texto,
+                       "descricao": _texto(x.get("descricao") or x.get("observacao"))[:120]})
+    return linhas
 
 
 def coletar(ej, conhecidos, antes=None, agora=None):
@@ -127,7 +156,7 @@ def coletar(ej, conhecidos, antes=None, agora=None):
         linhas.append({"id": x["id"], "cliente": nomes.get(c, "") or (f"Cliente nº {c} do EasyJur" if c not in ("", "0") else "Sem cliente no cadastro"), "valor": float((x.get("valores") or {}).get("valor") or 0),
                        "dia": _dia((x.get("datas") or {}).get("vencimento")), "parcela": f"{n}/{de}" if n and de else "",
                        "descricao": _texto(r.especificacao(x))[:120]})
-    return {"em": agora or "", "abertas": linhas, "donos": donos, "nomes": nomes}
+    return {"em": agora or "", "abertas": linhas, "donos": donos, "nomes": nomes, "despesas": despesas(ej)}
 
 
 def main():

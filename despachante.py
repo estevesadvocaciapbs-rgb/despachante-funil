@@ -3017,6 +3017,8 @@ def vigia(minutos, intervalo_s=60):
             app_ordens.iniciar(sys.modules[__name__])
             import app_tela  # 23/12: "atualizar" pedido na tela do aplicativo (linha própria, 8 s)
             app_tela.iniciar(sys.modules[__name__])
+            import app_lancar  # 23/12: baixas, receitas e despesas pedidas no aplicativo (linha própria, 10 s)
+            app_lancar.iniciar(sys.modules[__name__])
         except Exception as erro:
             log(f"secretário com IA não iniciou: {type(erro).__name__}")
     fim = time.monotonic() + minutos * 60

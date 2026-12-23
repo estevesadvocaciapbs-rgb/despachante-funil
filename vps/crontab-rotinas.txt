@@ -45,3 +45,8 @@
 12,42 10-22 * * 1-5 /home/escritorio/despachante/rotina.sh pecas-painel pecas_painel.py
 # Rotinas do despachante: contrato trabalhista assinado e sem relato na pasta (dias úteis 9h30 de Belém; sem Claude)
 30 12 * * 1-5 /home/escritorio/despachante/rotina.sh sem-relato sem_relato.py
+# Publicações do Diário (DJEN): quem busca é o PC do escritório. Aqui, conferir se a busca do dia chegou (10h30 e 16h de Belém, dias úteis)
+30 13 * * 1-5 /home/escritorio/despachante/rotina.sh publicacoes publicacoes_djen.py --conferir
+0 19 * * 1-5 /home/escritorio/despachante/rotina.sh publicacoes publicacoes_djen.py --conferir
+# e comparar com o EasyJur (21h40 de Belém; sem cota, espera a noite seguinte)
+40 0 * * * /home/escritorio/despachante/rotina.sh publicacoes publicacoes_djen.py --comparar

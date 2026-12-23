@@ -20,7 +20,7 @@ CLI, CID, BASE = "5500900000001", "contato-1", z(AG - timedelta(hours=2))
 
 class Banco:
     def __init__(self, **tab):
-        self.t = dict({k: [] for k in ("app_itens", "app_avisos", "app_pedidos", "app_envios", "app_decisoes")}, **tab)
+        self.t = dict({k: [] for k in ("app_itens", "app_avisos", "app_pedidos", "app_envios", "app_decisoes", "app_painel")}, **tab)
         self.e = {"app_rascunhos": {"ligado": True}}
 
     def disponivel(self): return True

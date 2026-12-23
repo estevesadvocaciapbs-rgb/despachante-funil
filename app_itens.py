@@ -201,6 +201,8 @@ def do_financeiro(banco, painel, donos_cliente, agora):
             "advogado": donos.get(str(x["id"]), ""), "atraso": (hoje - date.fromisoformat(x["dia"])).days, "vencimento": x["dia"]},
             _quando(x["dia"])) for x in abertas["abertas"] if x["dia"] and x["dia"] < hoje.isoformat()], agora)
         trocar(banco, "fonte_parcela", [_item(GESTOR, "fonte_parcela", "easyjur", {"em": abertas["em"]})], agora)
+        if "despesas" in abertas:         # contas do escritório: a linha é do gestor, e o banco só a entrega a ele
+            trocar(banco, "despesa", [_item(GESTOR, "despesa", x["id"], x, _quando(x["dia"])) for x in abertas["despesas"]], agora)
     return n
 
 

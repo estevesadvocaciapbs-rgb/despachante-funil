@@ -20,7 +20,7 @@
  * janela fecha 2 dias depois do prazo fatal, para prazo esquecido aberto não puxar trabalho de outro). Audiência e
  * reunião = duração da agenda. Sem sessão medida, vale a aba "Tempo padrão" (o histórico desde 2023 entra assim).
  * Quando alguém salva com o próprio Google (e-mail na aba Equipe), a sessão vai para essa pessoa.
- * Valor da hora = honorários recebidos do cliente (planos 1.1) ÷ horas de todo o trabalho naquele cliente, desde o
+ * Valor da hora = honorários recebidos do cliente (planos 1., todos os de honorários) ÷ horas de todo o trabalho naquele cliente, desde o
  * início; cada pessoa leva a parte proporcional às horas dela. Recebido por hora = repasses que a pessoa recebeu
  * (despesas 3.4.02/3.4.03) ÷ horas dela.
  * Rodar uma vez no editor: painelConfigurar() (abas e gatilhos das 7h e 20h) e painelInicial() (últimos 30 dias).
@@ -578,13 +578,13 @@ function painelLer(parte) {
   });
   pSiteAba(pl, '_ctrl_em').forEach(function (l) { ctrl.em[String(l[0])] = String(pSiteTexto(l[1], 'yyyy-MM-dd HH:mm')); });
   // Financeiro (23/12): receitas pagas (dia, id do cliente, valor, plano) e repasses (dia, valor, grupo, quem recebe, situação,
-  // id do cliente, id da receita); a receita leva o id no fim. Colunas novas sempre no fim: o painel lê pela posição
+  // id do cliente, id da receita, id do repasse); a receita leva o id no fim. Colunas novas sempre no fim: o painel lê pela posição
   var financeiro = { em: PropertiesService.getScriptProperties().getProperty('PAINEL_EASYJUR_EM') || '',
     receitas: pLerTabela('_receitas_easyjur').map(function (r) {
       return [String(pSiteTexto(r['pagamento'])).slice(0, 10), String(r['id_cliente'] || ''), Number(r['valor']) || 0, String(r['plano'] || ''), String(r['id'] || '')]; }),
     repasses: pLerTabela('_repasses_easyjur').map(function (r) {
       return [String(pSiteTexto(r['data'])).slice(0, 10), Number(r['valor']) || 0, String(r['grupo'] || ''), String(r['recebedor'] || ''), String(r['status'] || ''),
-        String(r['id_cliente'] || ''), String(r['id_receita'] || '')]; }) };
+        String(r['id_cliente'] || ''), String(r['id_receita'] || ''), String(r['id'] || '')]; }) };
   return { ok: true, dados: {
     financeiro: financeiro, arquivos: arquivos, prazos: prazos, parados: parados, conversas: conversas, equipe: equipe,
     timesheet: timesheet, valorHora: valorHora, rentab: rentab, rendAdv: rendAdv, rendCaso: rendCaso,
@@ -951,7 +951,7 @@ function pValorHora() {
   var ts = pLerTabela('Timesheet');
   if (!ts.length) return;
   var hoje = pDia(new Date()), ha90 = pMaisDias(hoje, -90), ha365 = pMaisDias(hoje, -365);
-  var rec = pLerTabela('_receitas_easyjur').filter(function (r) { return /^1\.1/.test(String(r['plano'])); });
+  var rec = pLerTabela('_receitas_easyjur').filter(function (r) { return /^1\./.test(String(r['plano'])); });
   var rep = pLerTabela('_repasses_easyjur');
   var porRec = {};
   rec.forEach(function (r) { porRec[String(r['id'])] = r; });
@@ -1071,7 +1071,7 @@ function pRendimento() {
   var agenda = pLerTabela('_agenda_easyjur');
   if (!agenda.length) return;
   var hoje = pDia(new Date()), ha365 = pMaisDias(hoje, -365);
-  var rec = pLerTabela('_receitas_easyjur').filter(function (r) { return /^1\.1/.test(String(r['plano'])); });
+  var rec = pLerTabela('_receitas_easyjur').filter(function (r) { return /^1\./.test(String(r['plano'])); });
   var rep = pLerTabela('_repasses_easyjur'), porRec = {};
   rec.forEach(function (r) { porRec[String(r['id'])] = r; });
   var nomeEq = {}, nomeCli = {}, ativos = {};
