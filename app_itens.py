@@ -6,6 +6,8 @@ Roda no cron do VPS (rotina.sh app-itens app_itens.py). Troca o retrato inteiro 
 - resposta: contatos com a etiqueta PENDÊNCIA de cada advogado na Za.Ia. Só relê a conversa que mudou.
 - parcela (--parcelas, segunda-feira cedo): atrasadas do EasyJur, SÓ para o Dr. Lucas. O aplicativo mostra; nada é
   enviado a cliente.
+- concluido, e o que falta nas outras listas (vencidos antigos, prova na pasta, pasta do cliente): do que o painel_dados.py
+  já copiou para app_painel. Assim a controladoria de cada um sai do mesmo lugar que a do gestor.
 - fonte: de quando são os dados do EasyJur, para o aplicativo avisar quando estiverem velhos.
 
 Fonte que falha não apaga o que já estava no banco. Repositório PÚBLICO: o log leva só contagens.
@@ -86,6 +88,49 @@ def itens_da_planilha(p):
         k: x.get(k) if x.get(k) is not None else "" for k in ("cliente", "area", "ultima", "dias", "situacao", "proximo")},
         _quando(_dia(x.get("ultima")))) for x in p.get("parados") or [] if x.get("id")]
     return {"agenda": agenda, "publicacao": pubs, "protocolo": prots, "parado": par}
+
+
+def _pasta(link):
+    return link if str(link or "").startswith("https://drive.google.com/") else ""
+
+
+def com_painel(tipos, p, painel):
+    """Completa as listas com o que o painel já calculou: prova na pasta, concluídos da semana e o que só a controladoria viu.
+    painel: {parte: dados} de app_painel (colunas em ponte_planilha_painel.gs, painelLer)."""
+    prazos = {str(l[14]): l for l in painel.get("prazos") or [] if len(l) > 14 and l[14]}
+    donos = {str(a.get("id")): dono(a.get("id_advogado"), a.get("advogado")) for a in p.get("prazos") or []}
+    for i in tipos["agenda"]:
+        l = prazos.get(i["chave"])
+        if l:
+            i["dados"].update(novos=int(l[7] or 0), pasta=_pasta(l[10]))
+    tipos["concluido"] = [_item(donos.get(c) or dono_por_nome(l[2]), "concluido", c, {
+        "cliente": l[3] or "", "processo": l[13] or "", "descricao": l[4] or "", "fatal": _dia(l[11]) or _dia(l[0]),
+        "concluido": _dia(l[12]), "novos": int(l[7] or 0), "achou": bool(l[6]), "pasta": _pasta(l[10])}, _quando(_dia(l[12]) or _dia(l[0])))
+        for c, l in prazos.items() if l[1] == "C"]
+    ctrl = painel.get("ctrl") or {}
+    em = ctrl.get("em") or {}
+    # a lista completa e mais nova do EasyJur manda: se o prazo não está nela, foi concluído depois da controladoria
+    completa = any("id_advogado" in x for x in p.get("abertos") or [])
+    vistos = {i["chave"] for i in tipos["agenda"]} | set(prazos) | set(donos)
+    for parte in ("vencidos", "prazos"):
+        if completa and str(p.get("easyjur_em") or "") >= str(em.get(parte) or ""):
+            continue
+        for l in ctrl.get(parte) or []:
+            c = str(l[7]) if len(l) > 7 else ""
+            if not c or c in vistos:
+                continue
+            vistos.add(c)
+            d = _dia(l[5])
+            tipos["agenda"].append(_item(dono_por_nome(l[1]), "agenda", c, {
+                "tipo": "PRAZO", "cliente": l[2] or "", "processo": l[3] or "", "descricao": l[4] or "", "data": d,
+                "fatal": _dia(l[6]) or d, "hora": "", "responsavel": l[1] or "", "controladoria": str(em.get(parte) or "")[:10]},
+                _quando(_dia(l[6]) or d)))
+    par = {str(l[11]): l for l in painel.get("parados") or [] if len(l) > 11}
+    for i in tipos["parado"]:
+        l = par.get(i["chave"])
+        if l:
+            i["dados"].update(pasta=_pasta(l[6]), mov12=l[9], conversa=_dia(l[5]) or "")
+    return tipos
 
 
 RETIRADOS = "app_retirados"              # {id do cliente ou c<telefone>: quem tirou da lista, por quê e o que estava lá}
@@ -173,6 +218,9 @@ def rodada(banco, ponte=None, zaia=None, agora=None, so=None):
         try:
             p = ponte("app_ler")
             tipos, tirados = itens_da_planilha(p), banco.ler_estado(RETIRADOS) or {}
+            painel = {l["parte"]: l["dados"] for l in banco._req("GET", "app_painel?select=parte,dados&parte=in.(prazos,parados,ctrl)") or []}
+            if painel:
+                tipos = com_painel(tipos, p, painel)
             tipos["parado"] = [l for l in tipos["parado"] if not fora(tirados, l["chave"], l["dados"]["ultima"], agora)]
             conta = {t: trocar(banco, t, l, agora) for t, l in tipos.items()}
             trocar(banco, "fonte", [_item(a, "fonte", "easyjur", {"em": p.get("easyjur_em") or "",
@@ -208,9 +256,9 @@ def main(argv):
         _log(f"parcelas atrasadas: {n}")
         return 0
     zaia = despachante.MCP(despachante.ZAIA_URL, os.environ.get("ZAIA_TOKEN"), "Za.Ia")
-    falhas = rodada(banco, ponte_padrao, zaia)
-    import painel_dados  # aba Gestão do aplicativo: só o gestor abre; falha aqui não atrapalha o resto
-    falhas += painel_dados.main()
+    import painel_dados  # números da Gestão; vem antes porque as listas de cada um usam parte deles. Falha aqui não para o resto
+    falhas = painel_dados.main()
+    falhas += rodada(banco, ponte_padrao, zaia)
     try:   # fase 3: rascunho de resposta para quem espera (só roda com a chave ligada no banco)
         import app_rascunhos
         if os.environ.get("ANTHROPIC_API_KEY"):

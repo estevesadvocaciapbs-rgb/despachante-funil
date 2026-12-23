@@ -33,6 +33,27 @@ assert [l["advogado"] for l in r["publicacao"]] == ["danielle", "lucas"] and r["
 assert r["protocolo"][0]["advogado"] == "fernanda" and r["parado"][0]["advogado"] == "danielle" and r["parado"][0]["quando"] is None
 assert ai.POR_ID["372515"] == "diva"
 
+# ---- o que vem do painel: prova na pasta, concluídos e o que só a controladoria viu
+_pz = lambda i, st, adv, fatal, concl="", novos=0: [fatal, st, adv, "Cli", "Desc", "", "sim" if novos else "", novos, "", "", "https://drive.google.com/x" if novos else "javascript:alert(1)", fatal, concl, "000", i]
+_ct = lambda i, adv, fatal: ["venceu", adv, "Cli", "000", "Recurso", fatal, fatal, i]
+PN = {"prazos": [_pz("4", "A", "Dra. Diva", "2027-01-23", "", 2), _pz("5", "C", "Danielle", "2026-12-20", "2026-12-19", 1), _pz("6", "C", "Lucas", "2026-12-20", "2026-12-20")],
+      "parados": [["Sicrano", "", "", "", 1, "2026-12-01", "https://drive.google.com/p", "parado", "", 0, "", "50"]],
+      "ctrl": {"em": {"vencidos": "2026-12-17 15:01", "prazos": "2026-12-17 15:01"},
+               "vencidos": [_ct("5", "Dra. Danielle", "2026-12-20"), _ct("80", "Dra. Fernanda", "2026-11-02"), _ct("81", "Colaborador", "2026-11-02")],
+               "prazos": [_ct("80", "Dra. Fernanda", "2026-11-02")]}}
+velha = dict(P, abertos=[{"id": "3", "tipo": "PRAZO"}])        # lista do EasyJur ainda incompleta: a controladoria completa
+q = ai.com_painel(ai.itens_da_planilha(velha), velha, PN)
+aq = {l["chave"]: l for l in q["agenda"]}
+assert set(aq) == {"1", "4", "80", "81"}, sorted(aq)
+assert aq["80"]["advogado"] == "fernanda" and aq["80"]["dados"]["controladoria"] == "2026-12-17"
+assert aq["81"]["advogado"] == "lucas" and aq["81"]["dados"]["sem_dono"] and aq["81"]["dados"]["responsavel"] == "Colaborador"
+assert aq["4"]["dados"]["novos"] == 2 and aq["4"]["dados"]["pasta"].startswith("https://drive")
+cc = {l["chave"]: l for l in q["concluido"]}
+assert set(cc) == {"5", "6"} and cc["5"]["advogado"] == "danielle" and cc["6"]["dados"]["pasta"] == "" and not cc["6"]["dados"]["achou"]
+assert q["parado"][0]["dados"]["mov12"] == 0 and q["parado"][0]["dados"]["pasta"]
+q = ai.com_painel(ai.itens_da_planilha(P), P, PN)              # lista completa e mais nova: a controladoria velha não ressuscita nada
+assert {l["chave"] for l in q["agenda"]} == {"1", "2", "4"}
+
 m = lambda i, quem, t: {"createdAt": f"2026-12-23T1{i}:00:00Z", "sender": quem, "content": t}
 s = ai.situacao_conversa([m(3, "CONTACT", "meu cpf"), m(0, "CONTACT", "oi"), m(1, "AGENT", "olá"), m(2, "CONTACT", "dúvida")],
                          lambda t: (t, 0))

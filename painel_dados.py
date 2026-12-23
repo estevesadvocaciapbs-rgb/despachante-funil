@@ -6,7 +6,7 @@ que só o gestor consegue abrir. Regrava apenas o pedaço que mudou. O log mostr
 import hashlib
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 ESTADO = "app_painel_marcas"
 CABECA = "resumo"          # os valores soltos (contagens, datas, endereço da planilha) vão juntos numa linha
@@ -14,6 +14,30 @@ CABECA = "resumo"          # os valores soltos (contagens, datas, endereço da p
 
 def _marca(v):
     return hashlib.sha256(json.dumps(v, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+
+
+def geral(d, hoje):
+    """Os poucos números da tela Geral do gestor, já somados, para ela abrir sem baixar o painel inteiro."""
+    dia = lambda n: (hoje - timedelta(days=n)).isoformat()
+    f = d.get("financeiro") or {}
+    por_mes = {}
+    for r in f.get("receitas") or []:
+        if str(r[3]).startswith("1.1"):
+            por_mes[str(r[0])[:7]] = por_mes.get(str(r[0])[:7], 0) + float(r[2] or 0)
+    meses, m = [], hoje.replace(day=1)
+    for _ in range(6):
+        m = (m - timedelta(days=1)).replace(day=1)
+        meses.append(m.isoformat()[:7])
+    inicio = [str(r[7])[:10] for r in d.get("rendCaso") or [] if len(r) > 7 and r[7]]
+    leads = [str(c[0])[:10] for c in d.get("conversas") or [] if "lead" in str(c[2]).lower()]
+    entre = lambda xs, a, b: sum(1 for x in xs if dia(a) < x <= dia(b))
+    ctrl = d.get("ctrl") or {}
+    return {"recebido": round(por_mes.get(hoje.isoformat()[:7], 0), 2), "media": round(sum(por_mes.get(k, 0) for k in meses) / 6, 2),
+            "financeiro_em": f.get("em") or "", "casos": entre(inicio, 30, 0), "casos_antes": entre(inicio, 60, 30),
+            "leads": entre(leads, 30, 0), "leads_antes": entre(leads, 60, 30),
+            "pecas": [{"cliente": l[0], "resp": l[1], "situacao": l[3], "motivo": l[4], "quem": l[5], "dias": l[6]} for l in ctrl.get("pecas") or []
+                      if len(l) > 6 and l[3] in ("decisao", "travado", "pronto")][:20],
+            "ctrl_em": (ctrl.get("em") or {}).get("vencidos") or ""}
 
 
 def partes(dados):
@@ -39,7 +63,8 @@ def rodada(banco, ponte, agora=None):
         gravou += 1
 
     try:
-        for parte, valor in partes(dados).items():
+        hoje = (datetime.fromisoformat(agora) - timedelta(hours=3)).date()
+        for parte, valor in dict(partes(dados), geral=geral(dados, hoje)).items():
             m = _marca(valor)
             if marcas.get(parte) != m:
                 grava(parte, valor, m)
