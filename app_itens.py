@@ -209,6 +209,8 @@ def main(argv):
         return 0
     zaia = despachante.MCP(despachante.ZAIA_URL, os.environ.get("ZAIA_TOKEN"), "Za.Ia")
     falhas = rodada(banco, ponte_padrao, zaia)
+    import painel_dados  # aba Gestão do aplicativo: só o gestor abre; falha aqui não atrapalha o resto
+    falhas += painel_dados.main()
     try:   # fase 3: rascunho de resposta para quem espera (só roda com a chave ligada no banco)
         import app_rascunhos
         if os.environ.get("ANTHROPIC_API_KEY"):
