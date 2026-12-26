@@ -1,0 +1,239 @@
+{
+ "versao": 1,
+ "gerado_em": "2026-12-26T14:57:59Z",
+ "fonte": "vps",
+ "intervalo_min": 5,
+ "contagem": {
+  "erro": 3,
+  "parado": 0,
+  "atrasado": 2,
+  "trabalhando": 19,
+  "ok": 8
+ },
+ "componentes": [
+  {
+   "id": "dante",
+   "rotulo": "Plantão do despachante",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "de plantão, confere a cada 60 s"
+  },
+  {
+   "id": "ofelia",
+   "rotulo": "Oferta e confirmação de horários",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "de plantão, confere a cada 60 s"
+  },
+  {
+   "id": "fred",
+   "rotulo": "Follow-up e resgate",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "de plantão, confere a cada 60 s"
+  },
+  {
+   "id": "teodoro",
+   "rotulo": "Fechador do lead",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "de plantão, confere a cada 60 s"
+  },
+  {
+   "id": "dora",
+   "rotulo": "Processo novo distribuído",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "de plantão, confere a cada 60 s"
+  },
+  {
+   "id": "hugo",
+   "rotulo": "Analista de viabilidade",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "de plantão, confere a cada 60 s"
+  },
+  {
+   "id": "cris",
+   "rotulo": "Comprovantes e documentos",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "de plantão, confere a cada 60 s"
+  },
+  {
+   "id": "guido",
+   "rotulo": "Guarda de envios",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "de plantão, confere a cada 60 s"
+  },
+  {
+   "id": "amelia",
+   "rotulo": "Alma da Annie",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "de plantão, confere a cada 60 s"
+  },
+  {
+   "id": "annie_repete",
+   "rotulo": "Vigia da Annie repetindo",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "de plantão, confere a cada 60 s"
+  },
+  {
+   "id": "fatima",
+   "rotulo": "Faxina",
+   "estado": "ok",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "pronta no plantão, trabalha no horário dela, sem falha hoje"
+  },
+  {
+   "id": "otavio",
+   "rotulo": "Pasta do cliente",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "de plantão, confere a cada 60 s; última falha hoje às 03:22"
+  },
+  {
+   "id": "lista_docs",
+   "rotulo": "Lista de documentos",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "de plantão, confere a cada 60 s"
+  },
+  {
+   "id": "vitor",
+   "rotulo": "Vigia de reunião e link",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "de plantão, confere a cada 60 s"
+  },
+  {
+   "id": "vespera_aud",
+   "rotulo": "Audiências",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "de plantão, confere a cada 60 s"
+  },
+  {
+   "id": "celeste",
+   "rotulo": "Secretaria de comandos",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "de plantão, confere a cada 60 s; última falha hoje às 03:26"
+  },
+  {
+   "id": "lourdes",
+   "rotulo": "Controladoria",
+   "estado": "ok",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "pronta no plantão, trabalha no horário dela, sem falha hoje"
+  },
+  {
+   "id": "fase_proc",
+   "rotulo": "Fase processual",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "de plantão, confere a cada 60 s"
+  },
+  {
+   "id": "matinal",
+   "rotulo": "Mensagem da manhã e do fim do dia",
+   "estado": "ok",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "pronta no plantão, trabalha no horário dela, sem falha hoje"
+  },
+  {
+   "id": "ze",
+   "rotulo": "Porteiro do sinal",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "de plantão, confere a cada 60 s"
+  },
+  {
+   "id": "t_vigia_fechador",
+   "rotulo": "Vigia do fechador",
+   "estado": "ok",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "pronta no plantão, trabalha no horário dela, sem falha hoje"
+  },
+  {
+   "id": "sec_ia",
+   "rotulo": "Secretário com IA",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:57:59Z",
+   "frase": "no ar, olha os privados a cada poucos segundos"
+  },
+  {
+   "id": "contatos_2h",
+   "rotulo": "Contatos da Za.Ia a cada 2 h",
+   "estado": "atrasado",
+   "ultimo": "2026-12-25T23:00:00Z",
+   "frase": "deveria ter rodado em 25/12 às 20:00 e não há registro"
+  },
+  {
+   "id": "paco",
+   "rotulo": "Painel de Gestão + Conversas do dia + Movimentações do Painel",
+   "estado": "erro",
+   "ultimo": "2026-12-26T09:40:00Z",
+   "frase": "deveria ter rodado às 06:40 e não há registro · última execução em 25/12 às 19:40 terminou com erro (código 1) · deveria ter rodado às 01:10 e não há registro"
+  },
+  {
+   "id": "estela",
+   "rotulo": "Story do dia",
+   "estado": "ok",
+   "ultimo": "2026-12-26T12:00:07Z",
+   "frase": "última execução às 09:00, sem erro"
+  },
+  {
+   "id": "sancho",
+   "rotulo": "Cópia da Za.Ia",
+   "estado": "ok",
+   "ultimo": "2026-12-26T06:28:34Z",
+   "frase": "última execução às 03:28, sem erro"
+  },
+  {
+   "id": "benedito",
+   "rotulo": "Lembrete do cronômetro",
+   "estado": "erro",
+   "ultimo": "2026-12-25T21:00:04Z",
+   "frase": "última execução em 25/12 às 18:00 terminou com erro (código 1)"
+  },
+  {
+   "id": "parcela",
+   "rotulo": "Parcelas do mês",
+   "estado": "ok",
+   "ultimo": null,
+   "frase": "nenhuma execução nas últimas 24 h (fora do horário)"
+  },
+  {
+   "id": "funil_semanal",
+   "rotulo": "Funil da semana",
+   "estado": "erro",
+   "ultimo": "2026-12-25T21:30:08Z",
+   "frase": "última execução em 25/12 às 18:30 terminou com erro (código 1)"
+  },
+  {
+   "id": "jurandir",
+   "rotulo": "Robô do EasyJur",
+   "estado": "trabalhando",
+   "ultimo": "2026-12-26T14:50:01Z",
+   "frase": "ponto às 11:50 · tela sem login, só API"
+  },
+  {
+   "id": "reinaldo",
+   "rotulo": "Revalidador do financeiro",
+   "estado": "atrasado",
+   "ultimo": null,
+   "frase": "deveria ter rodado às 06:35 e não há registro de hoje"
+  },
+  {
+   "id": "r_agenda",
+   "rotulo": "Agenda do dia",
+   "estado": "ok",
+   "ultimo": null,
+   "frase": "próxima no dia útil, às 08:00"
+  }
+ ]
+}
